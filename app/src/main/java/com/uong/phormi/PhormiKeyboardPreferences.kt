@@ -24,6 +24,22 @@ object PhormiKeyboardPreferences {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /**
+     * Open the keyboard's preference files on a worker. The first `getSharedPreferences` for a
+     * file reads and parses it from disk; doing that ahead of the first show (from
+     * `Application.onCreate`) keeps the show path free of file I/O.
+     */
+    fun warm(context: Context) {
+        val app = context.applicationContext
+        Thread({
+            runCatching {
+                prefs(app)
+                app.getSharedPreferences("phormi_keyboard_pending", Context.MODE_PRIVATE)
+                app.getSharedPreferences("phormi_keyboard_text", Context.MODE_PRIVATE)
+            }
+        }, "phormi-keyboard-prefs").start()
+    }
+
     const val KEY_LANGUAGE = "selected_language"
     fun language(context: Context): String = prefs(context).getString(KEY_LANGUAGE, "").orEmpty().takeIf { it in PhormiKeyboardLayouts.supported }.orEmpty()
     fun setLanguage(context: Context, language: String) { prefs(context).edit().putString(KEY_LANGUAGE, language).apply() }

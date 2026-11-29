@@ -6,6 +6,8 @@ import android.webkit.WebView
 /** Process initialization only. Browser tabs and downloads are owned by their respective surfaces. */
 class PhormiRepairApplication : Application() {
     companion object { var ghostStorageReady = false; private set }
+    private val ghostProcess: Boolean get() = android.os.Build.VERSION.SDK_INT >= 28 &&
+        android.app.Application.getProcessName().endsWith(":ghost")
     private val themeListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "theme_mode") android.os.Handler(android.os.Looper.getMainLooper()).post { PhormiUiColors.applyTheme(this) }
     }
@@ -17,6 +19,15 @@ class PhormiRepairApplication : Application() {
         }
         super.onCreate()
         PhormiUiColors.applyTheme(this)
+        // The IME shares this process (the ghost WebView process never shows a keyboard). Opening its
+        // preference files and decoding the default language's word list and the learned-word tables
+        // now, off the main thread, means a cold keyboard show does not start with disk reads.
+        if (!ghostProcess) {
+            PhormiKeyboardPreferences.warm(this)
+            Thread({
+                runCatching { PhormiKeyboardDictionary.warm(this, java.util.Locale.getDefault()); PhormiKeyboardTextEngine.warm(this) }
+            }, "phormi-keyboard-warmup").start()
+        }
         getSharedPreferences("phormi_tabs", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(themeListener)
         PhormiNotificationManager.ensureChannels(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {

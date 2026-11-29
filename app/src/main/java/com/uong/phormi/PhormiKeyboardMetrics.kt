@@ -27,6 +27,41 @@ object PhormiKeyboardMetrics {
         return raw.coerceIn(220, cap)
     }
 
+    // Vertical chrome above the key rows at scale 1: suggestion strip 36 + toolbar 38 + bottom row 48,
+    // plus the floating-only drag handle strip and the root's own padding.
+    const val STRIPS_DP = 36 + 38 + 48
+    const val FLOATING_HANDLE_DP = 20
+    const val PANEL_PADDING_DP = 8
+    /** Key box proportions of a floating panel (height ÷ width), matched to Gboard's panel. */
+    const val FLOATING_KEY_ASPECT = 1.3f
+    const val FLOATING_MIN_HEIGHT_DP = 220
+    /** Weighted key rows of a floating panel: a number row above the three letter rows, as in Gboard. */
+    const val FLOATING_ROWS = 4
+
+    /** The key rows of a floating panel, in dp at height scale 1. */
+    fun floatingRowsDp(screenWidthDp: Int, widthScale: Float): Float {
+        val contentWidth = (screenWidthDp * widthScale.coerceIn(MIN_WIDTH_SCALE, MAX_WIDTH_SCALE) - 14f).coerceAtLeast(120f)
+        return keyWidthDp(contentWidth, 10) * FLOATING_KEY_ASPECT * FLOATING_ROWS
+    }
+
+    /**
+     * Height of the floating panel. The docked keyboard is full width, so its height is a fixed
+     * base (320dp) scaled by the preset. A floating panel is narrower, and keeping the docked
+     * base height there produced tall narrow keys; its height therefore follows the key width
+     * (the chrome rows plus [FLOATING_ROWS] rows at Gboard-like proportions), scaled by the same preset.
+     */
+    fun floatingHeightDp(screenWidthDp: Int, widthScale: Float, heightScale: Float): Int {
+        val scale = heightScale.coerceIn(MIN_HEIGHT_SCALE, MAX_HEIGHT_SCALE)
+        val raw = (STRIPS_DP + FLOATING_HANDLE_DP + PANEL_PADDING_DP + floatingRowsDp(screenWidthDp, widthScale)) * scale
+        return raw.roundToInt().coerceAtLeast(FLOATING_MIN_HEIGHT_DP)
+    }
+
+    /** Inverse of [floatingHeightDp]: the height preset that reproduces [heightDp] for a width. */
+    fun floatingHeightScaleFor(screenWidthDp: Int, widthScale: Float, heightDp: Int): Float {
+        val unit = STRIPS_DP + FLOATING_HANDLE_DP + PANEL_PADDING_DP + floatingRowsDp(screenWidthDp, widthScale)
+        return (heightDp.toFloat() / unit).coerceIn(MIN_HEIGHT_SCALE, MAX_HEIGHT_SCALE)
+    }
+
     fun keyMarginHDp(rowKeys: Int): Int = if (rowKeys >= 11) 1 else 2
     fun homeInsetDp(rowKeys: Int, keyWidthDp: Float): Float =
         if (rowKeys <= 1) 0f else (keyWidthDp * 0.5f).coerceIn(6f, 22f)
@@ -37,12 +72,11 @@ object PhormiKeyboardMetrics {
         return ((contentWidthDp - margin) / keys).coerceAtLeast(12f)
     }
 
-    fun keyHeightDp(windowHeightDp: Int, heightScale: Float, rowCount: Int = 3): Float {
+    fun keyHeightDp(windowHeightDp: Int, heightScale: Float, rowCount: Int = 3, floating: Boolean = false): Float {
         val scale = heightScale.coerceIn(MIN_HEIGHT_SCALE, MAX_HEIGHT_SCALE)
-        // Strips above the key rows: suggestion strip 36 + toolbar 40 + bottom row 48.
-        val strips = (36 + 40 + 48) * scale
-        val padding = 8 * scale
-        return ((windowHeightDp - strips - padding) / rowCount.coerceAtLeast(1)).coerceAtLeast(32f)
+        // Chrome above the key rows (see [STRIPS_DP], plus the floating handle strip) and the root padding.
+        val chrome = STRIPS_DP + if (floating) FLOATING_HANDLE_DP else 0
+        return ((windowHeightDp - chrome * scale - PANEL_PADDING_DP * scale) / rowCount.coerceAtLeast(1)).coerceAtLeast(32f)
     }
 
     /** Lettering follows the smaller of key width/height, then clamps to a readable range. */

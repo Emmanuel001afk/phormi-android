@@ -246,28 +246,59 @@ object PhormiKeyboardTextEngine {
 
     private fun activeLocale(context: Context): Locale = if (context is PhormiKeyboardServiceV2) localeFor(context.currentInputEditorInfo) else Locale.getDefault()
 
-    private fun loadLearned(context: Context): List<String> = runCatching {
-        val array = JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LEARNED, "[]") ?: "[]")
-        buildList { for (i in 0 until array.length()) array.optString(i).takeIf { it.isNotBlank() }?.let(::add) }
-    }.getOrDefault(emptyList())
+    /**
+     * Raw-JSON → parsed cache. SharedPreferences hands back the same String instance until the
+     * value is rewritten, so a parsed structure is reused instead of being re-decoded on every
+     * keystroke (learned words alone can be 2,000 entries). Synchronized because the warm-up
+     * worker may fill it first.
+     */
+    private class ParsedCache<T> {
+        private var raw: String? = null
+        private var value: T? = null
+        @Synchronized fun get(rawJson: String, parse: (String) -> T): T {
+            val cached = value
+            if (cached != null && raw == rawJson) return cached
+            return parse(rawJson).also { raw = rawJson; value = it }
+        }
+    }
+    private val learnedCache = ParsedCache<List<String>>()
+    private val nextWordsCache = ParsedCache<Map<String, List<String>>>()
+    private val correctionsCache = ParsedCache<Map<String, String>>()
+
+    /** Decode the persisted learning tables now (worker thread) instead of on the first keystroke. */
+    fun warm(context: Context) { runCatching { val app = context.applicationContext; loadLearned(app); loadAllNextWords(app); loadLearnedCorrections(app) } }
+
+    private fun loadLearned(context: Context): List<String> = learnedCache.get(
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_LEARNED, "[]") ?: "[]") { raw ->
+        runCatching {
+            val array = JSONArray(raw)
+            buildList { for (i in 0 until array.length()) array.optString(i).takeIf { it.isNotBlank() }?.let(::add) }
+        }.getOrDefault(emptyList())
+    }
 
     private fun saveLearned(context: Context, words: List<String>) {
         val array = JSONArray(); words.take(MAX_LEARNED).forEach(array::put); context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_LEARNED, array.toString()).apply()
     }
 
-    private fun loadAllNextWords(context: Context): Map<String, List<String>> = runCatching {
-        val obj = JSONObject(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_BIGRAMS, "{}") ?: "{}")
-        buildMap { obj.keys().forEach { key -> val array = obj.optJSONArray(key) ?: return@forEach; put(key, buildList { for (i in 0 until array.length()) array.optString(i).takeIf { it.isNotBlank() }?.let(::add) }) } }
-    }.getOrDefault(emptyMap())
+    private fun loadAllNextWords(context: Context): Map<String, List<String>> = nextWordsCache.get(
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_BIGRAMS, "{}") ?: "{}") { raw ->
+        runCatching {
+            val obj = JSONObject(raw)
+            buildMap { obj.keys().forEach { key -> val array = obj.optJSONArray(key) ?: return@forEach; put(key, buildList { for (i in 0 until array.length()) array.optString(i).takeIf { it.isNotBlank() }?.let(::add) }) } }
+        }.getOrDefault(emptyMap())
+    }
 
     private fun saveAllNextWords(context: Context, map: Map<String, List<String>>) {
         val obj = JSONObject(); map.entries.take(MAX_BIGRAMS).forEach { (key, values) -> obj.put(key, JSONArray(values.take(10))) }; context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_BIGRAMS, obj.toString()).apply()
     }
 
-    private fun loadLearnedCorrections(context: Context): Map<String, String> = runCatching {
-        val obj = JSONObject(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CORRECTIONS, "{}") ?: "{}")
-        buildMap { obj.keys().forEach { key -> obj.optString(key).takeIf { it.isNotBlank() }?.let { put(key, it) } } }
-    }.getOrDefault(emptyMap())
+    private fun loadLearnedCorrections(context: Context): Map<String, String> = correctionsCache.get(
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CORRECTIONS, "{}") ?: "{}") { raw ->
+        runCatching {
+            val obj = JSONObject(raw)
+            buildMap { obj.keys().forEach { key -> obj.optString(key).takeIf { it.isNotBlank() }?.let { put(key, it) } } }
+        }.getOrDefault(emptyMap())
+    }
 
     private fun saveLearnedCorrections(context: Context, map: Map<String, String>) {
         val obj = JSONObject(); map.entries.take(MAX_CORRECTIONS).forEach { (key, value) -> obj.put(key, value) }; context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CORRECTIONS, obj.toString()).apply()

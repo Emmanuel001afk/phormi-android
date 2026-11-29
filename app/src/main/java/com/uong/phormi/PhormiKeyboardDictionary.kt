@@ -31,6 +31,13 @@ object PhormiKeyboardDictionary {
     fun contains(context: Context, locale: Locale, word: String): Boolean =
         lexicon(context, locale).rank.containsKey(word.lowercase(locale))
 
+    /**
+     * Decode a language's word list ahead of time. The first `completions()` call for a language
+     * otherwise pays for reading the asset and building three indexes on the typing thread; a
+     * worker thread calling this right after `onStartInput` makes that first key instant.
+     */
+    fun warm(context: Context, locale: Locale) { runCatching { lexicon(context.applicationContext, locale) } }
+
     /** A prefix index keeps suggestions fast even on the 20,000-word English list. */
     fun completions(context: Context, locale: Locale, prefix: String, limit: Int = 4): List<String> {
         val clean = prefix.lowercase(locale)
