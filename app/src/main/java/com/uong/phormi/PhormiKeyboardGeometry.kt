@@ -1,0 +1,95 @@
+package com.uong.phormi
+
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Pure geometry for the IME window, in pixels. The service converts dp → px before calling in,
+ * which keeps this object free of Android types so it can be unit tested.
+ *
+ * Rectangles are `[left, top, width, height]` in screen pixels.
+ *
+ * **Docked**: the window is `gravity = BOTTOM`, `x = y = 0`, width = `available × widthScale`
+ * (centred), height = keyboard content + the navigation-zone inset it extends behind.
+ *
+ * **Floating**: the window is `gravity = TOP|START` at an explicit position. The window is the
+ * panel grown by a transparent margin on every side so the panel's drop shadow has room to
+ * render inside the translucent IME window. Only the panel rect is touchable
+ * (see `onComputeInsets`); the margin passes touches through to the app underneath.
+ */
+object PhormiKeyboardGeometry {
+    /** Resolved floating placement. [window] is the IME window, [panel] the visible card. */
+    data class Floating(val window: IntArray, val panel: IntArray) {
+        override fun equals(other: Any?): Boolean = other is Floating && window.contentEquals(other.window) && panel.contentEquals(other.panel)
+        override fun hashCode(): Int = 31 * window.contentHashCode() + panel.contentHashCode()
+    }
+
+    /**
+     * Horizontal placement of a floating panel, persisted across sessions:
+     * -0.9 hugs the left screen edge, 0 is centred, 0.9 hugs the right edge.
+     */
+    fun clampOffsetX(value: Float): Float = value.coerceIn(-0.9f, 0.9f)
+
+    /**
+     * Vertical placement of a floating panel: 0 rests on the bottom edge, 1 is pinned to the top.
+     */
+    fun clampOffsetY(value: Float): Float = value.coerceIn(0f, 1f)
+
+    /** Clamp a desired panel size so it is never below [floor] and still leaves [margin] per side. */
+    fun fitPanel(panelPx: Int, screenPx: Int, margin: Int, floor: Int): Int =
+        panelPx.coerceIn(floor, max(screenPx - 2 * margin, 1))
+
+    /**
+     * Resolve the floating window and panel for the stored offsets.
+     *
+     * [panelW]/[panelH] are the desired panel sizes; both are clamped so the window (panel plus
+     * margin) stays on screen. The panel is inset by [margin] inside the window on every side.
+     */
+    fun floating(screenW: Int, screenH: Int, panelW: Int, panelH: Int, margin: Int, offsetX: Float, offsetY: Float): Floating {
+        val x = clampOffsetX(offsetX)
+        val y = clampOffsetY(offsetY)
+        val w = min(panelW, screenW - 2 * margin).coerceAtLeast(1)
+        val h = min(panelH, screenH - 2 * margin).coerceAtLeast(1)
+        val winW = w + 2 * margin
+        val winH = h + 2 * margin
+        val usableW = max(screenW - winW, 0)
+        val usableH = max(screenH - winH, 0)
+        // Same mapping the docked→floating toggle and the drag commit use, so a persisted
+        // offset lands exactly where the panel was released.
+        val left = (((x + 0.9f) / 1.8f) * usableW).roundToInt().coerceIn(0, usableW)
+        val top = ((1f - y) * usableH).roundToInt().coerceIn(0, usableH)
+        return Floating(intArrayOf(left, top, winW, winH), intArrayOf(left + margin, top + margin, w, h))
+    }
+
+    /**
+     * Window rect for a panel the user dragged to [left, top, w, h], kept fully on screen.
+     * Returns the window rect and the panel rect it actually yields.
+     */
+    fun windowForPanel(screenW: Int, screenH: Int, left: Int, top: Int, w: Int, h: Int, margin: Int): Floating {
+        val pw = min(w, screenW - 2 * margin).coerceAtLeast(1)
+        val ph = min(h, screenH - 2 * margin).coerceAtLeast(1)
+        val winW = pw + 2 * margin
+        val winH = ph + 2 * margin
+        val winLeft = (left - margin).coerceIn(0, max(screenW - winW, 0))
+        val winTop = (top - margin).coerceIn(0, max(screenH - winH, 0))
+        return Floating(intArrayOf(winLeft, winTop, winW, winH), intArrayOf(winLeft + margin, winTop + margin, pw, ph))
+    }
+
+    /**
+     * Offsets to persist for a panel at [left, top, w, h]: the inverse of [floating], computed
+     * from the window position the panel implies so the two never drift apart.
+     */
+    fun offsetsFor(screenW: Int, screenH: Int, left: Int, top: Int, w: Int, h: Int, margin: Int): Pair<Float, Float> {
+        val placed = windowForPanel(screenW, screenH, left, top, w, h, margin).window
+        val usableW = max(screenW - placed[2], 0).coerceAtLeast(1)
+        val usableH = max(screenH - placed[3], 0).coerceAtLeast(1)
+        val x = (placed[0].toFloat() / usableW) * 1.8f - 0.9f
+        val y = 1f - placed[1].toFloat() / usableH
+        return clampOffsetX(x) to clampOffsetY(y)
+    }
+
+    /** Scale a dragged panel width back into the persisted width-scale range. */
+    fun widthScaleFor(panelW: Int, availableW: Int, min: Float, max: Float): Float =
+        if (availableW <= 0) min else (panelW.toFloat() / availableW).coerceIn(min, max)
+}

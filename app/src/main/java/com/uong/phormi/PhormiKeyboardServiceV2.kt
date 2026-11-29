@@ -3,11 +3,14 @@ package com.uong.phormi
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.inputmethodservice.InputMethodService
 import android.inputmethodservice.InputMethodService.Insets
 import android.net.Uri
@@ -27,7 +30,6 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputContentInfo
-import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -43,6 +45,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         private const val PREFS = "phormi_keyboard_pending"
         private const val KEY_PENDING_URI = "pending_uri"
         private const val KEY_PENDING_TEXT = "pending_text"
+        /** Width a freshly undocked panel starts at (share of the available width). */
+        private const val DEFAULT_FLOATING_WIDTH_SCALE = 0.78f
         private var instance: PhormiKeyboardServiceV2? = null
         fun activeInstance(): PhormiKeyboardServiceV2? = instance
         fun commitPickedContent(context: Context, uri: Uri): Boolean {
@@ -64,12 +68,18 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     }
     enum class Panel { KEYBOARD, EMOJI, CLIPBOARD, AI_EMOJI, TOOLS, MEDIA, SETTINGS }
     private enum class KeyboardPage { LETTERS, NUMBERS, SYMBOLS }
+    /** Size/position the IME window is asked for. Compared field-wise to skip redundant relayouts. */
+    private data class WindowTarget(val width: Int, val height: Int, val gravity: Int, val x: Int, val y: Int, val floating: Boolean, val panel: IntArray) {
+        override fun equals(other: Any?): Boolean = other is WindowTarget && width == other.width && height == other.height &&
+            gravity == other.gravity && x == other.x && y == other.y && floating == other.floating && panel.contentEquals(other.panel)
+        override fun hashCode(): Int = 31 * (31 * (31 * (31 * (31 * (31 * width + height) + gravity) + x) + y) + floating.hashCode()) + panel.contentHashCode()
+    }
     private var panel = Panel.KEYBOARD
     private var page = KeyboardPage.LETTERS
     private var shift = false
     private var capsLock = false
     private var autoShift = false
-    private var shiftKeyView: Button? = null
+    private var shiftKeyView: TextView? = null
     private var renderedShiftState = -1
     private var emojiCategory = 0
     private var editorInfo: EditorInfo? = null
@@ -77,7 +87,21 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     private var spaceDownX = 0f
     private var spaceMoved = false
     private var spaceSteps = 0
-    private val letterButtons = mutableListOf<Pair<Button, String>>()
+    private val letterButtons = mutableListOf<Pair<TextView, String>>()
+    // The built input view is reused across shows while nothing that shapes it has changed;
+    // see render() / onStartInputView. Rebuilding on every show is what made the keyboard slow to appear.
+    private var inputViewCache: View? = null
+    private var inputViewSignature: String? = null
+    private var appliedWindow: WindowTarget? = null
+    /** Language whose word list has already been requested on a worker. */
+    private var warmedLocale: Locale? = null
+    /** Status line under the toolbar while voice typing; updated in place between renders. */
+    private var voiceStatusView: TextView? = null
+    /** The elevated card inside the floating window (null while docked). */
+    private var floatingPanel: View? = null
+    private var floatingOverlay: PhormiKeyboardResizeOverlay? = null
+    /** Placement while a drag/resize gesture is in flight; cleared once the geometry is persisted. */
+    private var liveFloating: PhormiKeyboardGeometry.Floating? = null
     private var hangulKeys = ""
     private fun finishHangul() {
         if (hangulKeys.isNotEmpty()) currentInputConnection?.finishComposingText()
@@ -177,6 +201,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     // Fixed inset the docked IME window extends behind the system navigation zone.
     // Zero in floating mode; refined from real window insets once they arrive.
     private var appliedDockedInsetPx = 0
+    private var navigationBarResourcePx: Int? = null
     /** Live window rect of the floating keyboard: [x, y, width, height] in px. */
     private var floatingRect = intArrayOf(0, 0, 0, 0)
     private data class AutoCorrection(val original: String, val corrected: String, val time: Long)
@@ -209,6 +234,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         predictionRefreshRunnable?.let { repeatHandler.removeCallbacks(it) }; predictionRefreshRunnable = null
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboardListener?.let { cm?.removePrimaryClipChangedListener(it) }; clipboardListener = null
+        inputViewCache = null; inputViewSignature = null; appliedWindow = null
+        floatingPanel = null; floatingOverlay = null; liveFloating = null
         if (instance === this) instance = null; super.onDestroy()
     }
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
@@ -221,6 +248,26 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         confirmClearClipboard = false
         autoShift = PhormiKeyboardPreferences.autoCaps(this) && PhormiKeyboardTextEngine.autoCapitalize(currentInputConnection, attribute)
         if (!restarting) panel = Panel.KEYBOARD
+        // Suggestions from the previous field must not flash in the strip of the new one. The
+        // placeholder is free to build; the real suggestions arrive via the posted refresh below.
+        if (!restarting) resetPredictionStrip()
+        // Editor round-trips and the word list load stay off the show path: the lexicon for
+        // this field's language is decoded on a worker so the first typed key finds it ready.
+        val locale = PhormiKeyboardTextEngine.localeFor(attribute)
+        if (!restarting && warmedLocale != locale && PhormiKeyboardTextEngine.shouldUsePredictions(attribute)) {
+            warmedLocale = locale
+            val app = applicationContext
+            Thread({
+                runCatching { PhormiKeyboardDictionary.warm(app, locale); PhormiKeyboardTextEngine.warm(app) }
+            }, "phormi-keyboard-warmup").start()
+        }
+        // Build the input view here, where the field is already known, so the show callback itself
+        // does no view construction (see onStartInputView). Identical fields reuse the cached tree.
+        ensureInputView()
+    }
+    /** Install a freshly built input view unless the cached one already matches the current state. */
+    private fun ensureInputView() {
+        if (inputViewCache == null || inputViewSignature != renderSignature()) setInputView(render())
     }
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
@@ -234,8 +281,15 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             getWindow().window?.decorView?.animate()?.cancel()
         }
         applyPendingInput()
-        setInputView(render())
+        // The view was built in onStartInput (or reused from the previous show). Only rebuild it
+        // when state changed in between (e.g. the panel was reset on a non-restarting start), so a
+        // normal show does no view construction at all.
+        ensureInputView()
+        updateLetterLabels()
+        updateShiftKeyAppearance()
         applyKeyboardWindowSize()
+        // Runs after the first frame; see refreshPredictionStrip for why the strip never waits on the editor.
+        schedulePredictionRefresh()
     }
     override fun onUpdateSelection(oldSelStart:Int, oldSelEnd:Int, newSelStart:Int, newSelEnd:Int, candidatesStart:Int, candidatesEnd:Int) {
         super.onUpdateSelection(oldSelStart,oldSelEnd,newSelStart,newSelEnd,candidatesStart,candidatesEnd)
@@ -251,8 +305,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         }
     }
 
-    override fun onFinishInput() { finishGlide(); finishHangul(); inputSession++; stopVoice(false); accentPopup?.dismiss(); stopRepeat(); shiftKeyView = null; editorInfo = null; super.onFinishInput() }
-    override fun onUnbindInput() { finishGlide(); finishHangul(); inputSession++; stopVoice(false); accentPopup?.dismiss(); stopRepeat(); shiftKeyView = null; editorInfo = null; super.onUnbindInput() }
+    override fun onFinishInput() { finishGlide(); finishHangul(); inputSession++; stopVoice(false); accentPopup?.dismiss(); stopRepeat(); editorInfo = null; super.onFinishInput() }
+    override fun onUnbindInput() { finishGlide(); finishHangul(); inputSession++; stopVoice(false); accentPopup?.dismiss(); stopRepeat(); editorInfo = null; super.onUnbindInput() }
     override fun onFinishInputView(finishingInput: Boolean) {
         finishGlide(); finishHangul()
         stopVoice(false)
@@ -305,13 +359,24 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         if (outInsets.contentTopInsets < outInsets.visibleTopInsets) outInsets.contentTopInsets = outInsets.visibleTopInsets
+        // Floating: the window is the panel plus a transparent shadow margin. Only the card
+        // itself may swallow touches; the margin (and everything else on screen) passes them
+        // to the app, exactly like Gboard's floating keyboard. The region is window-relative.
+        val card = floatingPanel ?: return
+        if (card.width <= 0 || card.height <= 0) return
+        val location = IntArray(2)
+        card.getLocationInWindow(location)
+        outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+        outInsets.touchableRegion.set(location[0], location[1], location[0] + card.width, location[1] + card.height)
     }
     override fun onEvaluateFullscreenMode(): Boolean = false
     override fun onCreateInputView(): View = render().also { applyKeyboardWindowSize() }
 
     override fun onConfigureWindow(win: Window, isFullscreen: Boolean, isCandidatesOnly: Boolean) {
         super.onConfigureWindow(win, isFullscreen, isCandidatesOnly)
-        if (!isFullscreen && !isCandidatesOnly) applyKeyboardWindowSize(win)
+        // The framework's default is MATCH_PARENT × WRAP_CONTENT; our view pins its own height to
+        // the target below, so re-apply the geometry the framework just reset.
+        if (!isFullscreen && !isCandidatesOnly) { appliedWindow = null; applyKeyboardWindowSize(win) }
     }
 
     /**
@@ -327,10 +392,11 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         if (PhormiKeyboardPreferences.floating(this)) return 0
         val fromInsets = appliedDockedInsetPx
         if (fromInsets > 0) return fromInsets
-        val fromResource = runCatching {
+        // Looked up on every measure until the real inset arrives; the resource query is not free.
+        val fromResource = navigationBarResourcePx ?: runCatching {
             val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
             if (id != 0) resources.getDimensionPixelSize(id) else 0
-        }.getOrDefault(0)
+        }.getOrDefault(0).also { navigationBarResourcePx = it }
         if (fromResource > 0) return fromResource
         // Gesture navigation (or a hidden resource) reports 0. A gesture pill needs
         // ~24dp of clearance and the keyboard must still reach the physical edge.
@@ -344,61 +410,74 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         return appliedDockedInsetPx.coerceAtLeast(systemNavigationBarEstimatePx()).coerceAtLeast(dp(16))
     }
 
-    private fun applyKeyboardWindowSize(win: Window? = getWindow().window) {
-        val window = win ?: return
+    private fun screenWidthDp(): Int = (resources.displayMetrics.widthPixels.coerceAtLeast(dp(1)) / density()).toInt().coerceAtLeast(240)
+    private fun screenHeightDp(): Int = (resources.displayMetrics.heightPixels.coerceAtLeast(dp(1)) / density()).toInt().coerceAtLeast(240)
+    private fun availableWidthPx(): Int = getMaxWidth().coerceAtLeast(dp(240))
+    /** Transparent margin around the floating card; the drop shadow is drawn inside it. */
+    private fun floatingMarginPx(): Int = dp(10)
+
+    /**
+     * The IME window we want for the current mode, plus the on-screen rect of the floating card.
+     *
+     * Docked: full-width panel (× width scale) at the bottom, height = keyboard content plus
+     * the navigation-zone inset it extends behind, so the bottom row is never hidden.
+     * Floating: the card plus margin, placed from the persisted offsets (see
+     * [PhormiKeyboardGeometry]). The window is no larger than the card, so an `adjustResize` app
+     * only ever gives up the strip between the card's top edge and the bottom of the screen, and
+     * touches in the transparent margin fall through to it.
+     */
+    private fun windowTarget(): WindowTarget {
         val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(dp(1))
         val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(dp(1))
-        val screenHeightDp = (screenH / density()).toInt().coerceAtLeast(240)
-        val screenWidthDp = (screenW / density()).toInt().coerceAtLeast(240)
-        val floating = PhormiKeyboardPreferences.floating(this)
-        // Docked: keyboard height + the navigation-zone inset it extends behind, so the
-        // bottom row is never hidden behind the system bar. Floating: pure content height.
-        val inset = dockedInsetForWindowPx()
-        val height = dp(PhormiKeyboardMetrics.windowHeightDp(
-            screenWidthDp,
-            screenHeightDp,
-            PhormiKeyboardPreferences.heightScale(this),
-            false
-        )) + inset
-        val available = getMaxWidth().coerceAtLeast(dp(240))
-        val width = (available * PhormiKeyboardPreferences.widthScale(this)).roundToInt()
-            .coerceIn(dp(220), available)
+        val available = availableWidthPx()
+        val widthScale = PhormiKeyboardPreferences.widthScale(this)
+        val heightScale = PhormiKeyboardPreferences.heightScale(this)
+        if (PhormiKeyboardPreferences.floating(this)) {
+            val margin = floatingMarginPx()
+            val panelW = PhormiKeyboardGeometry.fitPanel((available * widthScale).roundToInt(), screenW, margin, dp(220))
+            val panelH = PhormiKeyboardGeometry.fitPanel(
+                dp(PhormiKeyboardMetrics.floatingHeightDp(screenWidthDp(), widthScale, heightScale)), screenH, margin, dp(200))
+            val placement = PhormiKeyboardGeometry.floating(screenW, screenH, panelW, panelH, margin,
+                PhormiKeyboardPreferences.offsetX(this), PhormiKeyboardPreferences.offsetY(this))
+            val window = placement.window
+            return WindowTarget(window[2], window[3], Gravity.TOP or Gravity.START, window[0], window[1], true, placement.panel)
+        }
+        val height = dp(PhormiKeyboardMetrics.windowHeightDp(screenWidthDp(), screenHeightDp(), heightScale, false)) + dockedInsetForWindowPx()
+        val width = (available * widthScale).roundToInt().coerceIn(dp(220), available)
+        return WindowTarget(width, height, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, 0, false,
+            intArrayOf(0, (screenH - height).coerceAtLeast(0), width, height))
+    }
 
-        val attrs = window.attributes
-        // A floating keyboard must not resize the app underneath it (like Gboard). The
-        // docked keyboard resizes so the page stays fully visible above it.
-        window.setSoftInputMode(
-            if (floating) WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-            else WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-        )
+    /** Height the input view must measure to: the whole IME window (see PhormiKeyboardWindowRoot). */
+    private fun inputViewHeightPx(): Int = liveFloating?.window?.get(3) ?: windowTarget().height
+
+    /** Apply the window geometry, touching the WindowManager only when something actually changed. */
+    private fun applyKeyboardWindowSize(win: Window? = getWindow().window) {
+        val window = win ?: return
+        if (liveFloating != null) return // the finger owns the window until the gesture commits
+        val target = windowTarget()
+        floatingRect = target.panel
+        val current = window.attributes
+        if (appliedWindow == target && current.width == target.width && current.height == target.height &&
+            current.gravity == target.gravity && current.x == target.x && current.y == target.y) return
+        val attrs = current
         // Disable the IME window transition animation so dismissing it does not briefly
         // flash a miniature/preview copy before the window disappears.
         runCatching {
             window.setWindowAnimations(0)
             window.decorView.animate().cancel()
         }
-        // Floating keyboard: transparent window so the rounded panel reads as a panel.
-        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(
-            if (floating) Color.TRANSPARENT else themeBackground()))
-        if (floating) {
-            // Free-floating panel: position is user-controlled (grab bar / corner handles)
-            // and clamped on screen. offsetY 0 = resting on the bottom edge, 1 = at the top.
-            attrs.gravity = Gravity.TOP or Gravity.START
-            val usableW = (screenW - width).coerceAtLeast(0)
-            val usableH = (screenH - height).coerceAtLeast(0)
-            val offsetX = PhormiKeyboardPreferences.offsetX(this).coerceIn(-0.9f, 0.9f)
-            val offsetY = PhormiKeyboardPreferences.offsetY(this).coerceIn(0f, 1f)
-            attrs.x = (((offsetX + 0.9f) / 1.8f) * usableW).roundToInt().coerceIn(0, usableW)
-            attrs.y = ((1f - offsetY) * usableH).roundToInt().coerceIn(0, usableH)
-            floatingRect = intArrayOf(attrs.x, attrs.y, width, height)
-        } else {
-            attrs.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            attrs.x = 0
-            attrs.y = 0
-            floatingRect = intArrayOf(0, (screenH - height).coerceAtLeast(0), width, height)
-        }
+        // Floating keyboard: transparent window so the rounded, elevated card reads as a card
+        // over the app and its shadow has room. Docked: the theme surface fills behind the keys.
+        val background: Drawable = if (target.floating) android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            else android.graphics.drawable.ColorDrawable(themeBackground())
+        if (appliedWindow?.floating != target.floating || appliedWindow == null) window.setBackgroundDrawable(background)
+        attrs.gravity = target.gravity
+        attrs.x = target.x
+        attrs.y = target.y
         window.attributes = attrs
-        window.setLayout(width, height)
+        window.setLayout(target.width, target.height)
+        appliedWindow = target
     }
 
     /** Live window move/resize from the floating frame. No re-render; the window just follows. */
@@ -406,33 +485,38 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         val window = getWindow().window ?: return
         val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(dp(1))
         val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(dp(1))
-        val w = width.coerceIn(dp(220), screenW)
-        val h = height.coerceIn(dp(200), screenH)
+        val placement = PhormiKeyboardGeometry.windowForPanel(screenW, screenH, x, y, width, height, floatingMarginPx())
+        val windowRect = placement.window
         val attrs = window.attributes
         attrs.gravity = Gravity.TOP or Gravity.START
-        attrs.x = x.coerceIn(0, (screenW - w).coerceAtLeast(0))
-        attrs.y = y.coerceIn(0, (screenH - h).coerceAtLeast(0))
+        attrs.x = windowRect[0]
+        attrs.y = windowRect[1]
         window.attributes = attrs
-        window.setLayout(w, h)
-        floatingRect = intArrayOf(attrs.x, attrs.y, w, h)
+        window.setLayout(windowRect[2], windowRect[3])
+        appliedWindow = null
+        liveFloating = placement
+        floatingRect = placement.panel
+        // The pinned view height follows the live window so the card (and its keys) reshape
+        // continuously instead of snapping when the finger lifts.
+        inputViewCache?.requestLayout()
     }
 
     /** Gesture ended: persist the floating geometry once, then re-render keys with it. */
     private fun commitFloatingRect() {
+        liveFloating = null
         if (floatingRect.size != 4) return
-        val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(dp(1))
-        val screenH = resources.displayMetrics.heightPixels.coerceAtLeast(dp(1))
-        val screenWidthDp = (screenW / density()).toInt().coerceAtLeast(240)
-        val screenHeightDp = (screenH / density()).toInt().coerceAtLeast(240)
-        val available = getMaxWidth().coerceAtLeast(dp(240)).toFloat()
-        val basePx = dp(PhormiKeyboardMetrics.baseHeightDp(screenWidthDp, screenHeightDp)).toFloat()
+        val available = availableWidthPx().toFloat()
         val x = floatingRect[0]; val y = floatingRect[1]; val w = floatingRect[2]; val h = floatingRect[3]
-        val usableW = (screenW - w).coerceAtLeast(1)
-        val usableH = (screenH - h).coerceAtLeast(1)
-        PhormiKeyboardPreferences.setWidthScale(this, (w / available).coerceIn(0.55f, 1f))
-        PhormiKeyboardPreferences.setHeightScale(this, (h / basePx).coerceIn(PhormiKeyboardMetrics.MIN_HEIGHT_SCALE, PhormiKeyboardMetrics.MAX_HEIGHT_SCALE))
-        PhormiKeyboardPreferences.setOffsetX(this, ((x.toFloat() / usableW) * 1.8f - 0.9f).coerceIn(-0.9f, 0.9f))
-        PhormiKeyboardPreferences.setOffsetY(this, (1f - y.toFloat() / usableH).coerceIn(0f, 1f))
+        val widthScale = PhormiKeyboardGeometry.widthScaleFor(w, available.toInt(),
+            PhormiKeyboardMetrics.MIN_WIDTH_SCALE, PhormiKeyboardMetrics.MAX_WIDTH_SCALE)
+        PhormiKeyboardPreferences.setWidthScale(this, widthScale)
+        PhormiKeyboardPreferences.setHeightScale(this,
+            PhormiKeyboardMetrics.floatingHeightScaleFor(screenWidthDp(), widthScale, (h / density()).roundToInt()))
+        val offsets = PhormiKeyboardGeometry.offsetsFor(
+            resources.displayMetrics.widthPixels.coerceAtLeast(dp(1)),
+            resources.displayMetrics.heightPixels.coerceAtLeast(dp(1)), x, y, w, h, floatingMarginPx())
+        PhormiKeyboardPreferences.setOffsetX(this, offsets.first)
+        PhormiKeyboardPreferences.setOffsetY(this, offsets.second)
         if (isInputViewShown) setInputView(render())
     }
 
@@ -440,6 +524,17 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     fun applySizingPreferences() {
         applyKeyboardWindowSize()
         if (isInputViewShown) setInputView(render())
+    }
+
+    /** Switch between the docked and the floating keyboard (Tools → Float/Dock, floating toolbar → Dock). */
+    private fun setFloatingMode(next: Boolean) {
+        PhormiKeyboardPreferences.setFloating(this, next)
+        PhormiKeyboardPreferences.setOffsetX(this, 0f)
+        PhormiKeyboardPreferences.setOffsetY(this, 0f)
+        // Floating starts slightly narrower so it reads as a panel; docked is full width.
+        PhormiKeyboardPreferences.setWidthScale(this, if (next) DEFAULT_FLOATING_WIDTH_SCALE else 1f)
+        if (isInputViewShown) setInputView(render())
+        applyKeyboardWindowSize()
     }
 
     private fun density(): Float = resources.displayMetrics.density
@@ -450,17 +545,16 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         val available = getMaxWidth().coerceAtLeast(dp(240)) / density()
         return (available * PhormiKeyboardPreferences.widthScale(this) - 14f).coerceAtLeast(120f)
     }
+    /** Height the key rows are laid out in for the current mode (dp). */
+    private fun keyboardHeightDp(heightScale: Float): Int = if (PhormiKeyboardPreferences.floating(this))
+        PhormiKeyboardMetrics.floatingHeightDp(screenWidthDp(), PhormiKeyboardPreferences.widthScale(this), heightScale)
+    else PhormiKeyboardMetrics.windowHeightDp(screenWidthDp(), screenHeightDp(), heightScale, false)
     private fun keyTextSize(label: String, rowKeys: Int = 10): Float {
         val width = PhormiKeyboardMetrics.keyWidthDp(keyboardContentWidthDp(), rowKeys)
-        val height = PhormiKeyboardMetrics.keyHeightDp(
-            PhormiKeyboardMetrics.windowHeightDp(
-                resources.configuration.screenWidthDp,
-                resources.configuration.screenHeightDp,
-                PhormiKeyboardPreferences.heightScale(this),
-                PhormiKeyboardPreferences.floating(this)
-            ),
-            PhormiKeyboardPreferences.heightScale(this)
-        )
+        val floating = PhormiKeyboardPreferences.floating(this)
+        val height = PhormiKeyboardMetrics.keyHeightDp(keyboardHeightDp(PhormiKeyboardPreferences.heightScale(this)),
+            PhormiKeyboardPreferences.heightScale(this),
+            rowCount = if (floating) PhormiKeyboardMetrics.FLOATING_ROWS else 3, floating = floating)
         return PhormiKeyboardMetrics.keyTextSp(label, width, height,
             resources.configuration.fontScale * PhormiKeyboardPreferences.keyTextScale(this))
     }
@@ -481,30 +575,37 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         val b = (Color.blue(color) + (255 - Color.blue(color)) * fraction).roundToInt()
         return Color.rgb(r, g, b)
     }
-    /** Keys visibly react to a press; previously the feedback was haptic-only. */
-    private fun keyBackground(base: Int, radiusDp: Int): android.graphics.drawable.StateListDrawable =
+    /**
+     * Keys visibly react to a press: a lighter fill plus a bounded ripple that starts under the
+     * finger, like Gboard. The ripple is masked to the key's rounded box so it never bleeds
+     * across neighbouring keys.
+     */
+    private fun keyBackground(base: Int, radiusDp: Int): Drawable = RippleDrawable(
+        ColorStateList.valueOf(withAlpha(themeText(), 0x3C)),
         android.graphics.drawable.StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), rounded(lighter(base), radiusDp))
             addState(intArrayOf(), rounded(base, radiusDp))
-        }
+        },
+        rounded(Color.WHITE, radiusDp)
+    )
+    /**
+     * Key label. A framework `Button` drags in the theme's Material button style — background
+     * drawable, state-list animator and minimum touch target — all of which the keyboard replaces
+     * straight away. An AppCompat text view with the IME's accessibility class name is several
+     * times cheaper to build, and a keyboard builds ~70 of them per render.
+     */
+    private class KeyLabel(context: Context) : androidx.appcompat.widget.AppCompatTextView(context) {
+        override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
+    }
     private fun root(): LinearLayout = LinearLayout(this).apply {
         orientation=LinearLayout.VERTICAL
         val floating = PhormiKeyboardPreferences.floating(this@PhormiKeyboardServiceV2)
         // Docked keyboard keeps a bottom inset equal to the system navigation zone so the
         // lowest key row is never hidden behind it; the keyboard background fills the gap.
-        // Floating keyboard has no inset at all.
+        // Floating keyboard has no inset at all: the card around it carries the surface.
         val bottomInset = dockedInsetForWindowPx()
         setPadding(dp(7), dp(1), dp(7), if (floating) 0 else bottomInset)
-        if (floating) {
-            // Rounded, slightly outlined panel over a transparent window.
-            background = GradientDrawable().apply {
-                setColor(themeBackground())
-                cornerRadius = dp(18).toFloat()
-                setStroke(dp(1), withAlpha(accent(), 0xA6))
-            }
-        } else {
-            setBackgroundColor(themeBackground())
-        }
+        if (floating) background = null else setBackgroundColor(themeBackground())
         layoutParams=LinearLayout.LayoutParams(-1,-1).apply{gravity=Gravity.CENTER_HORIZONTAL}
         minimumHeight=0
         // Refine the bottom inset once the real system insets reach the IME window.
@@ -519,19 +620,21 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
                 appliedDockedInsetPx = target
                 view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, target)
                 // The estimate used at show-time may be off; re-size the window so the
-                // keyboard stays flush with the screen edge, then re-layout the keys
-                // for the corrected height. Posted, not done inline, to keep this off
-                // the insets dispatch path.
+                // keyboard stays flush with the screen edge. The weighted key rows pick the
+                // corrected height up on the next layout — no view rebuild (rebuilding here was
+                // a third full render on every first show). Posted to stay off the insets path.
                 view.post {
                     applyKeyboardWindowSize()
-                    if (isInputViewShown) setInputView(render())
+                    inputViewCache?.requestLayout()
                 }
             }
             insets
         }
         if (floating) {
-            // A floating rounded panel cannot take the rectangular wallpaper drawable.
-            // Wallpaper is docked-keyboard only.
+            // Every floating panel (keys, emoji, clipboard, tools) gets the move handle above its
+            // content so the card can be repositioned from wherever the user is. The card around
+            // this root carries the rounded surface; the rectangular wallpaper is docked-only.
+            floatingHandleStrip(this)
         } else {
             applyWallpaper(this)
         }
@@ -575,8 +678,12 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             (getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager)?.playSoundEffect(android.media.AudioManager.FX_KEY_CLICK, 1.0f)
         }
     }
-    private fun pill(label:String,action:()->Unit):Button=Button(this).apply{text=label;textSize=13f;setTextColor(themeText());typeface=Typeface.DEFAULT_BOLD;minWidth=0;minHeight=0;isAllCaps=false;stateListAnimator=null;setPadding(dp(7),0,dp(7),0);background=keyBackground(themePill(),dp(13));contentDescription=label;setOnClickListener{feedback(this);action()}}
-    private fun keyButton(label:String,weight:Float=1f,action:()->Unit):Button=Button(this).apply{
+    private fun pill(label:String,action:()->Unit):TextView=KeyLabel(this).apply{
+        text=label;textSize=13f;setTextColor(themeText());typeface=Typeface.DEFAULT_BOLD;gravity=Gravity.CENTER
+        minWidth=0;minHeight=0;minimumWidth=0;minimumHeight=0;isAllCaps=false;includeFontPadding=false
+        maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
+        setPadding(dp(7),0,dp(7),0);background=keyBackground(themePill(),dp(13));contentDescription=label;setOnClickListener{feedback(this);action()}}
+    private fun keyButton(label:String,weight:Float=1f,action:()->Unit):TextView=KeyLabel(this).apply{
         val special=label=="Space"||label=="⌫"||label in setOf("?123","ABC","Symbols","Enter","Go","Search","Send","Next","Done")
         text=label
         textSize=keyTextSize(label)
@@ -589,7 +696,6 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         minimumWidth=0
         minimumHeight=0
         isAllCaps=false
-        stateListAnimator=null
         elevation=dp(if(special)1 else 2).toFloat()
         setPadding(dp(1),0,dp(1),0)
         background=keyBackground(if(special)themePill() else themeKey(),dp(if(special)10 else 9))
@@ -597,74 +703,147 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         setOnClickListener{feedback(this);action()}
         layoutParams=LinearLayout.LayoutParams(0,scaled(42),weight).apply{setMargins(dp(2),dp(1),dp(2),dp(1))}
     }
-    private fun shiftButton(action:()->Unit):Button{val state=when{capsLock->2;shift||autoShift->1;else->0};return keyButton(if(state==0)"⇧"else"⇧A",action=action).apply{background=keyBackground(when(state){2->Color.rgb(192,57,43);1->Color.rgb(255,150,120);else->themeKey()},dp(9));setTextColor(when(state){1->Color.rgb(25,38,83);0->themeText();else->Color.WHITE});contentDescription=when(state){2->"Caps lock";1->"One-letter capitalization";else->"Shift"}}}
+    private fun shiftButton(action:()->Unit):TextView{val state=when{capsLock->2;shift||autoShift->1;else->0};return keyButton(if(state==0)"⇧"else"⇧A",action=action).apply{background=keyBackground(when(state){2->Color.rgb(192,57,43);1->Color.rgb(255,150,120);else->themeKey()},dp(9));setTextColor(when(state){1->Color.rgb(25,38,83);0->themeText();else->Color.WHITE});contentDescription=when(state){2->"Caps lock";1->"One-letter capitalization";else->"Shift"}}}
     private fun addResizeControls(parent: LinearLayout) {
         val floating = PhormiKeyboardPreferences.floating(this)
         parent.addView(
-            pill(if (floating) "Dock keyboard" else "Float keyboard") {
-                val next = !floating
-                PhormiKeyboardPreferences.setFloating(this@PhormiKeyboardServiceV2, next)
-                PhormiKeyboardPreferences.setOffsetX(this@PhormiKeyboardServiceV2, 0f)
-                PhormiKeyboardPreferences.setOffsetY(this@PhormiKeyboardServiceV2, 0f)
-                // Floating starts slightly narrower so it reads as a panel; docked is full width.
-                PhormiKeyboardPreferences.setWidthScale(this@PhormiKeyboardServiceV2, if (next) 0.78f else 1f)
-                setInputView(render())
-            },
+            pill(if (floating) "Dock keyboard" else "Float keyboard") { setFloatingMode(!floating) },
             LinearLayout.LayoutParams(-1, scaled(46)).apply { setMargins(0, dp(2), 0, dp(2)) }
         )
         parent.addView(
             pill("Reset floating position and size") {
                 PhormiKeyboardPreferences.resetSize(this@PhormiKeyboardServiceV2)
-                setInputView(render())
+                if (isInputViewShown) setInputView(render())
+                applyKeyboardWindowSize()
             },
             LinearLayout.LayoutParams(-1, scaled(46)).apply { setMargins(0, dp(2), 0, dp(2)) }
         )
     }
+    /**
+     * One evenly distributed row of compact pills (Gboard's toolbar proportions). Docked: emoji,
+     * clipboard, tools, keyboard switch, mic. Floating adds Dock (return to the bottom edge) and
+     * Hide, so the panel is controllable from the panel itself.
+     */
     private fun toolbar(root: LinearLayout) {
-        val scroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-        }
+        val floating = PhormiKeyboardPreferences.floating(this)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), dp(3), dp(4), dp(3))
+            if (floating) background = rounded(withAlpha(themeText(), 0x14), dp(12))
         }
-        fun add(label: String, width: Int = 58, action: () -> Unit) {
-            row.addView(
-                pill(label, action),
-                LinearLayout.LayoutParams(dp(width), scaled(34)).apply {
-                    setMargins(dp(2), 0, dp(2), 0)
-                }
-            )
+        fun add(label: String, description: String = label, weight: Float = 1f, compactLabel: String = label, action: () -> Unit) {
+            val button = pill(label, action)
+            button.contentDescription = description
+            if (floating) {
+                // Seven pills share ~300dp in a floating card: tighter type and padding keep
+                // "Tools"/"Dock"/"Hide" on one line instead of ellipsizing; longer labels get a
+                // short floating spelling ("Insert picked" → "Insert") while staying announced in full.
+                button.text = compactLabel
+                button.textSize = 12f
+                button.setPadding(dp(3), 0, dp(3), 0)
+                button.typeface = Typeface.DEFAULT
+            }
+            row.addView(button, LinearLayout.LayoutParams(0, scaled(30), weight).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
         val picked = getSharedPreferences(PREFS, MODE_PRIVATE)
-        if (picked.contains(KEY_PENDING_URI) || picked.contains(KEY_PENDING_TEXT)) {
-            add("Insert picked", 110) { insertPendingInput() }
-        }
-        add("😀") { panel = Panel.EMOJI; setInputView(render()) }
-        add("📋") {
+        if (floating) add("Dock", "Dock the keyboard to the bottom of the screen") { setFloatingMode(false) }
+        if (picked.contains(KEY_PENDING_URI) || picked.contains(KEY_PENDING_TEXT))
+            add("Insert picked", weight = 2f, compactLabel = "Insert") { insertPendingInput() }
+        add("😀", "Emoji") { panel = Panel.EMOJI; setInputView(render()) }
+        add("📋", "Clipboard") {
             panel = Panel.CLIPBOARD
             confirmClearClipboard = false
             PhormiKeyboardClipboardStore.capturePrimaryClipboard(this)
             setInputView(render())
         }
-        add("Tools", 68) { panel = Panel.TOOLS; setInputView(render()) }
+        add("Tools") { panel = Panel.TOOLS; setInputView(render()) }
         if (Build.VERSION.SDK_INT >= 28 && shouldOfferSwitchingToNextInputMethod()) {
-            add("🌐", 52) { runCatching { switchToNextInputMethod(false) } }
+            add("🌐", "Switch to the next keyboard") { runCatching { switchToNextInputMethod(false) } }
         }
-        add(if (voiceActive) "Stop mic" else "Mic", 72) { if (voiceActive) stopVoice(true) else launchVoice() }
-        scroll.addView(row)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, scaled(40)))
+        add(if (voiceActive) "Stop mic" else "Mic", if (voiceActive) "Stop voice typing" else "Voice typing") { if (voiceActive) stopVoice(true) else launchVoice() }
+        if (floating) add("Hide", "Hide the keyboard") { requestHideSelf(0) }
+        root.addView(row, LinearLayout.LayoutParams(-1, scaled(38)))
+        // Status line (listening state, partial results) under the toolbar; updated in place by
+        // refreshAfterVoiceStatus() so dictation never re-renders the keys.
         if (voiceStatus.isNotBlank()) root.addView(TextView(this).apply {
             text = voiceStatus; textSize = 12f; setTextColor(themeText()); gravity = Gravity.CENTER
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            voiceStatusView = this
         }, LinearLayout.LayoutParams(-1, scaled(28)))
+    }
+    /**
+     * Voice partial results arrive several times a second. Re-rendering the whole keyboard for
+     * each one is what made dictation visibly stutter; only the status text changes, so only the
+     * status view is touched (and re-shown when it was not part of the tree).
+     */
+    private fun refreshAfterVoiceStatus() {
+        val view = voiceStatusView
+        if (view != null) {
+            view.text = voiceStatus
+            if (view.parent == null) setInputView(render())
+        } else if (isInputViewShown && voiceStatus.isNotBlank()) setInputView(render())
+    }
+    /**
+     * Slim grab handle above the toolbar of a floating panel. Dragging it moves the panel; the
+     * rest of the handle strip is inert. It replaces the old always-on frame + corner dots, which
+     * read as a debugging selection box and painted over the suggestion strip.
+     */
+    private fun floatingHandleStrip(root: LinearLayout) {
+        val grip = View(this).apply {
+            background = rounded(withAlpha(themeText(), 0x66), 3).apply { setStroke(0, Color.TRANSPARENT) }
+            contentDescription = "Drag handle. Drag to move the floating keyboard."
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        val strip = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            addView(grip, FrameLayout.LayoutParams(dp(56), dp(5)).apply { gravity = Gravity.CENTER })
+            setOnTouchListener { _, event ->
+                val overlay = floatingOverlay ?: return@setOnTouchListener false
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { overlay.beginMove(event.rawX, event.rawY); true }
+                    MotionEvent.ACTION_MOVE -> { overlay.moveTo(event.rawX, event.rawY); true }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { overlay.endMove(); performClick(); true }
+                    else -> false
+                }
+            }
+        }
+        root.addView(strip, LinearLayout.LayoutParams(-1, scaled(PhormiKeyboardMetrics.FLOATING_HANDLE_DP)))
     }
     private fun predictionStrip(root:LinearLayout){
         val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
         predictionRow=row
         root.addView(row,LinearLayout.LayoutParams(-1,scaled(36)))
-        refreshPredictionStrip()
+        // Placeholder only. Reading the editor (getTextBeforeCursor) is a synchronous round-trip
+        // into the app; doing it while the keyboard is being built let a busy app hold the show
+        // hostage. The real suggestions arrive through the posted refresh (schedulePredictionRefresh).
+        predictionPlaceholder(row)
+        lastPredictionWord = ""; lastPredictionPrevious = ""
+    }
+    /** Replace the strip's content with the idle hint. No editor access. */
+    private fun predictionPlaceholder(row: LinearLayout) {
+        row.removeAllViews()
+        val enabled = PhormiKeyboardPreferences.suggestions(this) && PhormiKeyboardTextEngine.shouldUsePredictions(editorInfo)
+        row.addView(TextView(this).apply {
+            val autocorrect = PhormiKeyboardPreferences.autocorrect(this@PhormiKeyboardServiceV2)
+            text = if (!PhormiKeyboardPreferences.suggestions(this@PhormiKeyboardServiceV2))
+                "Suggestions off"
+            else if (!enabled)
+                "Suggestions off for this field"
+            else
+                "Suggestions on · autocorrect " + (if (autocorrect) "on" else "off") + " · type a word"
+            textSize = 12f
+            setTextColor(when (theme()) { 3 -> Color.DKGRAY; 0 -> Color.rgb(195,202,226); else -> Color.rgb(148, 163, 184) })
+            gravity = Gravity.CENTER
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(-1, scaled(30)))
+    }
+    /** Drop any suggestions left over from the previous field without touching the editor. */
+    private fun resetPredictionStrip() {
+        val row = predictionRow ?: return
+        predictionPlaceholder(row)
+        lastPredictionWord = ""; lastPredictionPrevious = ""
     }
     private fun schedulePredictionRefresh() {
         predictionRefreshRunnable?.let { repeatHandler.removeCallbacks(it) }
@@ -744,18 +923,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             button.contentDescription="$value. Tap to insert. Long press to remove it from learned suggestions."
             row.addView(button,LinearLayout.LayoutParams(0,scaled(32),1f).apply{setMargins(dp(2),0,dp(2),0)})
         }
-        if (row.childCount == 0) row.addView(TextView(this).apply {
-            val autocorrect = PhormiKeyboardPreferences.autocorrect(this@PhormiKeyboardServiceV2)
-            text = if (!PhormiKeyboardPreferences.suggestions(this@PhormiKeyboardServiceV2))
-                "Suggestions off"
-            else if (!enabled)
-                "Suggestions off for this field"
-            else
-                "Suggestions on · autocorrect " + (if (autocorrect) "on" else "off") + " · type a word"
-            textSize = 12f
-            setTextColor(when (theme()) { 3 -> Color.DKGRAY; 0 -> Color.rgb(195,202,226); else -> Color.rgb(148, 163, 184) })
-            gravity = Gravity.CENTER
-        }, LinearLayout.LayoutParams(-1, scaled(30)))
+        if (row.childCount == 0) predictionPlaceholder(row)
         // Never collapse the strip: the letter keys must not move while typing.
         row.visibility = View.VISIBLE
     }
@@ -763,8 +931,11 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         val root = root()
         val clazz = (editorInfo?.inputType ?: InputType.TYPE_CLASS_TEXT) and InputType.TYPE_MASK_CLASS
         val specialized = clazz in setOf(InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME)
-        if (!specialized && page == KeyboardPage.LETTERS) predictionStrip(root)
+        // Gboard order: (floating handle, added by root()) → toolbar → suggestions → keys. The
+        // toolbar at the top edge is where a thumb expects the keyboard's controls; suggestions
+        // sit right above the keys.
         toolbar(root)
+        if (!specialized && page == KeyboardPage.LETTERS) predictionStrip(root)
         when {
             specialized -> buildFieldKeypad(root, clazz)
             page == KeyboardPage.LETTERS -> buildLetterPage(root)
@@ -789,6 +960,17 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
                 }
             }
             onGlide = { trace, keys -> decodeGlide(trace, keys) }
+        }
+        if (PhormiKeyboardPreferences.floating(this)) {
+            // Gboard's floating panel always carries a number row: digits are one tap away without
+            // leaving the letter page. Same weighted height as the letter rows below.
+            val digits = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_LTR }
+            "1234567890".forEach { digit ->
+                val button = keyButton(digit.toString()) { commitTextToEditor(digit.toString()) }
+                button.textSize = keyTextSize(digit.toString(), 10)
+                digits.addView(button, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(1), dp(2), dp(1), dp(2)) })
+            }
+            body.addView(digits, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         rows.forEachIndexed { index, chars ->
             val row = LinearLayout(this).apply {
@@ -955,7 +1137,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             root.addView(row,LinearLayout.LayoutParams(-1,scaled(48)).apply{width=-1})
         }
     }
-    private fun shiftKey(weight: Float): Button = keyButton("⇧", weight) {
+    private fun shiftKey(weight: Float): TextView = keyButton("⇧", weight) {
         toggleShift()
         // Update just this key. Rebuilding the IME for a shift tap can flicker and
         // briefly displace the suggestion strip and letter keys.
@@ -996,7 +1178,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
 
     private fun addBottomRow(root: LinearLayout, currentPage: KeyboardPage) {
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        fun add(label: String, weight: Float = 1f, action: () -> Unit): Button {
+        fun add(label: String, weight: Float = 1f, action: () -> Unit): TextView {
             val button = keyButton(label, weight, action)
             bottom.addView(button, LinearLayout.LayoutParams(0, -1, weight).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
             return button
@@ -1194,7 +1376,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         },LinearLayout.LayoutParams(-1,scaled(46)));list.addView(TextView(this).apply{text="Images/GIFs are inserted only when the focused field accepts the requested MIME type.";setTextColor(themeText());textSize=13f;setPadding(dp(8),dp(12),dp(8),dp(12))});scroll.addView(list);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));return root}
     private fun buildTools():View{val root=root();addBackHeader(root,"← Keyboard"){panel=Panel.KEYBOARD;setInputView(render())};val scroll=ScrollView(this);val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8))};list.addView(pill("Contextual emoji"){openAiEmojiFromContext()},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Settings"){panel=Panel.SETTINGS;setInputView(render())},LinearLayout.LayoutParams(-1,scaled(46)));addResizeControls(list);list.addView(pill("GIFs & stickers"){panel=Panel.MEDIA;setInputView(render())},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Voice typing"){launchVoice()},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Select all"){currentInputConnection?.performContextMenuAction(android.R.id.selectAll)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Copy"){currentInputConnection?.performContextMenuAction(android.R.id.copy)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Paste"){currentInputConnection?.performContextMenuAction(android.R.id.paste)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Share text"){shareSelectedText()},LinearLayout.LayoutParams(-1,scaled(46)));scroll.addView(list);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));return root}
-    private fun buildSettings():View{val root=root();addBackHeader(root,"← Tools"){panel=Panel.TOOLS;setInputView(render())};val scroll=ScrollView(this).apply{overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS};val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),dp(6),dp(10),dp(8))};list.addView(TextView(this).apply{text="Keyboard size";textSize=15f;setTextColor(themeText());setPadding(0,dp(4),0,dp(2))});list.addView(TextView(this).apply{text="Float the keyboard from Tools. Drag the bar on the top edge to move it; drag a corner handle to reshape it. Everything else on the keyboard still types normally.";textSize=12f;setTextColor(when (theme()) { 3 -> Color.DKGRAY; 0 -> Color.rgb(195,202,226); else -> Color.rgb(148,163,184) });setPadding(0,0,0,dp(6))});list.addView(pill("Reset keyboard size"){PhormiKeyboardPreferences.resetSize(this@PhormiKeyboardServiceV2);applySizingPreferences()},LinearLayout.LayoutParams(-1,scaled(36)).apply{setMargins(0,dp(4),0,dp(8))});list.addView(pill("Height: " + when {
+    private fun buildSettings():View{val root=root();addBackHeader(root,"← Tools"){panel=Panel.TOOLS;setInputView(render())};val scroll=ScrollView(this).apply{overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS};val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),dp(6),dp(10),dp(8))};list.addView(TextView(this).apply{text="Keyboard size";textSize=15f;setTextColor(themeText());setPadding(0,dp(4),0,dp(2))});list.addView(TextView(this).apply{text="Float the keyboard from Tools. In floating mode, drag the handle strip above the toolbar to move it and a corner to reshape it; Dock returns it to the bottom edge and Hide collapses it. Everything else still types normally.";textSize=12f;setTextColor(when (theme()) { 3 -> Color.DKGRAY; 0 -> Color.rgb(195,202,226); else -> Color.rgb(148,163,184) });setPadding(0,0,0,dp(6))});list.addView(pill("Reset keyboard size"){PhormiKeyboardPreferences.resetSize(this@PhormiKeyboardServiceV2);applySizingPreferences()},LinearLayout.LayoutParams(-1,scaled(36)).apply{setMargins(0,dp(4),0,dp(8))});list.addView(pill("Height: " + when {
             PhormiKeyboardPreferences.heightScale(this) < 0.93f -> "Compact"
             PhormiKeyboardPreferences.heightScale(this) > 1.08f -> "Large"
             else -> "Comfortable"
@@ -1231,12 +1413,49 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         list.addView(pill(if(PhormiKeyboardPreferences.pollinationsKey(this).isBlank())"Set sticker generation key"else"Sticker generation key ✓"){startActivity(Intent(this,PhormiAiEmojiActivity::class.java).apply{addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);putExtra(PhormiAiEmojiActivity.EXTRA_CONFIG_ONLY,true)})},LinearLayout.LayoutParams(-1,scaled(36)).apply{setMargins(0,dp(3),0,dp(3))});scroll.addView(list);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));return root}
     private fun themeLabel(value: Int): String = listOf("Phormi","Graphite","Ocean","Light","Slate","Forest","Berry","Sand").getOrElse(value) { "Phormi" }
     private fun addBackHeader(root:LinearLayout,label:String,action:()->Unit){root.addView(pill(label,action),LinearLayout.LayoutParams(-1,scaled(36)))}
+    /**
+     * Everything that changes what the input view looks like, as one comparable string. When it
+     * is unchanged between two shows the built tree is reused instead of being rebuilt.
+     */
+    private fun renderSignature(): String {
+        val info = editorInfo
+        val prefs = PhormiKeyboardPreferences
+        val pending = getSharedPreferences(PREFS, MODE_PRIVATE).let { it.contains(KEY_PENDING_URI) || it.contains(KEY_PENDING_TEXT) }
+        return buildString {
+            append(panel.name).append('/').append(page.name).append('/')
+            append(if (prefs.floating(this@PhormiKeyboardServiceV2)) 'F' else 'D').append('/')
+            append(prefs.theme(this@PhormiKeyboardServiceV2)).append('/')
+            append(prefs.widthScale(this@PhormiKeyboardServiceV2)).append('x')
+            append(prefs.heightScale(this@PhormiKeyboardServiceV2)).append('x')
+            append(prefs.keyTextScale(this@PhormiKeyboardServiceV2)).append('/')
+            append(info?.inputType ?: -1).append('/').append(info?.imeOptions ?: -1).append('/').append(info?.actionLabel).append('/')
+            append(PhormiKeyboardTextEngine.localeFor(info).toLanguageTag()).append('/')
+            append(prefs.glide(this@PhormiKeyboardServiceV2)).append(prefs.suggestions(this@PhormiKeyboardServiceV2))
+                .append(prefs.autocorrect(this@PhormiKeyboardServiceV2)).append(prefs.aiEmoji(this@PhormiKeyboardServiceV2)).append('/')
+            append(voiceActive).append(voiceStatus).append('/')
+            append(pending).append(emojiCategory).append(confirmClearClipboard).append(aiEmojiContext).append('/')
+            append(prefs.wallpaperUri(this@PhormiKeyboardServiceV2).orEmpty())
+        }
+    }
+
+    /**
+     * Build the panel for the current state and wrap it in [PhormiKeyboardWindowRoot], which
+     * pins the view's height to the IME window height so the weighted key rows fill it.
+     *
+     * Floating: the content lives in an elevated, rounded card inset by a transparent margin;
+     * the card's drop shadow renders inside that margin and only the card is touchable.
+     * The resize overlay on top of the card handles the corners; the handle strip moves it.
+     */
     private fun render():View{
         if (panel != Panel.KEYBOARD || page != KeyboardPage.LETTERS) { finishGlide(); finishHangul() }
         shiftKeyView = null
+        voiceStatusView = null
         letterButtons.clear()
         predictionRow = null
         renderedShiftState = -1
+        floatingPanel = null
+        floatingOverlay = null
+        liveFloating = null
         val view=when(panel){
             Panel.EMOJI->buildEmoji()
             Panel.CLIPBOARD->buildClipboard()
@@ -1246,24 +1465,39 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             Panel.SETTINGS->buildSettings()
             Panel.KEYBOARD->buildKeyboard()
         }
-        val finalView = if (panel == Panel.KEYBOARD && PhormiKeyboardPreferences.floating(this)) {
-            FrameLayout(this).apply {
+        val floating = PhormiKeyboardPreferences.floating(this)
+        val finalView = PhormiKeyboardWindowRoot(this) { inputViewHeightPx() }.apply {
+            clipChildren = false
+            clipToPadding = false
+            if (floating) {
                 setBackgroundColor(Color.TRANSPARENT)
-                addView(view, FrameLayout.LayoutParams(-1, -1))
-                addView(
-                    PhormiKeyboardResizeOverlay(
+                val card = FrameLayout(this@PhormiKeyboardServiceV2).apply {
+                    elevation = dp(6).toFloat()
+                    background = GradientDrawable().apply {
+                        // Translucent like Gboard's panel: the app shows through faintly, while the
+                        // rounded outline plus the drop shadow keep the card's edges readable.
+                        setColor(withAlpha(themeBackground(), 0xE6))
+                        cornerRadius = dp(22).toFloat()
+                    }
+                    clipToOutline = true
+                    addView(view, FrameLayout.LayoutParams(-1, -1))
+                    addView(PhormiKeyboardResizeOverlay(
                         this@PhormiKeyboardServiceV2,
-                        startRect = {
-                            if (floatingRect.size == 4 && floatingRect[2] > 0) floatingRect
-                            else intArrayOf(0, 0, dp(300), dp(280))
-                        },
+                        startRect = { if (floatingRect.size == 4 && floatingRect[2] > 0) floatingRect else intArrayOf(0, 0, dp(300), dp(280)) },
                         onLiveRect = { x, y, w, h -> applyFloatingRectLive(x, y, w, h) },
-                        onCommit = { commitFloatingRect() }
-                    ),
-                    FrameLayout.LayoutParams(-1, -1)
-                )
+                        onCommit = { commitFloatingRect() },
+                        edgeInset = { floatingMarginPx() }
+                    ).also { floatingOverlay = it }, FrameLayout.LayoutParams(-1, -1))
+                }
+                floatingPanel = card
+                val margin = floatingMarginPx()
+                addView(card, FrameLayout.LayoutParams(-1, -1).apply { setMargins(margin, margin, margin, margin) })
+            } else {
+                addView(view, FrameLayout.LayoutParams(-1, -1))
             }
-        } else view
+        }
+        inputViewCache = finalView
+        inputViewSignature = renderSignature()
         finalView.post { applyKeyboardWindowSize() }
         return finalView
     }
@@ -1311,7 +1545,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         voiceActive = true
         voiceStatus = "Starting microphone…"
         fun current() = voiceActive && speechRecognizer === recognizer && session == inputSession && isInputViewShown
-        fun status(text: String) { if (current()) { voiceStatus = text; setInputView(render()) } }
+        fun status(text: String) { if (current()) { voiceStatus = text; refreshAfterVoiceStatus() } }
         recognizer.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: android.os.Bundle?) { status("Listening — tap Stop mic to cancel") }
             override fun onBeginningOfSpeech() { status("Listening…") }
