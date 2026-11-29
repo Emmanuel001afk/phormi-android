@@ -591,10 +591,10 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     /**
      * Key label. A framework `Button` drags in the theme's Material button style — background
      * drawable, state-list animator and minimum touch target — all of which the keyboard replaces
-     * straight away. A plain TextView with the IME's accessibility class name is several times
-     * cheaper to build, and a keyboard builds ~70 of them per render.
+     * straight away. An AppCompat text view with the IME's accessibility class name is several
+     * times cheaper to build, and a keyboard builds ~70 of them per render.
      */
-    private class KeyLabel(context: Context) : TextView(context) {
+    private class KeyLabel(context: Context) : androidx.appcompat.widget.AppCompatTextView(context) {
         override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
     }
     private fun root(): LinearLayout = LinearLayout(this).apply {
