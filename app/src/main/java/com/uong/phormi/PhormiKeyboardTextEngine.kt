@@ -133,8 +133,9 @@ object PhormiKeyboardTextEngine {
         if (PhormiKeyboardDictionary.contains(context, locale, lower)) return null
         val candidate = correctionsByLanguage[locale.language]?.get(lower)
             ?: loadLearnedCorrections(context)[lower]
+            // The spell-checker's proposal must clear the same confidence bar as our own candidates.
             ?: PhormiKeyboardSystemSpellChecker.cached(lower, locale).firstOrNull {
-                oneEditApart(lower, it.lowercase(locale)) && PhormiKeyboardDictionary.contains(context, locale, it)
+                PhormiKeyboardDictionary.confidence(context, locale, lower, it) >= PhormiKeyboardEditCosts.MIN_AUTOCORRECT_SCORE
             }
             ?: PhormiKeyboardDictionary.closestWord(context, locale, lower)
         if (candidate.isNullOrBlank() || candidate.equals(original, true)) return null
@@ -159,17 +160,6 @@ object PhormiKeyboardTextEngine {
         val arr = JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_IGNORED, "[]"))
         (0 until arr.length()).map { arr.optString(it) }
     }.getOrDefault(emptyList())
-
-    private fun oneEditApart(a: String, b: String): Boolean {
-        if (a == b || kotlin.math.abs(a.length - b.length) > 1) return false
-        if (a.length == b.length) {
-            val differing = a.indices.filter { a[it] != b[it] }
-            return differing.size == 1 || (differing.size == 2 && differing[1] == differing[0] + 1 &&
-                a[differing[0]] == b[differing[1]] && a[differing[1]] == b[differing[0]])
-        }
-        val (short, long) = if (a.length < b.length) a to b else b to a
-        return long.indices.any { i -> long.removeRange(i, i + 1) == short }
-    }
 
     fun learn(context: Context, word: String, info: EditorInfo?) {
         if (!allowsPersonalizedLearning(info)) return

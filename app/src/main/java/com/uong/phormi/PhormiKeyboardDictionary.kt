@@ -56,9 +56,20 @@ object PhormiKeyboardDictionary {
         return candidateFor(input.lowercase(locale), lexicon(context, locale).rank, locale)
     }
 
+    /**
+     * Confidence (0..1) that the user meant [candidate] when they typed [typed]; 0 unless the two are a
+     * single weighted edit apart. Lets the system spell-checker's proposals be vetted with the same
+     * yardstick as our own candidates instead of being accepted for merely being one edit away.
+     */
+    fun confidence(context: Context, locale: Locale, typed: String, candidate: String): Double {
+        val a = typed.lowercase(locale); val b = candidate.lowercase(locale)
+        val rank = lexicon(context, locale).rank[b] ?: return 0.0
+        return PhormiKeyboardEditCosts.score(a, b, rank, PhormiKeyboardEditCosts.neighbours(locale.language))
+    }
+
     /** Exposed to package tests without needing Android asset loading. */
     internal fun candidateFor(word: String, ranks: Map<String, Int>, locale: Locale): String? {
-        if (word.length !in 4..24 || !word.all(Char::isLetter) || word in ranks) return null
+        if (word.length !in 3..24 || !word.all(Char::isLetter) || word in ranks) return null
         val candidates = LinkedHashSet<String>()
         fun consider(candidate: String) {
             if (ranks[candidate] != null && candidate != word) candidates.add(candidate)
@@ -85,19 +96,19 @@ object PhormiKeyboardDictionary {
         for (i in 0..word.length) for (letter in alphabet) {
             consider(word.substring(0, i) + letter + word.substring(i))
         }
-        // Rank is frequency order. Prefer a transposition or missing repeated letter
-        // over a more frequent but unrelated substitution (e.g. helo -> hello, not help).
-        fun priority(candidate: String): Int = when {
-            candidate.length == word.length && (0 until word.lastIndex).any { i ->
-                candidate[i] == word[i + 1] && candidate[i + 1] == word[i] &&
-                    candidate.removeRange(i, i + 2) == word.removeRange(i, i + 2)
-            } -> 0
-            candidate.length == word.length + 1 && candidate.indices.any { i ->
-                (i > 0 && candidate[i] == candidate[i - 1]) && candidate.removeRange(i, i + 1) == word
-            } -> 1
-            else -> 2
-        }
-        return candidates.asSequence().filter { (ranks[it] ?: Int.MAX_VALUE) < 6000 }
-            .minWithOrNull(compareBy<String> { priority(it) }.thenBy { ranks[it] ?: Int.MAX_VALUE })
+        // Rank is frequency order. Each candidate is scored the way LatinIME decides autocorrections:
+        // frequency × (1 − edit cost / length), where the edit is cheap for what fingers do on this
+        // layout (transposition, missed doubled letter, adjacent-key slip) and full price otherwise.
+        // A candidate below MIN_AUTOCORRECT_SCORE loses to the typed word: a rare one-edit neighbour
+        // must never silently replace what the user meant. Ties go to the more frequent word.
+        val neighbours = PhormiKeyboardEditCosts.neighbours(locale.language)
+        return candidates.asSequence()
+            .mapNotNull { candidate ->
+                ranks[candidate]?.takeIf { it < PhormiKeyboardEditCosts.MAX_RANK }?.let { candidate to
+                    PhormiKeyboardEditCosts.score(word, candidate, it, neighbours) }
+            }
+            .filter { it.second >= PhormiKeyboardEditCosts.MIN_AUTOCORRECT_SCORE }
+            .maxWithOrNull(compareBy<Pair<String, Double>> { it.second }.thenBy { -(ranks[it.first] ?: Int.MAX_VALUE) })
+            ?.first
     }
 }
