@@ -89,8 +89,10 @@ object PhormiKeyboardTextEngine {
     fun currentWord(ic: InputConnection?): String =
         PhormiKeyboardInputRules.currentWord(ic?.getTextBeforeCursor(192, 0)?.toString().orEmpty())
 
-    fun previousWord(ic: InputConnection?, locale: Locale = Locale.getDefault()): String {
-        val before = ic?.getTextBeforeCursor(180, 0)?.toString().orEmpty()
+    fun previousWord(ic: InputConnection?, locale: Locale = Locale.getDefault()): String =
+        previousWord(ic?.getTextBeforeCursor(180, 0)?.toString().orEmpty(), locale)
+
+    fun previousWord(before: String, locale: Locale): String {
         val words = before.split(Regex("[^\\p{L}\\p{M}'’]+" )).filter(String::isNotBlank)
         val currentIsWord = before.lastOrNull()?.let { PhormiKeyboardInputRules.isWordPart(it) } == true
         return (if (currentIsWord) words.dropLast(1).lastOrNull() else words.lastOrNull())
@@ -103,6 +105,8 @@ object PhormiKeyboardTextEngine {
         val p = prefix.trim().lowercase(locale); if (p.isBlank()) return emptyList()
         val result = LinkedHashSet<String>()
         loadLearned(context).asSequence().filter { it.startsWith(p, true) && !it.equals(p, true) }.take(3).forEach(result::add)
+        // Names one slip away from a word are never corrected, so offer them: "fem" -> Femi.
+        PhormiKeyboardNames.startingWith(p).forEach { result.add(it.replaceFirstChar { c -> c.titlecase(locale) }) }
         PhormiKeyboardDictionary.completions(context, locale, p).forEach(result::add)
         // fruit/common dictionary API boost (offline + remote cache)
         PhormiKeyboardDictionaryApi.suggestionsFor(p, locale).filter { !it.equals(p, true) }.forEach(result::add)
@@ -122,7 +126,13 @@ object PhormiKeyboardTextEngine {
         return result.take(4)
     }
 
-    fun correctionFor(context: Context, word: String, locale: Locale = activeLocale(context)): String? {
+    /**
+     * The correction to apply to [word], or null to leave it alone. [previous] is the word before it
+     * (lower-case) and biases close races towards words the user types after it. [atSentenceStart]
+     * tells whether a capital first letter is expected here; anywhere else it marks a name.
+     */
+    fun correctionFor(context: Context, word: String, locale: Locale = activeLocale(context),
+                      previous: String = "", atSentenceStart: Boolean = true): String? {
         val original = word.trim()
         val lower = original.lowercase(locale)
         if (lower.length < 2 || lower.any { !it.isLetter() && it != '\'' && it != '’' }) return null
@@ -130,13 +140,18 @@ object PhormiKeyboardTextEngine {
         if ("${locale.language}|$lower" in ignoredCorrections(context) ||
             loadLearned(context).any { it.equals(original, true) }) return null
         if (original.drop(1).any(Char::isUpperCase)) return null // don't rewrite acronyms/names
+        if (!atSentenceStart && original.first().isUpperCase()) return null // capitalised mid-sentence: a name
         if (PhormiKeyboardDictionary.contains(context, locale, lower)) return null
-        val candidate = correctionsByLanguage[locale.language]?.get(lower)
-            ?: loadLearnedCorrections(context)[lower]
-            ?: PhormiKeyboardSystemSpellChecker.cached(lower, locale).firstOrNull {
-                oneEditApart(lower, it.lowercase(locale)) && PhormiKeyboardDictionary.contains(context, locale, it)
+        val candidate = loadLearnedCorrections(context)[lower]
+            ?: run {
+                if (PhormiKeyboardNames.isName(lower)) return null
+                correctionsByLanguage[locale.language]?.get(lower)
+                // The spell-checker's proposal must clear the same confidence bar as our own candidates.
+                ?: PhormiKeyboardSystemSpellChecker.cached(lower, locale).firstOrNull {
+                    PhormiKeyboardDictionary.confidence(context, locale, lower, it) >= PhormiKeyboardEditCosts.MIN_AUTOCORRECT_SCORE
+                }
+                ?: PhormiKeyboardDictionary.closestWord(context, locale, lower, followersOf(context, previous, locale))
             }
-            ?: PhormiKeyboardDictionary.closestWord(context, locale, lower)
         if (candidate.isNullOrBlank() || candidate.equals(original, true)) return null
         return when {
             original == original.uppercase(locale) -> candidate.uppercase(locale)
@@ -145,7 +160,14 @@ object PhormiKeyboardTextEngine {
         }
     }
 
-    /** When a correction is undone or the same spelling is re-entered, respect it permanently. */
+    /** Words that follow [previous]: hand-written seeds plus the user's own learned bigrams, lower-case. */
+    private fun followersOf(context: Context, previous: String, locale: Locale): Set<String> {
+        val key = previous.lowercase(locale).trim(); if (key.isBlank()) return emptySet()
+        return (nextSeeds[locale.language]?.get(key).orEmpty() + loadAllNextWords(context)[key].orEmpty())
+            .map { it.lowercase(locale) }.toSet()
+    }
+
+    /** When a spelling is re-entered after its correction was undone, respect it permanently; a single undo only reverts. */
     fun ignoreCorrection(context: Context, word: String, locale: Locale = activeLocale(context)) {
         val key = "${locale.language}|${word.lowercase(locale)}"
         val ignored = ignoredCorrections(context).filterNot { it == key }.toMutableList()
@@ -159,17 +181,6 @@ object PhormiKeyboardTextEngine {
         val arr = JSONArray(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_IGNORED, "[]"))
         (0 until arr.length()).map { arr.optString(it) }
     }.getOrDefault(emptyList())
-
-    private fun oneEditApart(a: String, b: String): Boolean {
-        if (a == b || kotlin.math.abs(a.length - b.length) > 1) return false
-        if (a.length == b.length) {
-            val differing = a.indices.filter { a[it] != b[it] }
-            return differing.size == 1 || (differing.size == 2 && differing[1] == differing[0] + 1 &&
-                a[differing[0]] == b[differing[1]] && a[differing[1]] == b[differing[0]])
-        }
-        val (short, long) = if (a.length < b.length) a to b else b to a
-        return long.indices.any { i -> long.removeRange(i, i + 1) == short }
-    }
 
     fun learn(context: Context, word: String, info: EditorInfo?) {
         if (!allowsPersonalizedLearning(info)) return

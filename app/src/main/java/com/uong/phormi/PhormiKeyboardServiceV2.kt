@@ -1617,7 +1617,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         }
         if (!PhormiKeyboardPreferences.autocorrect(this) ||
             !PhormiKeyboardTextEngine.shouldUsePredictions(editorInfo)) return
-        val current = PhormiKeyboardTextEngine.currentWord(ic)
+        val before = ic.getTextBeforeCursor(192, 0)?.toString().orEmpty()
+        val current = PhormiKeyboardInputRules.currentWord(before)
         if (current.isBlank()) return
         val locale = PhormiKeyboardTextEngine.localeFor(editorInfo)
         if (lastAutoCorrection?.original?.equals(current, true) == true) {
@@ -1625,7 +1626,9 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             lastAutoCorrection = null
             return
         }
-        val correction = PhormiKeyboardTextEngine.correctionFor(this, current, locale) ?: return
+        val correction = PhormiKeyboardTextEngine.correctionFor(this, current, locale,
+            previous = PhormiKeyboardTextEngine.previousWord(before, locale),
+            atSentenceStart = PhormiKeyboardInputRules.startsSentence(before)) ?: return
         ic.beginBatchEdit()
         try {
             ic.finishComposingText()
@@ -1676,9 +1679,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
                 ic.deleteSurroundingText(correction.corrected.length + 1, 0)
                 ic.commitText(correction.original, 1)
             } finally { ic.endBatchEdit() }
-            PhormiKeyboardTextEngine.ignoreCorrection(this, correction.original,
-                PhormiKeyboardTextEngine.localeFor(editorInfo))
-            lastAutoCorrection = null
+            // Like Gboard, one backspace only reverts. lastAutoCorrection stays, so the spelling is
+            // respected permanently only if the user types it again (see autoCorrectCurrentWord).
         } else {
             val before = ic.getTextBeforeCursor(256, 0)?.toString().orEmpty()
             val platformLength = if (before.isEmpty()) 0 else android.icu.text.BreakIterator.getCharacterInstance().let {

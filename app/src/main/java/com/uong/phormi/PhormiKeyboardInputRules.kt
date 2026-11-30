@@ -7,6 +7,17 @@ object PhormiKeyboardInputRules {
 
     fun currentWord(before: String): String = before.takeLastWhile(::isWordPart).takeLast(96)
 
+    /**
+     * True when the word being typed opens a sentence, a line or the whole field, so a capital letter
+     * is expected there. A capitalised word anywhere else is a name, not a typo ("Meet Femi" vs "Femi is here").
+     */
+    fun startsSentence(before: String): Boolean {
+        val prior = before.dropLast(currentWord(before).length)
+        val line = prior.substringAfterLast('\n').substringAfterLast('\r')
+            .trimEnd { it.isWhitespace() || it in "\"'”’)]»" }
+        return line.isEmpty() || line.last() in ".!?…"
+    }
+
     /** Delete one extended emoji/marked-letter cluster, not half a surrogate pair. */
     fun deletionLength(before: String): Int {
         if (before.isEmpty()) return 0
