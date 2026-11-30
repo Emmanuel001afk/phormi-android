@@ -26,6 +26,13 @@ object PhormiKeyboardEditCosts {
      */
     const val MIN_AUTOCORRECT_SCORE = 0.25
 
+    /**
+     * Ranking bonus for a candidate the user has typed after the previous word before (learned bigrams
+     * and the hand-written seeds). It only re-orders candidates that already clear the threshold on
+     * their own; context never lifts a weak candidate over the bar.
+     */
+    const val CONTEXT_BONUS = 1.25
+
     const val TRANSPOSITION = 0.6
     const val DOUBLED_LETTER = 0.5
     const val ADJACENT_SUBSTITUTION = 0.8

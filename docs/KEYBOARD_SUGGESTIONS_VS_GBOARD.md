@@ -12,7 +12,7 @@ Phormi = **bundled word list + hand-written typo table + a scored one-edit searc
 
 Gboard = **one unified, scored pipeline**: a neural language model, real touch-point geometry, word frequency and n-gram context all feed a single ranking; "autocorrect" simply means *the top-ranked candidate that isn't what you typed is strong enough to replace it*.
 
-What is still missing after this change: two-edit typos ("tommorow") are out of reach, there is no real touch geometry (only key adjacency), and context (the previous word) does not yet influence which correction wins.
+What is still missing after this change: two-edit typos ("tommorow") are out of reach, there is no real touch geometry (only key adjacency), and the previous word only breaks close races rather than steering corrections the way a real n-gram model does.
 
 _History:_ until this PR Phormi used a binary rule — any dictionary word exactly one edit away and ranked under 6000 could replace what you typed, ties broken by edit type then frequency. That made it simultaneously too timid (two-edit typos never fixed; three-letter typos like "teh" never reached the search at all) and too bold (it silently turned the names "tunde"→"tune", "bola"→"bold", "gradle"→"grade").
 
@@ -23,6 +23,7 @@ _History:_ until this PR Phormi used a binary rule — any dictionary word exact
 | # | Source | Notes |
 |---|---|---|
 | 1 | Learned user words starting with the prefix | max 3 shown; SharedPreferences JSON, cap 2,000 |
+| 1b | Bundled names starting with the prefix (`PhormiKeyboardNames`) | max 2, title-cased: "fem" → *Femi* |
 | 2 | Dictionary prefix completions | bundled `words_en.txt` = 20,000 words (fr/es/pt/de/it 8,000 each; id/tr 5,000), each with a frequency `rank`; bucketed by first / first-two letters |
 | 3 | Online completions (cache only) | Datamuse `api.datamuse.com/words?sp=<prefix>*`; only if `online_suggestions` pref is on; English only; disk-cached |
 | 4 | Hand-written typo table | `correctionsByLanguage[lang][prefix]` |
@@ -43,14 +44,15 @@ It then fires two **asynchronous** requests that refresh the strip when they lan
 - word is < 2 chars, or contains non-letters
 - the spelling is on the ignore list (you reverted it before, or re-typed it after a correction)
 - the word is a learned user word
-- the word looks like an acronym or a name (uppercase after the first letter)
-- the word is already a real dictionary word
+- the word looks like an acronym (uppercase after the first letter)
+- the word is capitalised but **not** at the start of a sentence or line — a capital letter anywhere else marks a proper noun ("Meet *Femi*" is left alone, "*Femi* is here" goes through the normal checks)
+- the word is a real dictionary word, or one of ~300 bundled Nigerian/West African first names (`PhormiKeyboardNames`) — the names that are one key-slip from a common word: *femi*→semi, *dayo*→day, *ayo*→ago, *ola*/*olu*→old, *sade*→same, *toke*→tone, *ugo*→ago, *ike*→like, *chima*→china, *bello*→hello, *musa*→must
 
-**Candidate resolution** (`correctionFor(word)`), first match wins:
+**Candidate resolution** (`correctionFor(word)`), first match wins (a learned correction you accepted by tapping always wins first):
 1. Hand-written typo table
 2. Learned corrections (corrections you accepted by tapping)
 3. A system spell-checker proposal whose confidence (`PhormiKeyboardDictionary.confidence`) clears the same 0.25 bar as our own candidates
-4. `Dictionary.closestWord`: brute-force generate **every** one-edit variant (transpose / delete / substitute / insert over the locale alphabet), keep those in the lexicon with `rank < 6000`, score each (`PhormiKeyboardEditCosts.score`) and return the best if it clears 0.25
+4. `Dictionary.closestWord`: brute-force generate **every** one-edit variant (transpose / delete / substitute / insert over the locale alphabet), keep those in the lexicon with `rank < 6000`, score each (`PhormiKeyboardEditCosts.score`), return the best if it clears 0.25. Among the survivors, a word you have typed after the previous word before (learned bigrams + hand-written seeds) gets a ×1.25 ranking bonus — it re-orders close races ("the stor" → store over story) but never lifts a candidate over the bar.
 
 **Scoring** (`PhormiKeyboardEditCosts.kt`):
 
@@ -69,7 +71,7 @@ Case is preserved (UPPER / Title / lower).
 
 **Applying it:** `beginBatchEdit; finishComposingText; deleteSurroundingText(len); commitText(correction)`, and an `AutoCorrection(original, corrected, time)` record is stored.
 
-**Undo:** backspace within 15 s while the text ends with `corrected + " "` → deletes the correction and the space, re-inserts the original, and **permanently** adds that spelling to the ignore list (cap 500). Re-typing the same misspelling later also adds it to the ignore list.
+**Undo:** backspace within 15 s while the text ends with `corrected + " "` → deletes the correction and the space and re-inserts the original. That alone is not remembered as a rejection (you may just want a comma); the spelling is **permanently** added to the ignore list (cap 500) when you type it again — from then on it is never corrected.
 
 **Learning:** `commitSpace` also calls `learn(word)` (2–64 chars, no digits) and `learnPair(previous, word)`.
 
@@ -106,10 +108,10 @@ Net effect: **a very common word two edits away can still be corrected; a rare w
 | Two-edit typos ("tommorow") | Never corrected | Corrected when the target word is common enough |
 | Touch geometry | Key adjacency derived from the layout rows (no tap coordinates) | Key-adjacency costs from real tap coordinates |
 | Edit types | Missed double 0.5 < transposition 0.6 < adjacent slip 0.8 < other 1.0 | Weighted Damerau–Levenshtein with neighbour-aware costs |
-| Context sensitivity | None for corrections (context only feeds next-word) | Previous words change which correction wins |
-| Real-word errors ("form" → "from") | Never — real words are off-limits | Can be fixed when context makes the other word far more likely |
+| Context sensitivity | Previous word breaks close races only (×1.25) | Previous words change which correction wins |
+| Real-word errors ("form" → "from") | Never — real words and bundled names are off-limits; a capitalised word mid-sentence counts as a name | Can be fixed when context makes the other word far more likely; contact names are never corrected |
 | "Intentional input" detection | ALL-CAPS, names, learned words, ignore list | ALL-CAPS, digits, resumed composing, shortcuts, per-language length limits |
-| Undo | Backspace ≤15 s → revert + permanent ignore | Backspace immediately → revert + learns |
+| Undo | Backspace ≤15 s → revert; permanent only once the spelling is typed again | Backspace immediately → revert + learns |
 | Next-word model | Hand-written seeds + user bigrams (≤4k keys) | On-device CIFG-LSTM (~1.4M params), federated-trained |
 | Learning | User words (2k), pairs (4k), corrections (800) | User dict, contacts, n-gram history, federated global model |
 | Online | Optional Datamuse completions (en only, opt-in) | None needed for basic typing |
@@ -121,9 +123,9 @@ Net effect: **a very common word two edits away can still be corrected; a rare w
 1. **✅ Done — replace the binary one-edit rule with a confidence score + threshold.** `PhormiKeyboardEditCosts.score` = `frequency × (1 − edit cost / length)`; autocorrect only at ≥ 0.25. "teh"→"the" still fires (0.80), a rare one-edit neighbour no longer hijacks a name. The minimum word length dropped from 4 to 3 because the threshold now guards short words.
 2. **✅ Done — weight the edit types and derive key adjacency from the layout.** Costs: missed doubled letter 0.5, transposition 0.6, adjacent-key slip 0.8, other 1.0. Neighbours come from the layout rows, so AZERTY/QWERTZ/Turkish are correct for free; accented letters score as their base key.
 3. **✅ Done — vet the system spell-checker's proposals with the same score** (`PhormiKeyboardDictionary.confidence`) instead of accepting any one-edit dictionary word.
-4. **Allow distance-2 candidates only for very common words** (e.g. `rank < 500`, length ≥ 5) and only when no distance-1 candidate exists. Catches "tommorow", "goverment"-class slips without opening the floodgates.
-5. **Treat a capitalised word mid-sentence as a name.** The remaining name failures ("femi"→"semi" 0.38, "dayo"→"day" 0.74, "musa"→"must" 0.73) are lowercase one-edit neighbours of common words; a capital letter that is not at the start of a sentence is the strongest available signal that the word is intentional.
-6. **Use the previous word as a tie-breaker in corrections.** You already have learned bigrams; if two candidates score similarly, prefer the one that forms a known pair with the previous word. This is a poor-man's n-gram context and costs nothing.
-7. **Make undo non-permanent at first.** Currently one backspace permanently blocks that spelling (until 500 entries evict it). Gboard only learns after the pattern repeats. Consider: first undo = revert only; second undo of the same pair = add to ignore list.
+4. **Why not distance-2 yet.** Modelling it against the bundled list shows the danger: "tunde" is two plain edits from "under" (a top-300 word) and would score 0.58 — a name clobbered by a "fix". Without real tap geometry to make the first-letter deletion implausible, distance-2 stays off.
+5. **✅ Done — names are never corrected.** Two layers: a capitalised word that is not at the start of a sentence/line is treated as a name, and ~300 common Nigerian/West African first names are bundled (`PhormiKeyboardNames`; they also appear as suggestions: "fem" → *Femi*). Gboard gets this from the contact book; a bundled list is the no-permission equivalent. Add names to the list as you meet them.
+6. **✅ Done — the previous word breaks close races** (×1.25 bonus from learned bigrams + hand-written seeds; ranking only, never lifts a candidate over the threshold).
+7. **✅ Done — softer undo.** One backspace only reverts; the spelling is ignored permanently only when typed again.
 8. **Bigger lexicon.** 20k English words is small; Gboard's main dictionary is in the hundreds of thousands. Even moving to ~50k common words + proper nouns would sharply reduce "unknown word left alone" cases. Watch APK size (currently ~9.5 MB).
 9. **Later / larger:** a tiny quantized n-gram or character-LM next-word model (TFLite) to replace `nextSeeds`, and simultaneous multilingual prediction.

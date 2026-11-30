@@ -34,6 +34,15 @@ class PhormiKeyboardDictionaryTest {
         assertNull(PhormiKeyboardDictionary.candidateFor("femi", mapOf("semi" to 5900), Locale.ENGLISH))
     }
 
+    @Test fun previousWordBreaksCloseRacesButNeverLiftsAWeakCandidate() {
+        val ranks = mapOf("story" to 5, "store" to 10)
+        // Equal edits; the more frequent "story" wins on its own, "store" wins after "the".
+        assertEquals("story", PhormiKeyboardDictionary.candidateFor("stor", ranks, Locale.ENGLISH))
+        assertEquals("store", PhormiKeyboardDictionary.candidateFor("stor", ranks, Locale.ENGLISH, setOf("store")))
+        // A candidate below the threshold stays below it however familiar the context.
+        assertNull(PhormiKeyboardDictionary.candidateFor("tunde", mapOf("tune" to 5900), Locale.ENGLISH, setOf("tune")))
+    }
+
     @Test fun twoEditsAreStillOutOfReach() {
         assertNull(PhormiKeyboardDictionary.candidateFor("tommorow", mapOf("tomorrow" to 0), Locale.ENGLISH))
         assertNull(PhormiKeyboardDictionary.candidateFor("ab", mapOf("abc" to 0), Locale.ENGLISH))

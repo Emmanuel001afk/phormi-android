@@ -51,9 +51,13 @@ object PhormiKeyboardDictionary {
     fun wordsWithFirst(context: Context, locale: Locale, first: Char, limit: Int = 500): List<String> =
         lexicon(context, locale).byFirst[first.toString().lowercase(locale)].orEmpty().take(limit)
 
-    /** Conservative one-edit correction of unknown words; real dictionary words are never changed. */
-    fun closestWord(context: Context, locale: Locale, input: String): String? {
-        return candidateFor(input.lowercase(locale), lexicon(context, locale).rank, locale)
+    /**
+     * Conservative one-edit correction of unknown words; real dictionary words are never changed.
+     * [preferred] lists words the user tends to type after the previous word; such a candidate wins a
+     * close race (see [PhormiKeyboardEditCosts.CONTEXT_BONUS]).
+     */
+    fun closestWord(context: Context, locale: Locale, input: String, preferred: Set<String> = emptySet()): String? {
+        return candidateFor(input.lowercase(locale), lexicon(context, locale).rank, locale, preferred)
     }
 
     /**
@@ -68,7 +72,7 @@ object PhormiKeyboardDictionary {
     }
 
     /** Exposed to package tests without needing Android asset loading. */
-    internal fun candidateFor(word: String, ranks: Map<String, Int>, locale: Locale): String? {
+    internal fun candidateFor(word: String, ranks: Map<String, Int>, locale: Locale, preferred: Set<String> = emptySet()): String? {
         if (word.length !in 3..24 || !word.all(Char::isLetter) || word in ranks) return null
         val candidates = LinkedHashSet<String>()
         fun consider(candidate: String) {
@@ -100,7 +104,8 @@ object PhormiKeyboardDictionary {
         // frequency × (1 − edit cost / length), where the edit is cheap for what fingers do on this
         // layout (transposition, missed doubled letter, adjacent-key slip) and full price otherwise.
         // A candidate below MIN_AUTOCORRECT_SCORE loses to the typed word: a rare one-edit neighbour
-        // must never silently replace what the user meant. Ties go to the more frequent word.
+        // must never silently replace what the user meant. Ties go to the more frequent word; a word
+        // the user has typed after the previous word before gets a ranking bonus once past the bar.
         val neighbours = PhormiKeyboardEditCosts.neighbours(locale.language)
         return candidates.asSequence()
             .mapNotNull { candidate ->
@@ -108,6 +113,7 @@ object PhormiKeyboardDictionary {
                     PhormiKeyboardEditCosts.score(word, candidate, it, neighbours) }
             }
             .filter { it.second >= PhormiKeyboardEditCosts.MIN_AUTOCORRECT_SCORE }
+            .map { (candidate, score) -> candidate to if (candidate in preferred) score * PhormiKeyboardEditCosts.CONTEXT_BONUS else score }
             .maxWithOrNull(compareBy<Pair<String, Double>> { it.second }.thenBy { -(ranks[it.first] ?: Int.MAX_VALUE) })
             ?.first
     }
