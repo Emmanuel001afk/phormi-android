@@ -94,17 +94,19 @@ object PhormiKeyboardGeometry {
         if (availableW <= 0) min else (panelW.toFloat() / availableW).coerceIn(min, max)
 
     /**
-     * How far the docked window reaches behind the bottom system zone, from three independent
+     * How far the docked window reaches behind the bottom system zone, from four independent
      * probes, strongest first:
      * - [fromInsets]: what the OS dispatched to the IME window (0 when it dispatches nothing);
-     * - [probe]: the part of our own window the system hides below the visible display frame —
-     *   works on OEMs whose IME container swallows the insets (a nav bar eating the bottom key
-     *   row measured smaller than this);
+     * - [probe]: the part of our own window the system hides below the visible display frame;
+     * - [metrics]: the physical display edge minus the height the app configuration is given —
+     *   the navigation zone as every app window sees it, even on OEMs whose IME container
+     *   swallows insets, visible frames and the `navigation_bar_height` dimen alike;
      * - [resource]: the `navigation_bar_height` dimen, 0 on gesture navigation;
-     * - [floor]: a last resort so the lowest row always keeps some clearance.
+     * - [floor]: a last resort so the lowest row always keeps some clearance — callers raise it
+     *   to a standard bar height when the window provably sits at the physical bottom edge.
      * A zero from any single source is "no information", never "there is no navigation bar",
      * so the maximum is the only safe combination.
      */
-    fun dockedInsetPx(fromInsets: Int, probe: Int, resource: Int, floor: Int, cap: Int): Int =
-        maxOf(fromInsets, probe, resource, floor).coerceAtMost(cap)
+    fun dockedInsetPx(fromInsets: Int, probe: Int, metrics: Int, resource: Int, floor: Int, cap: Int): Int =
+        maxOf(fromInsets, probe, metrics, resource, floor).coerceAtMost(cap)
 }

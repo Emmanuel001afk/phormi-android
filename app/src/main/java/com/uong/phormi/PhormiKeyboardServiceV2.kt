@@ -202,6 +202,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     // Zero in floating mode; refined from real window insets once they arrive.
     private var appliedDockedInsetPx = 0
     private var navigationBarResourcePx: Int? = null
+    /** Physical display height; rotation-sensitive, dropped in onConfigurationChanged. */
+    private var physicalScreenHeightPxCache = 0
     /** The docked key-row root, so the navigation-zone probe can re-pad it without a rebuild. */
     private var dockedRootView: android.widget.LinearLayout? = null
     /** Live window rect of the floating keyboard: [x, y, width, height] in px. */
@@ -358,6 +360,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         finishGlide(); finishHangul()
         super.onConfigurationChanged(newConfig)
+        physicalScreenHeightPxCache = 0
+        navigationBarResourcePx = null
         applyKeyboardWindowSize()
         if (isInputViewShown) setInputView(render())
     }
@@ -402,10 +406,51 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
             if (id != 0) resources.getDimensionPixelSize(id) else 0
         }.getOrDefault(0).also { navigationBarResourcePx = it }
-        if (fromResource > 0) return fromResource
-        // Gesture navigation (or a hidden resource) reports 0. A gesture pill needs
-        // ~24dp of clearance and the keyboard must still reach the physical edge.
-        return dp(24)
+        // 0 means "no channel answered", not "24dp": the floor for the silent case is decided by
+        // dockedInsetForWindowPx from whether the window provably reaches the physical edge.
+        return fromResource
+    }
+
+    /** Physical display height, navigation zone included, on every OEM. */
+    private fun physicalScreenHeightPx(): Int {
+        val cached = physicalScreenHeightPxCache
+        if (cached > 0) return cached
+        val wm = getSystemService(android.view.WindowManager::class.java) ?: return 0
+        val value = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                wm.maximumWindowMetrics.bounds.height()
+            } else {
+                val metrics = android.util.DisplayMetrics()
+                @Suppress("DEPRECATION")
+                wm.defaultDisplay.getRealMetrics(metrics)
+                metrics.heightPixels
+            }
+        }.getOrDefault(0)
+        if (value > 0) physicalScreenHeightPxCache = value
+        return value
+    }
+
+    /**
+     * The navigation zone as ordinary app windows see it: the physical edge minus the height this
+     * process's configuration is given. Works on OEMs whose IME container swallows insets, visible
+     * frames and the navigation_bar_height dimen alike, because app configs still shrink for bars.
+     */
+    private fun navigationBarMetricsDiffPx(): Int {
+        if (PhormiKeyboardPreferences.floating(this)) return 0
+        val physical = physicalScreenHeightPx()
+        if (physical <= 0) return 0
+        return (physical - resources.displayMetrics.heightPixels).coerceAtLeast(0)
+    }
+
+    /** True when our window's bottom edge sits at the physical bottom, so a bar may overlap it. */
+    private fun windowReachesPhysicalBottom(): Boolean {
+        val decor = getWindow()?.window?.decorView ?: return false
+        if (decor.height <= 0) return false
+        val physical = physicalScreenHeightPx()
+        if (physical <= 0) return false
+        val loc = IntArray(2)
+        decor.getLocationOnScreen(loc)
+        return kotlin.math.abs(physical - (loc[1] + decor.height)) <= 2
     }
 
     /**
@@ -425,11 +470,17 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
 
     private fun dockedInsetForWindowPx(): Int {
         if (PhormiKeyboardPreferences.floating(this)) return 0
-        // The window always covers the system navigation zone so no gap can appear; the real
-        // inset is the strongest of what the OS dispatched, what hides our window's bottom and
-        // what the navigation_bar_height resource reports.
-        return PhormiKeyboardGeometry.dockedInsetPx(appliedDockedInsetPx, navigationBarProbePx(),
-            systemNavigationBarEstimatePx(), dp(16), dp(120))
+        val probe = navigationBarProbePx()
+        val metrics = navigationBarMetricsDiffPx()
+        val resource = systemNavigationBarEstimatePx()
+        val answered = maxOf(appliedDockedInsetPx, probe, metrics, resource)
+        // The window always covers the system navigation zone so no gap can appear; the inset is
+        // the strongest of what the OS dispatched, what hides our window's bottom, what app
+        // configs shrink by and what the navigation_bar_height resource reports. When no channel
+        // can name the bar yet the window provably reaches the physical edge, assume a standard
+        // 48dp bar: a themed chin is cosmetic, a bar over the space row is not.
+        val floor = if (answered > 0 || !windowReachesPhysicalBottom()) dp(16) else dp(48)
+        return PhormiKeyboardGeometry.dockedInsetPx(appliedDockedInsetPx, probe, metrics, resource, floor, dp(120))
     }
 
     /**
