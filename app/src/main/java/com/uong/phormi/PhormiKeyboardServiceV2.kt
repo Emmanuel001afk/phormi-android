@@ -202,6 +202,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     // Zero in floating mode; refined from real window insets once they arrive.
     private var appliedDockedInsetPx = 0
     private var navigationBarResourcePx: Int? = null
+    /** The docked key-row root, so the navigation-zone probe can re-pad it without a rebuild. */
+    private var dockedRootView: android.widget.LinearLayout? = null
     /** Live window rect of the floating keyboard: [x, y, width, height] in px. */
     private var floatingRect = intArrayOf(0, 0, 0, 0)
     private data class AutoCorrection(val original: String, val corrected: String, val time: Long)
@@ -332,6 +334,9 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         lastPredictionPrevious = ""
         suppressAutoCorrectOnce = false
         schedulePredictionRefresh()
+        // The decor view has a frame by now, so the hidden-bottom probe can correct an
+        // under-estimated navigation zone before the first key press (see navigationBarProbePx).
+        refreshDockedInsetProbe()
     }
 
     override fun onWindowHidden() {
@@ -403,11 +408,46 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         return dp(24)
     }
 
+    /**
+     * The slice of our own window the system hides below the visible display frame: the true
+     * navigation-zone overlap, measured instead of guessed. Some OEM IME containers dispatch
+     * bottom insets of 0 and ship a `navigation_bar_height` of 0 while still drawing an opaque
+     * bar over the window's lowest row; the visible frame still knows where it stops.
+     */
+    private fun navigationBarProbePx(): Int {
+        if (PhormiKeyboardPreferences.floating(this)) return 0
+        val decor = getWindow()?.window?.decorView ?: return 0
+        if (decor.height <= 0) return 0
+        val visible = android.graphics.Rect()
+        runCatching { decor.getWindowVisibleDisplayFrame(visible) }
+        return (decor.height - visible.bottom).coerceAtLeast(0)
+    }
+
     private fun dockedInsetForWindowPx(): Int {
         if (PhormiKeyboardPreferences.floating(this)) return 0
-        // The window always covers the system navigation zone so no gap can appear;
-        // the real inset is the maximum of what the OS reported and the estimate.
-        return appliedDockedInsetPx.coerceAtLeast(systemNavigationBarEstimatePx()).coerceAtLeast(dp(16))
+        // The window always covers the system navigation zone so no gap can appear; the real
+        // inset is the strongest of what the OS dispatched, what hides our window's bottom and
+        // what the navigation_bar_height resource reports.
+        return PhormiKeyboardGeometry.dockedInsetPx(appliedDockedInsetPx, navigationBarProbePx(),
+            systemNavigationBarEstimatePx(), dp(16), dp(120))
+    }
+
+    /**
+     * Re-measure the navigation zone once the window has a frame and, when the answer moved,
+     * re-pad the key rows clear of it and re-size the window. Posted: the probe needs a laid-out
+     * decor view, and the insets path must stay allocation-free.
+     */
+    private fun refreshDockedInsetProbe() {
+        if (PhormiKeyboardPreferences.floating(this)) return
+        val root = dockedRootView ?: return
+        root.post {
+            if (PhormiKeyboardPreferences.floating(this)) return@post
+            val inset = dockedInsetForWindowPx()
+            if (root.paddingBottom == inset) return@post
+            root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, inset)
+            applyKeyboardWindowSize()
+            inputViewCache?.requestLayout()
+        }
     }
 
     private fun screenWidthDp(): Int = (resources.displayMetrics.widthPixels.coerceAtLeast(dp(1)) / density()).toInt().coerceAtLeast(240)
@@ -605,6 +645,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         // Floating keyboard has no inset at all: the card around it carries the surface.
         val bottomInset = dockedInsetForWindowPx()
         setPadding(dp(7), dp(1), dp(7), if (floating) 0 else bottomInset)
+        dockedRootView = if (floating) null else this
         if (floating) background = null else setBackgroundColor(themeBackground())
         layoutParams=LinearLayout.LayoutParams(-1,-1).apply{gravity=Gravity.CENTER_HORIZONTAL}
         minimumHeight=0
@@ -615,20 +656,23 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
                 androidx.core.view.WindowInsetsCompat.Type.systemBars() or
                     androidx.core.view.WindowInsetsCompat.Type.displayCutout()
             )
-            val target = if (floatingNow) 0 else bars.bottom
-            if (target != appliedDockedInsetPx) {
-                appliedDockedInsetPx = target
-                view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, target)
-                // The estimate used at show-time may be off; re-size the window so the
-                // keyboard stays flush with the screen edge. The weighted key rows pick the
-                // corrected height up on the next layout — no view rebuild (rebuilding here was
-                // a third full render on every first show). Posted to stay off the insets path.
-                view.post {
-                    applyKeyboardWindowSize()
-                    inputViewCache?.requestLayout()
+                val target = if (floatingNow) 0 else bars.bottom
+                // A dispatched 0 is "no information" on OEMs that swallow IME insets, never
+                // "there is no bar": keep the previous reading and let the probe/resource decide.
+                if (target > 0) appliedDockedInsetPx = target
+                val inset = if (floatingNow) 0 else dockedInsetForWindowPx()
+                if (view.paddingBottom != inset) {
+                    view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, inset)
+                    // The estimate used at show-time may be off; re-size the window so the
+                    // keyboard stays flush with the screen edge. The weighted key rows pick the
+                    // corrected height up on the next layout — no view rebuild (rebuilding here was
+                    // a third full render on every first show). Posted to stay off the insets path.
+                    view.post {
+                        applyKeyboardWindowSize()
+                        inputViewCache?.requestLayout()
+                    }
                 }
-            }
-            insets
+                insets
         }
         if (floating) {
             // Every floating panel (keys, emoji, clipboard, tools) gets the move handle above its
