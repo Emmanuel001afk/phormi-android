@@ -18,7 +18,15 @@ import android.widget.FrameLayout
  */
 class PhormiKeyboardWindowRoot(context: Context, private val contentHeight: () -> Int) : FrameLayout(context) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val target = contentHeight().coerceAtLeast(suggestedMinimumHeight).coerceAtLeast(1)
+        var target = contentHeight().coerceAtLeast(suggestedMinimumHeight).coerceAtLeast(1)
+        // If the system grants less than we asked for (an OEM container clamping the IME window),
+        // compress into the grant instead of overflowing it: clipped key rows are unreachable,
+        // compressed rows are merely shorter.
+        val granted = MeasureSpec.getSize(heightMeasureSpec)
+        val mode = MeasureSpec.getMode(heightMeasureSpec)
+        if (granted > 0 && (mode == MeasureSpec.EXACTLY || mode == MeasureSpec.AT_MOST)) {
+            target = minOf(target, granted)
+        }
         super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(target, MeasureSpec.EXACTLY))
     }
 }

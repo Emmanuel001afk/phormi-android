@@ -5,16 +5,22 @@ import org.junit.Test
 
 class PhormiKeyboardGeometryTest {
     @Test fun dockedInsetTakesTheStrongestReading() {
-        assertEquals(16, PhormiKeyboardGeometry.dockedInsetPx(0, 0, 0, 16, 360))
-        assertEquals(144, PhormiKeyboardGeometry.dockedInsetPx(144, 0, 0, 16, 360))
-        assertEquals(144, PhormiKeyboardGeometry.dockedInsetPx(0, 144, 0, 16, 360))
-        assertEquals(144, PhormiKeyboardGeometry.dockedInsetPx(0, 0, 144, 16, 360))
-        assertEquals(144, PhormiKeyboardGeometry.dockedInsetPx(96, 144, 48, 16, 360))
+        assertEquals(16, PhormiKeyboardGeometry.dockedInsetPx(0, 0, 0, 0, 16, 360))
+        assertEquals(144, PhormiKeyboardGeometry.dockedInsetPx(144, 0, 0, 0, 16, 360))
+        assertEquals(144, PhormiKeyboardGeometry.dockedInsetPx(0, 144, 0, 0, 16, 360))
+        assertEquals(144, PhormiKeyboardGeometry.dockedInsetPx(0, 0, 144, 0, 16, 360))
+        assertEquals(144, PhormiKeyboardGeometry.dockedInsetPx(0, 0, 0, 144, 16, 360))
+        assertEquals(144, PhormiKeyboardGeometry.dockedInsetPx(96, 144, 48, 0, 16, 360))
+    }
+
+    @Test fun dockedInsetFallsBackToTheFloorWhenEveryChannelIsSilent() {
+        assertEquals(48, PhormiKeyboardGeometry.dockedInsetPx(0, 0, 0, 0, 48, 360))
+        assertEquals(144, PhormiKeyboardGeometry.dockedInsetPx(0, 0, 0, 0, 144, 360))
     }
 
     @Test fun dockedInsetIsCappedSoABadProbeCannotEatTheScreen() {
-        assertEquals(360, PhormiKeyboardGeometry.dockedInsetPx(0, 9999, 0, 16, 360))
-        assertEquals(48, PhormiKeyboardGeometry.dockedInsetPx(0, 0, 0, 48, 48))
+        assertEquals(360, PhormiKeyboardGeometry.dockedInsetPx(0, 9999, 0, 0, 16, 360))
+        assertEquals(48, PhormiKeyboardGeometry.dockedInsetPx(0, 0, 0, 0, 48, 48))
     }
 
     @Test fun floatingOffsetsStayInsideTheTrack() {
