@@ -92,4 +92,19 @@ object PhormiKeyboardGeometry {
     /** Scale a dragged panel width back into the persisted width-scale range. */
     fun widthScaleFor(panelW: Int, availableW: Int, min: Float, max: Float): Float =
         if (availableW <= 0) min else (panelW.toFloat() / availableW).coerceIn(min, max)
+
+    /**
+     * How far the docked window reaches behind the bottom system zone, from three independent
+     * probes, strongest first:
+     * - [fromInsets]: what the OS dispatched to the IME window (0 when it dispatches nothing);
+     * - [probe]: the part of our own window the system hides below the visible display frame —
+     *   works on OEMs whose IME container swallows the insets (a nav bar eating the bottom key
+     *   row measured smaller than this);
+     * - [resource]: the `navigation_bar_height` dimen, 0 on gesture navigation;
+     * - [floor]: a last resort so the lowest row always keeps some clearance.
+     * A zero from any single source is "no information", never "there is no navigation bar",
+     * so the maximum is the only safe combination.
+     */
+    fun dockedInsetPx(fromInsets: Int, probe: Int, resource: Int, floor: Int, cap: Int): Int =
+        maxOf(fromInsets, probe, resource, floor).coerceAtMost(cap)
 }
