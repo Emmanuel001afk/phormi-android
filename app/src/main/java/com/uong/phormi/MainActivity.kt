@@ -649,6 +649,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        // The menu sheet was measured and anchored for the old orientation: close it instead of
+        // leaving it floating in the wrong place. One tap on ⋮ brings it back.
+        menuPopup?.dismiss()
+        menuPopup = null
         updateResponsiveChrome()
         if (::startPageContainer.isInitialized) updateHomeChromeVisibility()
         if (::prefs.isInitialized) {
@@ -715,16 +719,7 @@ class MainActivity : AppCompatActivity() {
 
 
 
-        findViewById<TextView>(R.id.btn_menu).setOnClickListener {
-            val menuPage = activeWebView()
-            val menuUrl = menuPage?.url.orEmpty()
-            startActivityForResult(Intent(this, MenuActivity::class.java).apply {
-                putExtra(MenuActivity.EXTRA_PAGE_URL, menuUrl)
-                putExtra(MenuActivity.EXTRA_DESKTOP_ENABLED, isDesktopModeFor(menuUrl))
-                putExtra(MenuActivity.EXTRA_CAN_GO_BACK, menuPage?.canGoBack() == true)
-                putExtra(MenuActivity.EXTRA_CAN_GO_FORWARD, menuPage?.canGoForward() == true)
-            }, REQ_MENU)
-        }
+        findViewById<TextView>(R.id.btn_menu).setOnClickListener { showBrowserMenu(it) }
 
         findViewById<TextView>(R.id.btn_back).setOnClickListener {
             activeWebView()?.let { navigateBack(it) }
@@ -3429,6 +3424,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        // A sheet left open behind another window would leak it on return.
+        menuPopup?.dismiss()
+        menuPopup = null
         browserAiForeground = false
         downloadBadgeHandler.removeCallbacks(downloadBadgePoll)
         // Persist both browser state and website sessions when the app leaves the foreground.
@@ -4209,79 +4207,261 @@ class MainActivity : AppCompatActivity() {
         }
 
         if (requestCode == REQ_MENU && resultCode == RESULT_OK) {
-            when (data?.getStringExtra(MenuActivity.EXTRA_ACTION)) {
-                MenuActivity.ACTION_NEW_TAB -> {
-                    createNewTab(NEW_TAB_URL)
-                    focusNewTabSearch()
-                }
-                MenuActivity.ACTION_GHOST -> {
-                    createGhostTab()
-                }
-                MenuActivity.ACTION_BROWSER_LOCK -> {
-                    val enabled = prefs.getBoolean(KEY_BROWSER_LOCK, false)
-                    prefs.edit().putBoolean(KEY_BROWSER_LOCK, !enabled).apply()
-                    browserUnlockedThisSession = !enabled
-                    Toast.makeText(
-                        this,
-                        if (!enabled) "Browser Lock on" else "Browser Lock off",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    if (!enabled) authenticateBrowserLock()
-                }
-                MenuActivity.ACTION_TAB_ENVIRONMENT -> showTabEnvironmentChooser()
-                MenuActivity.ACTION_TABS_RESULT -> data?.let(::handleTabsOverviewResult)
-                MenuActivity.ACTION_HOME -> showStartPage()
-                MenuActivity.ACTION_BACK -> activeWebView()?.let { navigateBack(it) }
-                MenuActivity.ACTION_FORWARD -> activeWebView()?.let { navigateForward(it) }
-                MenuActivity.ACTION_REFRESH -> refreshActivePage()
-                MenuActivity.ACTION_SAVE_PDF -> saveCurrentPageAsPdf()
-                MenuActivity.ACTION_SPLIT_SCREEN -> setSplitMode(!splitMode)
-                MenuActivity.ACTION_NOTIFICATIONS -> {
-                    val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                        putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
-                    }
-                    runCatching { startActivity(intent) }.onFailure {
-                        startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
-                    }
-                }
-                MenuActivity.ACTION_SECURITY -> startActivity(Intent(this, PhormiSecurityCenterActivity::class.java))
-                MenuActivity.ACTION_SITE_LOCK -> showSiteLockDialog()
-                MenuActivity.ACTION_FIND -> showFindInPage()
-                MenuActivity.ACTION_SHARE -> shareCurrentPage()
-                MenuActivity.ACTION_NAVIGATION_LENS -> showNavigationLens()
-                MenuActivity.ACTION_OBJECT_ANCHORS -> showObjectAnchors()
-                MenuActivity.ACTION_SAME_PAGE_SPLIT -> openSamePageSplit()
-                MenuActivity.ACTION_DESKTOP_MODE -> toggleDesktopMode()
-                MenuActivity.ACTION_INSTALL_SITE -> addCurrentSiteToHomeScreen()
-                MenuActivity.ACTION_FAVORITE -> addCurrentPageToBookmarks()
-                MenuActivity.ACTION_HELP -> startActivity(Intent(this, HelpActivity::class.java))
-                MenuActivity.ACTION_KEEP_SCREEN_ON -> {
-                    val enabled = prefs.getBoolean(KEY_KEEP_SCREEN_ON, false)
-                    prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, !enabled).apply()
-                    applyKeepScreenOn(!enabled)
-                    Toast.makeText(
-                        this,
-                        if (!enabled) "Keep screen on: on" else "Keep screen on: off",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-                MenuActivity.ACTION_THEME -> showAppearanceChooser()
-                MenuActivity.ACTION_CLOSE_TAB -> closeTab(activeTabId)
-                MenuActivity.ACTION_DATA_SAVER -> showDataSaverChooser()
-                MenuActivity.ACTION_TAB_RETENTION -> showTabRetentionChooser()
-                MenuActivity.ACTION_PULL_TO_REFRESH -> showPullToRefreshChooser()
-                MenuActivity.ACTION_SETTINGS -> startActivity(Intent(this, PhormiBrowserSettingsActivity::class.java))
-                MenuActivity.ACTION_KEYBOARD -> startActivity(Intent(this, PhormiKeyboardSettingsActivity::class.java))
-                MenuActivity.ACTION_DEFAULT_BROWSER -> PhormiDefaultBrowserController.request(this)
-                MenuActivity.ACTION_TAB_GROUPS -> startActivity(Intent(this, TabGroupsActivity::class.java))
-                else -> {
-                    val openUrl = data?.getStringExtra("open_url")
-                    if (!openUrl.isNullOrBlank()) createNewTab(openUrl)
-                }
-            }
+            handleMenuAction(data?.getStringExtra(MenuActivity.EXTRA_ACTION), data)
             return
         }
         super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    /**
+     * Run one browser-menu action.
+     *
+     * Both menus share this: the full catalogue (`MenuActivity`, which returns the action it
+     * was given) and the quick sheet anchored to ⋮. An action therefore behaves the same
+     * whichever menu offered it, and neither menu needs its own copy of the dispatch.
+     */
+    private fun handleMenuAction(action: String?, data: Intent?) {
+        when (action) {
+            MenuActivity.ACTION_NEW_TAB -> {
+                createNewTab(NEW_TAB_URL)
+                focusNewTabSearch()
+            }
+            MenuActivity.ACTION_GHOST -> {
+                createGhostTab()
+            }
+            MenuActivity.ACTION_BROWSER_LOCK -> {
+                val enabled = prefs.getBoolean(KEY_BROWSER_LOCK, false)
+                prefs.edit().putBoolean(KEY_BROWSER_LOCK, !enabled).apply()
+                browserUnlockedThisSession = !enabled
+                Toast.makeText(
+                    this,
+                    if (!enabled) "Browser Lock on" else "Browser Lock off",
+                    Toast.LENGTH_SHORT
+                ).show()
+                if (!enabled) authenticateBrowserLock()
+            }
+            MenuActivity.ACTION_TAB_ENVIRONMENT -> showTabEnvironmentChooser()
+            MenuActivity.ACTION_TABS_RESULT -> data?.let(::handleTabsOverviewResult)
+            MenuActivity.ACTION_HOME -> showStartPage()
+            MenuActivity.ACTION_BACK -> activeWebView()?.let { navigateBack(it) }
+            MenuActivity.ACTION_FORWARD -> activeWebView()?.let { navigateForward(it) }
+            MenuActivity.ACTION_REFRESH -> refreshActivePage()
+            MenuActivity.ACTION_SAVE_PDF -> saveCurrentPageAsPdf()
+            MenuActivity.ACTION_SPLIT_SCREEN -> setSplitMode(!splitMode)
+            MenuActivity.ACTION_NOTIFICATIONS -> {
+                val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                }
+                runCatching { startActivity(intent) }.onFailure {
+                    startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+                }
+            }
+            MenuActivity.ACTION_SECURITY -> startActivity(Intent(this, PhormiSecurityCenterActivity::class.java))
+            MenuActivity.ACTION_SITE_LOCK -> showSiteLockDialog()
+            MenuActivity.ACTION_FIND -> showFindInPage()
+            MenuActivity.ACTION_SHARE -> shareCurrentPage()
+            MenuActivity.ACTION_NAVIGATION_LENS -> showNavigationLens()
+            MenuActivity.ACTION_OBJECT_ANCHORS -> showObjectAnchors()
+            MenuActivity.ACTION_SAME_PAGE_SPLIT -> openSamePageSplit()
+            MenuActivity.ACTION_DESKTOP_MODE -> toggleDesktopMode()
+            MenuActivity.ACTION_INSTALL_SITE -> addCurrentSiteToHomeScreen()
+            MenuActivity.ACTION_FAVORITE -> addCurrentPageToBookmarks()
+            MenuActivity.ACTION_HELP -> startActivity(Intent(this, HelpActivity::class.java))
+            MenuActivity.ACTION_KEEP_SCREEN_ON -> {
+                val enabled = prefs.getBoolean(KEY_KEEP_SCREEN_ON, false)
+                prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, !enabled).apply()
+                applyKeepScreenOn(!enabled)
+                Toast.makeText(
+                    this,
+                    if (!enabled) "Keep screen on: on" else "Keep screen on: off",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            MenuActivity.ACTION_THEME -> showAppearanceChooser()
+            MenuActivity.ACTION_CLOSE_TAB -> closeTab(activeTabId)
+            MenuActivity.ACTION_DATA_SAVER -> showDataSaverChooser()
+            MenuActivity.ACTION_TAB_RETENTION -> showTabRetentionChooser()
+            MenuActivity.ACTION_PULL_TO_REFRESH -> showPullToRefreshChooser()
+            MenuActivity.ACTION_SETTINGS -> startActivity(Intent(this, PhormiBrowserSettingsActivity::class.java))
+            MenuActivity.ACTION_KEYBOARD -> startActivity(Intent(this, PhormiKeyboardSettingsActivity::class.java))
+            MenuActivity.ACTION_DEFAULT_BROWSER -> PhormiDefaultBrowserController.request(this)
+            MenuActivity.ACTION_TAB_GROUPS -> startActivity(Intent(this, TabGroupsActivity::class.java))
+            else -> {
+                val openUrl = data?.getStringExtra("open_url")
+                if (!openUrl.isNullOrBlank()) createNewTab(openUrl)
+            }
+        }
+    }
+
+    private var menuPopup: android.widget.PopupWindow? = null
+
+    /**
+     * Open the browser menu as a sheet anchored to the ⋮ button.
+     *
+     * The full catalogue is a screen of its own: it costs a transition, hides the page behind
+     * an opaque background, and getting back out means finding its "Close menu" row. This sheet
+     * appears where the thumb already is, keeps the page visible, closes on an outside tap or
+     * Back, and leaves the long tail one tap further in ("☰  All browser tools").
+     */
+    private fun showBrowserMenu(anchor: View) {
+        menuPopup?.dismiss()
+        val page = activeWebView()
+        val url = page?.url.orEmpty()
+        val state = PhormiBrowserMenu.State(
+            blankPage = currentChromeState().blankPage,
+            loading = (page?.progress ?: 100) in 1..99,
+            desktopSite = isDesktopModeFor(url),
+            canGoForward = page?.canGoForward() == true,
+            pageLabel = PhormiBrowserChrome.tabLabel(page?.title, url)
+        )
+        val pageActions = PhormiBrowserMenu.pageActions(state)
+        val items = PhormiBrowserMenu.items(state)
+        val density = resources.displayMetrics.density
+        val onScreen = IntArray(2); anchor.getLocationOnScreen(onScreen)
+        val inWindow = IntArray(2); anchor.getLocationInWindow(inWindow)
+        // Room left under the button, so the sheet never runs into the navigation bar.
+        val availableDp = ((resources.displayMetrics.heightPixels - onScreen[1] - anchor.height - 12 * density) / density).toInt()
+        val sheetWidth = minOf(PhormiBrowserMenu.WIDTH_DP.dp(), resources.displayMetrics.widthPixels - 16.dp())
+        // The sheet wears the same accent the rest of the chrome does, daily accent included.
+        val accent = if (prefs.getBoolean(KEY_DAILY_ACCENT, false)) dailyAccent() else PhormiUiColors.accent(this)
+
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = PhormiBrowserMenu.PADDING_DP.dp()
+            setPadding(pad, pad, pad, pad)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                setColor(PhormiUiColors.surface(this@MainActivity))
+                cornerRadius = 18 * density
+                setStroke(1.dp().coerceAtLeast(1), PhormiUiColors.border(this@MainActivity))
+            }
+        }
+        // Header: the sheet says which page it is about to act on.
+        sheet.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(android.widget.ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_phormi_logo)
+                contentDescription = "Phormi"
+            }, LinearLayout.LayoutParams(18.dp(), 18.dp()))
+            addView(TextView(this@MainActivity).apply {
+                text = state.pageLabel
+                textSize = 12f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(PhormiUiColors.secondary(this@MainActivity))
+                setPadding(8.dp(), 0, 0, 0)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, PhormiBrowserMenu.HEADER_DP.dp()))
+        // Page actions first, in round buttons: what to do with this page before where to go.
+        val iconRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+        }
+        pageActions.forEach { action ->
+            val button = TextView(this).apply {
+                text = action.glyph
+                textSize = 17f
+                gravity = android.view.Gravity.CENTER
+                includeFontPadding = false
+                setTextColor(PhormiUiColors.text(this@MainActivity))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(PhormiUiColors.accentSoft(this@MainActivity))
+                }
+                contentDescription = action.label
+                isEnabled = action.enabled
+                alpha = if (action.enabled) 1f else 0.4f
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { menuPopup?.dismiss(); runPageAction(action.id) }
+            }
+            // A square cell keeps the round background a circle rather than an ellipse.
+            iconRow.addView(button, LinearLayout.LayoutParams(44.dp(), 44.dp()).apply { setMargins(6.dp(), 0, 6.dp(), 0) })
+        }
+        sheet.addView(iconRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, PhormiBrowserMenu.ICON_ROW_DP.dp()))
+        sheet.addView(View(this).apply { setBackgroundColor(PhormiUiColors.border(this@MainActivity)) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1.dp()).apply { setMargins(4.dp(), 4.dp(), 4.dp(), 6.dp()) })
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        items.forEach { item ->
+            list.addView(TextView(this).apply {
+                text = item.label
+                textSize = 15f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setTextColor(if (item.action == PhormiBrowserMenu.OPEN_FULL_MENU) accent
+                    else PhormiUiColors.text(this@MainActivity))
+                // The same row dressing the catalogue uses, so both menus read as one product.
+                background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_menu_item)
+                contentDescription = item.label.replaceFirst(Regex("^\\S+\\s+"), "")
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { menuPopup?.dismiss(); runMenuAction(item.action) }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, PhormiBrowserMenu.ROW_TARGET_DP.dp())
+                .apply { topMargin = PhormiBrowserMenu.ROW_GAP_DP.dp() })
+        }
+        val scroll = android.widget.ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(list)
+        }
+        sheet.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            PhormiBrowserMenu.listHeightDp(items.size, availableDp).dp()))
+
+        val popup = android.widget.PopupWindow(sheet, sheetWidth, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
+            isOutsideTouchable = true
+            isFocusable = true
+            inputMethodMode = android.widget.PopupWindow.INPUT_METHOD_NOT_NEEDED
+            elevation = 8.dp().toFloat()
+            // A background drawable is what lets an outside tap dismiss the sheet.
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        }
+        menuPopup = popup
+        val left = PhormiBrowserMenu.sheetLeftPx(inWindow[0] + anchor.width, sheetWidth, 8.dp())
+        popup.showAsDropDown(anchor, left - inWindow[0], 4.dp())
+    }
+
+    /** Route one quick-sheet row: three open a screen of their own, the rest run the dispatcher. */
+    private fun runMenuAction(action: String) {
+        when (action) {
+            PhormiBrowserMenu.OPEN_TAB_OVERVIEW ->
+                startActivityForResult(Intent(this, TabsOverviewActivity::class.java), REQ_TABS_OVERVIEW)
+            // Same request code the catalogue used, so a tapped history row still opens in a tab.
+            PhormiBrowserMenu.OPEN_HISTORY ->
+                startActivityForResult(Intent(this, HistoryActivity::class.java), REQ_MENU)
+            PhormiBrowserMenu.OPEN_DOWNLOADS -> startActivity(Intent(this, DownloadsActivity::class.java))
+            PhormiBrowserMenu.OPEN_FULL_MENU -> openFullMenu()
+            else -> handleMenuAction(action, null)
+        }
+    }
+
+    /** The five page actions across the top of the sheet. */
+    private fun runPageAction(id: String) {
+        when (id) {
+            PhormiBrowserMenu.PAGE_RELOAD -> {
+                val page = activeWebView()
+                if (page != null && page.progress < 100) { page.stopLoading(); updatePageProgress(page, 100) }
+                else refreshActivePage()
+            }
+            PhormiBrowserMenu.PAGE_FAVORITE -> addCurrentPageToBookmarks()
+            PhormiBrowserMenu.PAGE_AI ->
+                startActivity(Intent(this, AiActivity::class.java).putExtra("target_tab_id", activeTabId))
+            PhormiBrowserMenu.PAGE_HOME -> showStartPage()
+            PhormiBrowserMenu.PAGE_FORWARD -> activeWebView()?.let { navigateForward(it) }
+        }
+    }
+
+    /** The full catalogue: every browser tool the quick sheet leaves out. */
+    private fun openFullMenu() {
+        val menuPage = activeWebView()
+        val menuUrl = menuPage?.url.orEmpty()
+        startActivityForResult(Intent(this, MenuActivity::class.java).apply {
+            putExtra(MenuActivity.EXTRA_PAGE_URL, menuUrl)
+            putExtra(MenuActivity.EXTRA_DESKTOP_ENABLED, isDesktopModeFor(menuUrl))
+            putExtra(MenuActivity.EXTRA_CAN_GO_BACK, menuPage?.canGoBack() == true)
+            putExtra(MenuActivity.EXTRA_CAN_GO_FORWARD, menuPage?.canGoForward() == true)
+        }, REQ_MENU)
     }
 
     private fun handleTabsOverviewResult(data: Intent) {
