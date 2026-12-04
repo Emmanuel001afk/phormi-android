@@ -530,8 +530,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
                     val stepX = dp(12); val stepY = dp(28)
                     while (accX >= stepX) { moveCursor(1); accX -= stepX }
                     while (accX <= -stepX) { moveCursor(-1); accX += stepX }
-                    while (accY >= stepY) { ic.sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN); accY -= stepY }
-                    while (accY <= -stepY) { ic.sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP); accY += stepY }
+                    while (accY >= stepY) { sendKeyCode(ic, KeyEvent.KEYCODE_DPAD_DOWN); accY -= stepY }
+                    while (accY <= -stepY) { sendKeyCode(ic, KeyEvent.KEYCODE_DPAD_UP); accY += stepY }
                 }
                 else -> {}
             }
@@ -1828,7 +1828,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             else { ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)); ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL)) }
         }
     }
-    private fun moveCursor(delta:Int){finishGlide();finishHangul();val ic=currentInputConnection?:return;val code=if(delta<0)KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT;ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,code));ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP,code));refreshAfterTextKey()}
+    private fun sendKeyCode(ic: android.view.inputmethod.InputConnection, code: Int) { ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
+    private fun moveCursor(delta:Int){finishGlide();finishHangul();val ic=currentInputConnection?:return;sendKeyCode(ic, if(delta<0)KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT);refreshAfterTextKey()}
     private fun toggleShift() {
         when {
             capsLock -> { capsLock = false; shift = false; autoShift = false }
