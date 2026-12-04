@@ -6,7 +6,9 @@ import android.text.InputType
 object PhormiKeyboardInputRules {
     /**
      * Secret fields, from the raw inputType bits: text and numeric passwords, including the
-     * visible and web variants. Nothing may be suggested, corrected or learned in them.
+     * visible and web variants. Nothing is ever *learned* in them, and draft rescue, recent
+     * emoji, clipboard capture, AI context and voice typing all stay away. Suggestions still
+     * run in the visible variant — see [isSecretInput] for the masked-only gate.
      */
     fun isPasswordInput(inputType: Int): Boolean {
         val kind = inputType and InputType.TYPE_MASK_CLASS
@@ -17,30 +19,48 @@ object PhormiKeyboardInputRules {
             InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)
     }
 
-    /** Address fields (URI, e-mail): autocorrecting them into dictionary words is always wrong. */
+    /** Address fields (URI, e-mail): kept out of personalized learning, never out of function. */
     fun isUriLikeInput(inputType: Int): Boolean =
         inputType and InputType.TYPE_MASK_VARIATION in setOf(
             InputType.TYPE_TEXT_VARIATION_URI, InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
             InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
 
     /**
+     * Masked secret fields only (text/web/number passwords). These are the one declaration that
+     * keeps predictions off: autocorrecting a hidden password can silently change it. Visible
+     * passwords, search boxes that beg for no suggestions, address bars — all still get function;
+     * only what they may *remember* stays restricted.
+     */
+    fun isSecretInput(inputType: Int): Boolean {
+        val kind = inputType and InputType.TYPE_MASK_CLASS
+        return if (kind == InputType.TYPE_CLASS_NUMBER)
+            inputType and InputType.TYPE_MASK_VARIATION == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        else kind == InputType.TYPE_CLASS_TEXT && inputType and InputType.TYPE_MASK_VARIATION in setOf(
+            InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)
+    }
+
+    /**
      * Whether suggestions and autocorrect run in a field of this input type. They are function,
      * not memory: they read nothing about the user, so they also run in fields that forbid
      * personalized learning (search boxes, incognito, banking) — exactly like Gboard, which keeps
-     * correcting there while writing nothing. Only secrets, addresses, explicit no-suggestion
-     * fields and non-text classes switch them off. Every *write* path stays gated separately on
-     * `PhormiKeyboardTextEngine.allowsPersonalizedLearning`, which does honour the learning flag.
+     * correcting there while writing nothing. Only **masked** secrets (see [isSecretInput]) and
+     * non-text classes switch them off: an address bar, a search box that asks for no
+     * suggestions and a visible password field are all function, not memory. Every *write* path
+     * stays gated separately on `PhormiKeyboardTextEngine.allowsPersonalizedLearning`, which
+     * still refuses passwords, address fields and the no-personalized-learning flag.
      */
     fun predictsForInput(inputType: Int): Boolean = predictionBlockerFor(inputType) == null
 
     /**
      * Why predictions are off for a field of this input type, or null when they are on.
      * The suggestion strip surfaces this so "off" is always explained, never mysterious.
+     * Product rule: every text field gets suggestions and autocorrect — including search boxes
+     * that beg for no suggestions, visible passwords and address bars — except masked secret
+     * fields (where a "correction" could silently change a password) and non-text classes
+     * (numbers, phone, dates), where word predictions are meaningless.
      */
     fun predictionBlockerFor(inputType: Int): String? = when {
-        isPasswordInput(inputType) -> "password field"
-        isUriLikeInput(inputType) -> "address field"
-        (inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0 -> "field asks for no suggestions"
+        isSecretInput(inputType) -> "password field"
         (inputType and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT -> "not a text field"
         else -> null
     }

@@ -36,25 +36,45 @@ class PhormiKeyboardInputRulesTest {
         assertTrue(PhormiKeyboardLayouts.alternatives("o", "yo").contains("ọ"))
         assertFalse(PhormiKeyboardLayouts.supported.contains("ja"))
     }
-    @Test fun predictionsRunInOrdinaryAndNoLearningTextFields() {
-        // Function, not memory: search boxes and incognito fields forbid learning, not correcting.
+    @Test fun symbolCategoriesFillFullRowsOfTenKeys() {
+        // Twelve categories, each a full 3x10 grid, so the SYMBOLS page looks like a keyboard
+        // page instead of a scrolling list of chips.
+        assertTrue("expected at least 12 symbol sets", PhormiKeyboardLayouts.symbolCategories.size >= 12)
+        PhormiKeyboardLayouts.symbolCategories.forEach { (name, symbols) ->
+            val codePoints = mutableListOf<Int>()
+            var index = 0
+            while (index < symbols.length) {
+                codePoints += symbols.codePointAt(index)
+                index += Character.charCount(symbols.codePointAt(index))
+            }
+            assertEquals("$name should offer 30 distinct symbols", 30L, codePoints.distinct().size.toLong())
+            val rows = PhormiKeyboardLayouts.symbolRows(symbols)
+            assertEquals("$name should lay out as 3 rows", 3L, rows.size.toLong())
+            rows.forEach { row -> assertEquals("$name rows hold ten keys", 10L, row.size.toLong()) }
+        }
+        assertTrue(PhormiKeyboardLayouts.symbolCategories.getValue("Currency").contains('₦'))
+        assertEquals(listOf("€", "£"), PhormiKeyboardLayouts.symbolAlternatives("$").take(2))
+        assertTrue(PhormiKeyboardLayouts.symbolAlternatives("§").isEmpty())
+    }
+    @Test fun predictionsRunInEveryTextFieldThatIsNotAMaskedSecret() {
+        // Function, not memory: search boxes, incognito fields, no-suggestions requests,
+        // visible passwords and address bars all get suggestions and autocorrect.
         for (input in listOf(
             android.text.InputType.TYPE_CLASS_TEXT,
             android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_FILTER,
             android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
-            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE))
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS))
             assertTrue("inputType $input should predict", PhormiKeyboardInputRules.predictsForInput(input))
     }
-    @Test fun predictionsStayOffInSecretAddressAndNonTextFields() {
+    @Test fun predictionsStayOffInMaskedSecretsAndNonTextFields() {
         for (input in listOf(
             android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD,
-            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
             android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
             android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD,
-            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI,
-            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
-            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
-            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
             android.text.InputType.TYPE_CLASS_NUMBER,
             android.text.InputType.TYPE_CLASS_PHONE,
             0))
@@ -63,13 +83,16 @@ class PhormiKeyboardInputRulesTest {
     @Test fun predictionBlockerNamesTheReason() {
         assertEquals("password field", PhormiKeyboardInputRules.predictionBlockerFor(
             android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD))
-        assertEquals("address field", PhormiKeyboardInputRules.predictionBlockerFor(
-            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI))
-        assertEquals("field asks for no suggestions", PhormiKeyboardInputRules.predictionBlockerFor(
-            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS))
         assertEquals("not a text field", PhormiKeyboardInputRules.predictionBlockerFor(
             android.text.InputType.TYPE_CLASS_NUMBER))
         assertNull(PhormiKeyboardInputRules.predictionBlockerFor(android.text.InputType.TYPE_CLASS_TEXT))
+        // Address bars, no-suggestion requests and visible passwords are function, not secrets.
+        assertNull(PhormiKeyboardInputRules.predictionBlockerFor(
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI))
+        assertNull(PhormiKeyboardInputRules.predictionBlockerFor(
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS))
+        assertNull(PhormiKeyboardInputRules.predictionBlockerFor(
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD))
     }
     @Test fun passwordDetectionFollowsTheDeclaredFieldKind() {
         assertTrue(PhormiKeyboardInputRules.isPasswordInput(

@@ -242,7 +242,9 @@ object PhormiKeyboardTextEngine {
     }
 
     fun autoCapitalize(ic: InputConnection?, info: EditorInfo?): Boolean {
-        if (ic == null || info == null || isPassword(info) || isUriLike(info)) return false
+        // Caps follow the field's own flags everywhere except masked secrets and non-text fields.
+        if (ic == null || info == null) return false
+        if (PhormiKeyboardInputRules.predictionBlockerFor(info.inputType) != null) return false
         val modes = info.inputType and (InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
             InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
         return modes != 0 && ic.getCursorCapsMode(modes) != 0

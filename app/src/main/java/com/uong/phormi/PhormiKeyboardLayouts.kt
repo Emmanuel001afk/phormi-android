@@ -40,4 +40,61 @@ object PhormiKeyboardLayouts {
         return if (language in setOf("yo", "ig", "vi") && letter in setOf("a", "e", "i", "o", "u"))
             (base + listOf("\u0301", "\u0300", "\u0304", "\u0309", "\u0303", "\u0323")).distinct() else base
     }
+
+    /** Symbol sets behind the SYMBOLS page: each string is laid out as rows of ten keys. */
+    val symbolCategories = linkedMapOf(
+        "Common" to "!@#$%^&*()_+-=~[]{}|\\;:'\",.<>/",
+        "Brackets" to "()[]{}<>«»‹›〈〉《》「」『』【】〖〗〔〕︵︶︻︼",
+        "Math" to "+−×÷=≠±≈≅~<≤>≥∞∝∂∆∑∏∫∮√∛%‰°∴∵≡",
+        "Currency" to "$¢€£₦¥₹₽₩₺₴₫₱₪₲₵₡₭₮₸₾₼฿₨₥₤₧₯₠₿",
+        "Arrows" to "←↑→↓↔↕↖↗↘↙↚↛↜↝↞↟↠↡↢↣↤↥↦↧↨⇄⇅⇆⇇⇈",
+        "Fractions" to "½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞⅟¹²³⁴⁵⁶⁷⁸⁹⁰⅐⅑⅒Ⅱ",
+        "Legal" to "§¶†‡©®™℠℗℮№℡℻ℬℵ℘ℜℑ℧℩①②③④⑤⑥⑦⑧⑨⑩",
+        "Shapes" to "■□▢▣▤▥▦▧▨▩▲△▼▽◆◇◈○●◎◉★☆◐◑◒◓◔◕◖",
+        "Music" to "♩♪♫♬♭♮♯♰♱♲♳♴♵♶♷♸♹♺♻♼♽♾♿⁞⁙⁘⁚⁛⁜⁝",
+        "Game" to "♠♣♥♦♤♧♡♢♔♕♖♗♘♙♚♛♜♝♞♟⚀⚁⚂⚃⚄⚅☰☱☲☳",
+        "Tech" to "⌘⌥⌦⌫⎋⏎⏏⌂⌚⌛⚙⚡☰✂✉✍✓✔✕✖✗✘⚑⚠⚓⚔⚖⚗⚘⚕",
+        "Weather" to "☀☁☂☃☄☔☕☼❄❅❆⛅⛈☾☽★⚡❈❉❊❋✱✲☇☈☉☊☋☌☍"
+    )
+
+    /** Long-press variants for the symbol keys people hunt for (currencies, quotes, dashes). */
+    private val symbolVariants = mapOf(
+        "$" to "€£₦¥₹₽₩₺",
+        "¢" to "€£₦¥₹",
+        "\"" to "“”„«»″",
+        "'" to "‘’‚′`´",
+        "-" to "–—−‐",
+        "=" to "≠≈≡±",
+        "+" to "±✚",
+        "\\" to "|¦/∖",
+        "?" to "¿",
+        "!" to "¡‼",
+        "." to "•·…",
+        "0" to "°Ø⌀",
+        "<" to "«‹≤",
+        ">" to "»›≥",
+        "*" to "†‡✱",
+        "&" to "℘⅋",
+        "%" to "‰℅",
+        "√" to "∛",
+        "∞" to "≈ℵ",
+        "★" to "☆✦✧",
+        "☺" to "☹☻",
+        "✓" to "✔☑"
+    )
+
+    fun symbolAlternatives(symbol: String): List<String> = symbolVariants[symbol].orEmpty().map(Char::toString)
+
+    /** Split a symbol set into rows of ten keys, padding a short last row with blanks so
+     *  every row keeps the same key width as the letter and number pages. */
+    fun symbolRows(symbols: String): List<List<String>> {
+        val glyphs = mutableListOf<String>()
+        var index = 0
+        while (index < symbols.length) {
+            val codePoint = symbols.codePointAt(index)
+            glyphs += String(Character.toChars(codePoint))
+            index += Character.charCount(codePoint)
+        }
+        return glyphs.chunked(10).map { line -> line + List(10 - line.size) { "" } }
+    }
 }
