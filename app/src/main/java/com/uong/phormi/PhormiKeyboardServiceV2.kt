@@ -66,7 +66,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             return false
         }
     }
-    enum class Panel { KEYBOARD, EMOJI, CLIPBOARD, AI_EMOJI, TOOLS, MEDIA, SETTINGS }
+    enum class Panel { KEYBOARD, EMOJI, CLIPBOARD, AI_EMOJI, TOOLS, MEDIA, SETTINGS, DRAW }
     private enum class KeyboardPage { LETTERS, NUMBERS, SYMBOLS }
     /** Size/position the IME window is asked for. Compared field-wise to skip redundant relayouts. */
     private data class WindowTarget(val width: Int, val height: Int, val gravity: Int, val x: Int, val y: Int, val floating: Boolean, val panel: IntArray) {
@@ -1506,7 +1506,85 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             startActivity(Intent(this@PhormiKeyboardServiceV2, PhormiAiEmojiActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         },LinearLayout.LayoutParams(-1,scaled(46)));list.addView(TextView(this).apply{text="Images/GIFs are inserted only when the focused field accepts the requested MIME type.";setTextColor(themeText());textSize=13f;setPadding(dp(8),dp(12),dp(8),dp(12))});scroll.addView(list);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));return root}
-    private fun buildTools():View{val root=root();addBackHeader(root,"← Keyboard"){panel=Panel.KEYBOARD;setInputView(render())};val scroll=ScrollView(this);val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8))};list.addView(pill("Contextual emoji"){openAiEmojiFromContext()},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Settings"){panel=Panel.SETTINGS;setInputView(render())},LinearLayout.LayoutParams(-1,scaled(46)));addResizeControls(list);list.addView(pill("GIFs & stickers"){panel=Panel.MEDIA;setInputView(render())},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Voice typing"){launchVoice()},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Select all"){currentInputConnection?.performContextMenuAction(android.R.id.selectAll)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Copy"){currentInputConnection?.performContextMenuAction(android.R.id.copy)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Paste"){currentInputConnection?.performContextMenuAction(android.R.id.paste)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Share text"){shareSelectedText()},LinearLayout.LayoutParams(-1,scaled(46)));scroll.addView(list);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));return root}
+    /**
+     * Sketch & signature pad: a paper sheet inside the keyboard. Draw with the finger, then
+     * Insert (commits the PNG into image-accepting fields, saves to Pictures where the field
+     * cannot receive images) or Share. Undo/Clear/Pen keep it usable one-handed.
+     */
+    private fun buildDraw(): View {
+        val root = root()
+        addBackHeader(root, "← Tools") { panel = Panel.TOOLS; setInputView(render()) }
+        val sketch = PhormiKeyboardSketch(this).apply {
+            penWidthPx = dp(3).toFloat()
+            background = rounded(PhormiKeyboardSketch.COLOR_PAPER, 10)
+        }
+        root.addView(sketch, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(dp(6), dp(2), dp(6), dp(2)) })
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        fun add(label: String, weight: Float = 1f, action: () -> Unit) {
+            bar.addView(pill(label, action), LinearLayout.LayoutParams(0, scaled(40), weight).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        }
+        add("Undo") { sketch.undo() }
+        add("Clear") { sketch.clear() }
+        add("Pen") {
+            val pens = PhormiKeyboardSketch.PENS
+            sketch.penColor = pens[(pens.indexOf(sketch.penColor) + 1) % pens.size]
+        }
+        add("Insert", 1.4f) { insertSketch(sketch) }
+        add("Share") { shareSketch(sketch) }
+        root.addView(bar, LinearLayout.LayoutParams(-1, scaled(44)))
+        return root
+    }
+
+    /** The current sketch as a cached PNG, served through the app's FileProvider. */
+    private fun sketchFile(sketch: PhormiKeyboardSketch): java.io.File? {
+        val bitmap = sketch.export() ?: return null
+        val file = java.io.File(cacheDir, "sketch-${System.currentTimeMillis()}.png")
+        return runCatching {
+            file.outputStream().use { stream -> bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, stream) }
+            file
+        }.getOrNull()
+    }
+
+    private fun sketchUri(file: java.io.File): Uri =
+        androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+
+    /** Insert into the field when it accepts images; otherwise keep it in Pictures and say so. */
+    private fun insertSketch(sketch: PhormiKeyboardSketch) {
+        val file = sketchFile(sketch) ?: run {
+            android.widget.Toast.makeText(this, "Draw something first", android.widget.Toast.LENGTH_SHORT).show(); return
+        }
+        if (commitContentToEditor(sketchUri(file))) return
+        if (saveSketchToPictures(file))
+            android.widget.Toast.makeText(this, "This field cannot receive images - saved to Pictures instead", android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private fun shareSketch(sketch: PhormiKeyboardSketch) {
+        val file = sketchFile(sketch) ?: run {
+            android.widget.Toast.makeText(this, "Draw something first", android.widget.Toast.LENGTH_SHORT).show(); return
+        }
+        runCatching {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, sketchUri(file))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    private fun saveSketchToPictures(file: java.io.File): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 29) return false
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, file.name)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES)
+        }
+        val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+        return runCatching {
+            contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+        }.getOrDefault(false)
+    }
+
+    private fun buildTools():View{val root=root();addBackHeader(root,"← Keyboard"){panel=Panel.KEYBOARD;setInputView(render())};val scroll=ScrollView(this);val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8))};list.addView(pill("Contextual emoji"){openAiEmojiFromContext()},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Settings"){panel=Panel.SETTINGS;setInputView(render())},LinearLayout.LayoutParams(-1,scaled(46)));addResizeControls(list);list.addView(pill("GIFs & stickers"){panel=Panel.MEDIA;setInputView(render())},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Sketch & signature"){panel=Panel.DRAW;setInputView(render())},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Voice typing"){launchVoice()},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Select all"){currentInputConnection?.performContextMenuAction(android.R.id.selectAll)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Copy"){currentInputConnection?.performContextMenuAction(android.R.id.copy)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Paste"){currentInputConnection?.performContextMenuAction(android.R.id.paste)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Share text"){shareSelectedText()},LinearLayout.LayoutParams(-1,scaled(46)));scroll.addView(list);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));return root}
     private fun buildSettings():View{val root=root();addBackHeader(root,"← Tools"){panel=Panel.TOOLS;setInputView(render())};val scroll=ScrollView(this).apply{overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS};val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),dp(6),dp(10),dp(8))};list.addView(TextView(this).apply{text="Keyboard size";textSize=15f;setTextColor(themeText());setPadding(0,dp(4),0,dp(2))});list.addView(TextView(this).apply{text="Float the keyboard from Tools. In floating mode, drag the handle strip above the toolbar to move it and a corner to reshape it; Dock returns it to the bottom edge and Hide collapses it. Everything else still types normally.";textSize=12f;setTextColor(when (theme()) { 3 -> Color.DKGRAY; 0 -> Color.rgb(195,202,226); else -> Color.rgb(148,163,184) });setPadding(0,0,0,dp(6))});list.addView(pill("Reset keyboard size"){PhormiKeyboardPreferences.resetSize(this@PhormiKeyboardServiceV2);applySizingPreferences()},LinearLayout.LayoutParams(-1,scaled(36)).apply{setMargins(0,dp(4),0,dp(8))});list.addView(pill("Height: " + when {
             PhormiKeyboardPreferences.heightScale(this) < 0.93f -> "Compact"
             PhormiKeyboardPreferences.heightScale(this) > 1.08f -> "Large"
@@ -1594,6 +1672,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             Panel.TOOLS->buildTools()
             Panel.MEDIA->buildMedia()
             Panel.SETTINGS->buildSettings()
+            Panel.DRAW->buildDraw()
             Panel.KEYBOARD->buildKeyboard()
         }
         if (!PhormiKeyboardPreferences.floating(this)) {
