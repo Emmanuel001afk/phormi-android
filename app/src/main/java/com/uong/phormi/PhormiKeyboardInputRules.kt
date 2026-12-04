@@ -1,7 +1,40 @@
 package com.uong.phormi
 
+import android.text.InputType
+
 /** Pure text rules shared by the IME and regression tests. Offsets are UTF-16 offsets. */
 object PhormiKeyboardInputRules {
+    /**
+     * Secret fields, from the raw inputType bits: text and numeric passwords, including the
+     * visible and web variants. Nothing may be suggested, corrected or learned in them.
+     */
+    fun isPasswordInput(inputType: Int): Boolean {
+        val kind = inputType and InputType.TYPE_MASK_CLASS
+        return if (kind == InputType.TYPE_CLASS_NUMBER)
+            inputType and InputType.TYPE_MASK_VARIATION == InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        else kind == InputType.TYPE_CLASS_TEXT && inputType and InputType.TYPE_MASK_VARIATION in setOf(
+            InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)
+    }
+
+    /** Address fields (URI, e-mail): autocorrecting them into dictionary words is always wrong. */
+    fun isUriLikeInput(inputType: Int): Boolean =
+        inputType and InputType.TYPE_MASK_VARIATION in setOf(
+            InputType.TYPE_TEXT_VARIATION_URI, InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
+
+    /**
+     * Whether suggestions and autocorrect run in a field of this input type. They are function,
+     * not memory: they read nothing about the user, so they also run in fields that forbid
+     * personalized learning (search boxes, incognito, banking) — exactly like Gboard, which keeps
+     * correcting there while writing nothing. Only secrets, addresses, explicit no-suggestion
+     * fields and non-text classes switch them off. Every *write* path stays gated separately on
+     * `PhormiKeyboardTextEngine.allowsPersonalizedLearning`, which does honour the learning flag.
+     */
+    fun predictsForInput(inputType: Int): Boolean =
+        !isPasswordInput(inputType) && !isUriLikeInput(inputType) &&
+            (inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0 &&
+            (inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
     fun isWordPart(c: Char): Boolean = c.isLetter() || c == '\'' || c == '’' ||
         Character.getType(c) in setOf(Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(), Character.ENCLOSING_MARK.toInt())
 

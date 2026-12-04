@@ -66,7 +66,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             return false
         }
     }
-    enum class Panel { KEYBOARD, EMOJI, CLIPBOARD, AI_EMOJI, TOOLS, MEDIA, SETTINGS }
+    enum class Panel { KEYBOARD, EMOJI, CLIPBOARD, AI_EMOJI, TOOLS, MEDIA, SETTINGS, DRAW }
     private enum class KeyboardPage { LETTERS, NUMBERS, SYMBOLS }
     /** Size/position the IME window is asked for. Compared field-wise to skip redundant relayouts. */
     private data class WindowTarget(val width: Int, val height: Int, val gravity: Int, val x: Int, val y: Int, val floating: Boolean, val panel: IntArray) {
@@ -204,8 +204,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     private var navigationBarResourcePx: Int? = null
     /** Physical display height; rotation-sensitive, dropped in onConfigurationChanged. */
     private var physicalScreenHeightPxCache = 0
-    /** The docked key-row root, so the navigation-zone probe can re-pad it without a rebuild. */
-    private var dockedRootView: android.widget.LinearLayout? = null
+    /** The docked navigation-zone band, turned into a cursor trackpad instead of dead space. */
+    private var dockedStripView: android.widget.FrameLayout? = null
     /** Live window rect of the floating keyboard: [x, y, width, height] in px. */
     private var floatingRect = intArrayOf(0, 0, 0, 0)
     private data class AutoCorrection(val original: String, val corrected: String, val time: Long)
@@ -490,14 +490,52 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
      */
     private fun refreshDockedInsetProbe() {
         if (PhormiKeyboardPreferences.floating(this)) return
-        val root = dockedRootView ?: return
-        root.post {
+        val strip = dockedStripView ?: return
+        strip.post {
             if (PhormiKeyboardPreferences.floating(this)) return@post
             val inset = dockedInsetForWindowPx()
-            if (root.paddingBottom == inset) return@post
-            root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, inset)
-            applyKeyboardWindowSize()
-            inputViewCache?.requestLayout()
+            if (strip.layoutParams.height == inset) return@post
+            applyDockedInset(inset)
+        }
+    }
+
+    /** Re-height the navigation-zone trackpad strip and re-size the window to match. */
+    private fun applyDockedInset(inset: Int) {
+        val strip = dockedStripView ?: return
+        strip.layoutParams.height = inset
+        strip.requestLayout()
+        applyKeyboardWindowSize()
+        inputViewCache?.requestLayout()
+    }
+
+    /**
+     * The docked window's navigation-zone band, as a cursor trackpad instead of dead space.
+     * Where the system bar overlays the band it stays the invisible reserve it always was;
+     * where the window sits above the bar (or the reserve over-measures), the visible band
+     * earns its keep: slide a finger on it to move the caret — sideways like the space bar,
+     * up and down line by line. The grip line marks it as a handle, not a gap.
+     */
+    private fun trackpadStrip(): FrameLayout = FrameLayout(this).apply {
+        contentDescription = "Cursor trackpad. Slide to move the cursor."
+        addView(View(this@PhormiKeyboardServiceV2).apply { background = rounded(themePill(), 2) },
+            FrameLayout.LayoutParams(dp(56), dp(4)).apply { gravity = Gravity.CENTER })
+        var lastX = 0f; var lastY = 0f; var accX = 0f; var accY = 0f
+        setOnTouchListener { _, event ->
+            val ic = currentInputConnection
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y; accX = 0f; accY = 0f }
+                MotionEvent.ACTION_MOVE -> if (ic != null) {
+                    accX += event.x - lastX; accY += event.y - lastY
+                    lastX = event.x; lastY = event.y
+                    val stepX = dp(12); val stepY = dp(28)
+                    while (accX >= stepX) { moveCursor(1); accX -= stepX }
+                    while (accX <= -stepX) { moveCursor(-1); accX += stepX }
+                    while (accY >= stepY) { sendKeyCode(ic, KeyEvent.KEYCODE_DPAD_DOWN); accY -= stepY }
+                    while (accY <= -stepY) { sendKeyCode(ic, KeyEvent.KEYCODE_DPAD_UP); accY += stepY }
+                }
+                else -> {}
+            }
+            true
         }
     }
 
@@ -694,9 +732,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         // Docked keyboard keeps a bottom inset equal to the system navigation zone so the
         // lowest key row is never hidden behind it; the keyboard background fills the gap.
         // Floating keyboard has no inset at all: the card around it carries the surface.
-        val bottomInset = dockedInsetForWindowPx()
-        setPadding(dp(7), dp(1), dp(7), if (floating) 0 else bottomInset)
-        dockedRootView = if (floating) null else this
+        setPadding(dp(7), dp(1), dp(7), 0)
         if (floating) background = null else setBackgroundColor(themeBackground())
         layoutParams=LinearLayout.LayoutParams(-1,-1).apply{gravity=Gravity.CENTER_HORIZONTAL}
         minimumHeight=0
@@ -712,16 +748,12 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
                 // "there is no bar": keep the previous reading and let the probe/resource decide.
                 if (target > 0) appliedDockedInsetPx = target
                 val inset = if (floatingNow) 0 else dockedInsetForWindowPx()
-                if (view.paddingBottom != inset) {
-                    view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, inset)
+                if ((dockedStripView?.layoutParams?.height ?: inset) != inset) {
                     // The estimate used at show-time may be off; re-size the window so the
                     // keyboard stays flush with the screen edge. The weighted key rows pick the
                     // corrected height up on the next layout — no view rebuild (rebuilding here was
                     // a third full render on every first show). Posted to stay off the insets path.
-                    view.post {
-                        applyKeyboardWindowSize()
-                        inputViewCache?.requestLayout()
-                    }
+                    view.post { applyDockedInset(inset) }
                 }
                 insets
         }
@@ -1278,7 +1310,11 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             bottom.addView(button, LinearLayout.LayoutParams(0, -1, weight).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
             return button
         }
-        if (currentPage == KeyboardPage.LETTERS) add("?123", 1.3f) { page = KeyboardPage.NUMBERS; setInputView(render()) }
+        if (currentPage == KeyboardPage.LETTERS) add("?123", 1.3f) { page = KeyboardPage.NUMBERS; setInputView(render()) }.apply {
+            // Symbols stay one gesture away from the letter page: no detour through numbers.
+            setOnLongClickListener { page = KeyboardPage.SYMBOLS; setInputView(render()); true }
+            contentDescription = "Numbers. Long-press for symbols."
+        }
         else {
             add("ABC", 1.3f) { page = KeyboardPage.LETTERS; setInputView(render()) }
             add(if (currentPage == KeyboardPage.NUMBERS) "=\\<" else "123", 1.2f) {
@@ -1470,7 +1506,85 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             startActivity(Intent(this@PhormiKeyboardServiceV2, PhormiAiEmojiActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         },LinearLayout.LayoutParams(-1,scaled(46)));list.addView(TextView(this).apply{text="Images/GIFs are inserted only when the focused field accepts the requested MIME type.";setTextColor(themeText());textSize=13f;setPadding(dp(8),dp(12),dp(8),dp(12))});scroll.addView(list);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));return root}
-    private fun buildTools():View{val root=root();addBackHeader(root,"← Keyboard"){panel=Panel.KEYBOARD;setInputView(render())};val scroll=ScrollView(this);val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8))};list.addView(pill("Contextual emoji"){openAiEmojiFromContext()},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Settings"){panel=Panel.SETTINGS;setInputView(render())},LinearLayout.LayoutParams(-1,scaled(46)));addResizeControls(list);list.addView(pill("GIFs & stickers"){panel=Panel.MEDIA;setInputView(render())},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Voice typing"){launchVoice()},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Select all"){currentInputConnection?.performContextMenuAction(android.R.id.selectAll)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Copy"){currentInputConnection?.performContextMenuAction(android.R.id.copy)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Paste"){currentInputConnection?.performContextMenuAction(android.R.id.paste)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Share text"){shareSelectedText()},LinearLayout.LayoutParams(-1,scaled(46)));scroll.addView(list);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));return root}
+    /**
+     * Sketch & signature pad: a paper sheet inside the keyboard. Draw with the finger, then
+     * Insert (commits the PNG into image-accepting fields, saves to Pictures where the field
+     * cannot receive images) or Share. Undo/Clear/Pen keep it usable one-handed.
+     */
+    private fun buildDraw(): View {
+        val root = root()
+        addBackHeader(root, "← Tools") { panel = Panel.TOOLS; setInputView(render()) }
+        val sketch = PhormiKeyboardSketch(this).apply {
+            penWidthPx = dp(3).toFloat()
+            background = rounded(PhormiKeyboardSketch.COLOR_PAPER, 10)
+        }
+        root.addView(sketch, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(dp(6), dp(2), dp(6), dp(2)) })
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        fun add(label: String, weight: Float = 1f, action: () -> Unit) {
+            bar.addView(pill(label, action), LinearLayout.LayoutParams(0, scaled(40), weight).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        }
+        add("Undo") { sketch.undo() }
+        add("Clear") { sketch.clear() }
+        add("Pen") {
+            val pens = PhormiKeyboardSketch.PENS
+            sketch.penColor = pens[(pens.indexOf(sketch.penColor) + 1) % pens.size]
+        }
+        add("Insert", 1.4f) { insertSketch(sketch) }
+        add("Share") { shareSketch(sketch) }
+        root.addView(bar, LinearLayout.LayoutParams(-1, scaled(44)))
+        return root
+    }
+
+    /** The current sketch as a cached PNG, served through the app's FileProvider. */
+    private fun sketchFile(sketch: PhormiKeyboardSketch): java.io.File? {
+        val bitmap = sketch.export() ?: return null
+        val file = java.io.File(cacheDir, "sketch-${System.currentTimeMillis()}.png")
+        return runCatching {
+            file.outputStream().use { stream -> bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, stream) }
+            file
+        }.getOrNull()
+    }
+
+    private fun sketchUri(file: java.io.File): Uri =
+        androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+
+    /** Insert into the field when it accepts images; otherwise keep it in Pictures and say so. */
+    private fun insertSketch(sketch: PhormiKeyboardSketch) {
+        val file = sketchFile(sketch) ?: run {
+            android.widget.Toast.makeText(this, "Draw something first", android.widget.Toast.LENGTH_SHORT).show(); return
+        }
+        if (commitContentToEditor(sketchUri(file))) return
+        if (saveSketchToPictures(file))
+            android.widget.Toast.makeText(this, "This field cannot receive images - saved to Pictures instead", android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    private fun shareSketch(sketch: PhormiKeyboardSketch) {
+        val file = sketchFile(sketch) ?: run {
+            android.widget.Toast.makeText(this, "Draw something first", android.widget.Toast.LENGTH_SHORT).show(); return
+        }
+        runCatching {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, sketchUri(file))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    private fun saveSketchToPictures(file: java.io.File): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 29) return false
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, file.name)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES)
+        }
+        val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+        return runCatching {
+            contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } != null
+        }.getOrDefault(false)
+    }
+
+    private fun buildTools():View{val root=root();addBackHeader(root,"← Keyboard"){panel=Panel.KEYBOARD;setInputView(render())};val scroll=ScrollView(this);val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8))};list.addView(pill("Contextual emoji"){openAiEmojiFromContext()},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Settings"){panel=Panel.SETTINGS;setInputView(render())},LinearLayout.LayoutParams(-1,scaled(46)));addResizeControls(list);list.addView(pill("GIFs & stickers"){panel=Panel.MEDIA;setInputView(render())},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Sketch & signature"){panel=Panel.DRAW;setInputView(render())},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Voice typing"){launchVoice()},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Select all"){currentInputConnection?.performContextMenuAction(android.R.id.selectAll)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Copy"){currentInputConnection?.performContextMenuAction(android.R.id.copy)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Paste"){currentInputConnection?.performContextMenuAction(android.R.id.paste)},LinearLayout.LayoutParams(-1,scaled(46)));list.addView(pill("Share text"){shareSelectedText()},LinearLayout.LayoutParams(-1,scaled(46)));scroll.addView(list);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f));return root}
     private fun buildSettings():View{val root=root();addBackHeader(root,"← Tools"){panel=Panel.TOOLS;setInputView(render())};val scroll=ScrollView(this).apply{overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS};val list=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(10),dp(6),dp(10),dp(8))};list.addView(TextView(this).apply{text="Keyboard size";textSize=15f;setTextColor(themeText());setPadding(0,dp(4),0,dp(2))});list.addView(TextView(this).apply{text="Float the keyboard from Tools. In floating mode, drag the handle strip above the toolbar to move it and a corner to reshape it; Dock returns it to the bottom edge and Hide collapses it. Everything else still types normally.";textSize=12f;setTextColor(when (theme()) { 3 -> Color.DKGRAY; 0 -> Color.rgb(195,202,226); else -> Color.rgb(148,163,184) });setPadding(0,0,0,dp(6))});list.addView(pill("Reset keyboard size"){PhormiKeyboardPreferences.resetSize(this@PhormiKeyboardServiceV2);applySizingPreferences()},LinearLayout.LayoutParams(-1,scaled(36)).apply{setMargins(0,dp(4),0,dp(8))});list.addView(pill("Height: " + when {
             PhormiKeyboardPreferences.heightScale(this) < 0.93f -> "Compact"
             PhormiKeyboardPreferences.heightScale(this) > 1.08f -> "Large"
@@ -1558,8 +1672,14 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             Panel.TOOLS->buildTools()
             Panel.MEDIA->buildMedia()
             Panel.SETTINGS->buildSettings()
+            Panel.DRAW->buildDraw()
             Panel.KEYBOARD->buildKeyboard()
         }
+        if (!PhormiKeyboardPreferences.floating(this)) {
+            val strip = trackpadStrip()
+            dockedStripView = strip
+            (view as? LinearLayout)?.addView(strip, LinearLayout.LayoutParams(-1, dockedInsetForWindowPx()))
+        } else dockedStripView = null
         val floating = PhormiKeyboardPreferences.floating(this)
         val finalView = PhormiKeyboardWindowRoot(this) { inputViewHeightPx() }.apply {
             clipChildren = false
@@ -1717,7 +1837,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         if (current.isBlank()) return
         val locale = PhormiKeyboardTextEngine.localeFor(editorInfo)
         if (lastAutoCorrection?.original?.equals(current, true) == true) {
-            PhormiKeyboardTextEngine.ignoreCorrection(this, current, locale)
+            PhormiKeyboardTextEngine.ignoreCorrection(this, current, locale, editorInfo)
             lastAutoCorrection = null
             return
         }
@@ -1787,7 +1907,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             else { ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)); ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL)) }
         }
     }
-    private fun moveCursor(delta:Int){finishGlide();finishHangul();val ic=currentInputConnection?:return;val code=if(delta<0)KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT;ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,code));ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP,code));refreshAfterTextKey()}
+    private fun sendKeyCode(ic: android.view.inputmethod.InputConnection, code: Int) { ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
+    private fun moveCursor(delta:Int){finishGlide();finishHangul();val ic=currentInputConnection?:return;sendKeyCode(ic, if(delta<0)KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT);refreshAfterTextKey()}
     private fun toggleShift() {
         when {
             capsLock -> { capsLock = false; shift = false; autoShift = false }
