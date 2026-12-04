@@ -1580,7 +1580,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         }
         val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
         return runCatching {
-            contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+            contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } } != null
         }.getOrDefault(false)
     }
 
