@@ -204,8 +204,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     private var navigationBarResourcePx: Int? = null
     /** Physical display height; rotation-sensitive, dropped in onConfigurationChanged. */
     private var physicalScreenHeightPxCache = 0
-    /** The docked key-row root, so the navigation-zone probe can re-pad it without a rebuild. */
-    private var dockedRootView: android.widget.LinearLayout? = null
+    /** The docked navigation-zone band, turned into a cursor trackpad instead of dead space. */
+    private var dockedStripView: android.widget.FrameLayout? = null
     /** Live window rect of the floating keyboard: [x, y, width, height] in px. */
     private var floatingRect = intArrayOf(0, 0, 0, 0)
     private data class AutoCorrection(val original: String, val corrected: String, val time: Long)
@@ -490,14 +490,52 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
      */
     private fun refreshDockedInsetProbe() {
         if (PhormiKeyboardPreferences.floating(this)) return
-        val root = dockedRootView ?: return
-        root.post {
+        val strip = dockedStripView ?: return
+        strip.post {
             if (PhormiKeyboardPreferences.floating(this)) return@post
             val inset = dockedInsetForWindowPx()
-            if (root.paddingBottom == inset) return@post
-            root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, inset)
-            applyKeyboardWindowSize()
-            inputViewCache?.requestLayout()
+            if (strip.layoutParams.height == inset) return@post
+            applyDockedInset(inset)
+        }
+    }
+
+    /** Re-height the navigation-zone trackpad strip and re-size the window to match. */
+    private fun applyDockedInset(inset: Int) {
+        val strip = dockedStripView ?: return
+        strip.layoutParams.height = inset
+        strip.requestLayout()
+        applyKeyboardWindowSize()
+        inputViewCache?.requestLayout()
+    }
+
+    /**
+     * The docked window's navigation-zone band, as a cursor trackpad instead of dead space.
+     * Where the system bar overlays the band it stays the invisible reserve it always was;
+     * where the window sits above the bar (or the reserve over-measures), the visible band
+     * earns its keep: slide a finger on it to move the caret — sideways like the space bar,
+     * up and down line by line. The grip line marks it as a handle, not a gap.
+     */
+    private fun trackpadStrip(): FrameLayout = FrameLayout(this).apply {
+        contentDescription = "Cursor trackpad. Slide to move the cursor."
+        addView(View(this@PhormiKeyboardServiceV2).apply { background = rounded(themePill(), 2) },
+            FrameLayout.LayoutParams(dp(56), dp(4)).apply { gravity = Gravity.CENTER })
+        var lastX = 0f; var lastY = 0f; var accX = 0f; var accY = 0f
+        setOnTouchListener { _, event ->
+            val ic = currentInputConnection
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y; accX = 0f; accY = 0f }
+                MotionEvent.ACTION_MOVE -> if (ic != null) {
+                    accX += event.x - lastX; accY += event.y - lastY
+                    lastX = event.x; lastY = event.y
+                    val stepX = dp(12); val stepY = dp(28)
+                    while (accX >= stepX) { moveCursor(1); accX -= stepX }
+                    while (accX <= -stepX) { moveCursor(-1); accX += stepX }
+                    while (accY >= stepY) { ic.sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_DOWN); accY -= stepY }
+                    while (accY <= -stepY) { ic.sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_UP); accY += stepY }
+                }
+                else -> {}
+            }
+            true
         }
     }
 
@@ -694,9 +732,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         // Docked keyboard keeps a bottom inset equal to the system navigation zone so the
         // lowest key row is never hidden behind it; the keyboard background fills the gap.
         // Floating keyboard has no inset at all: the card around it carries the surface.
-        val bottomInset = dockedInsetForWindowPx()
-        setPadding(dp(7), dp(1), dp(7), if (floating) 0 else bottomInset)
-        dockedRootView = if (floating) null else this
+        setPadding(dp(7), dp(1), dp(7), 0)
         if (floating) background = null else setBackgroundColor(themeBackground())
         layoutParams=LinearLayout.LayoutParams(-1,-1).apply{gravity=Gravity.CENTER_HORIZONTAL}
         minimumHeight=0
@@ -712,16 +748,12 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
                 // "there is no bar": keep the previous reading and let the probe/resource decide.
                 if (target > 0) appliedDockedInsetPx = target
                 val inset = if (floatingNow) 0 else dockedInsetForWindowPx()
-                if (view.paddingBottom != inset) {
-                    view.setPadding(view.paddingLeft, view.paddingTop, view.paddingRight, inset)
+                if ((dockedStripView?.layoutParams?.height ?: inset) != inset) {
                     // The estimate used at show-time may be off; re-size the window so the
                     // keyboard stays flush with the screen edge. The weighted key rows pick the
                     // corrected height up on the next layout — no view rebuild (rebuilding here was
                     // a third full render on every first show). Posted to stay off the insets path.
-                    view.post {
-                        applyKeyboardWindowSize()
-                        inputViewCache?.requestLayout()
-                    }
+                    view.post { applyDockedInset(inset) }
                 }
                 insets
         }
@@ -1278,7 +1310,11 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             bottom.addView(button, LinearLayout.LayoutParams(0, -1, weight).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
             return button
         }
-        if (currentPage == KeyboardPage.LETTERS) add("?123", 1.3f) { page = KeyboardPage.NUMBERS; setInputView(render()) }
+        if (currentPage == KeyboardPage.LETTERS) add("?123", 1.3f) { page = KeyboardPage.NUMBERS; setInputView(render()) }.apply {
+            // Symbols stay one gesture away from the letter page: no detour through numbers.
+            setOnLongClickListener { page = KeyboardPage.SYMBOLS; setInputView(render()); true }
+            contentDescription = "Numbers. Long-press for symbols."
+        }
         else {
             add("ABC", 1.3f) { page = KeyboardPage.LETTERS; setInputView(render()) }
             add(if (currentPage == KeyboardPage.NUMBERS) "=\\<" else "123", 1.2f) {
@@ -1560,6 +1596,11 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             Panel.SETTINGS->buildSettings()
             Panel.KEYBOARD->buildKeyboard()
         }
+        if (!PhormiKeyboardPreferences.floating(this)) {
+            val strip = trackpadStrip()
+            dockedStripView = strip
+            (view as? LinearLayout)?.addView(strip, LinearLayout.LayoutParams(-1, dockedInsetForWindowPx()))
+        } else dockedStripView = null
         val floating = PhormiKeyboardPreferences.floating(this)
         val finalView = PhormiKeyboardWindowRoot(this) { inputViewHeightPx() }.apply {
             clipChildren = false
