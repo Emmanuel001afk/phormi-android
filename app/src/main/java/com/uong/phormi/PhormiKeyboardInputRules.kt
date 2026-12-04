@@ -31,10 +31,19 @@ object PhormiKeyboardInputRules {
      * fields and non-text classes switch them off. Every *write* path stays gated separately on
      * `PhormiKeyboardTextEngine.allowsPersonalizedLearning`, which does honour the learning flag.
      */
-    fun predictsForInput(inputType: Int): Boolean =
-        !isPasswordInput(inputType) && !isUriLikeInput(inputType) &&
-            (inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0 &&
-            (inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
+    fun predictsForInput(inputType: Int): Boolean = predictionBlockerFor(inputType) == null
+
+    /**
+     * Why predictions are off for a field of this input type, or null when they are on.
+     * The suggestion strip surfaces this so "off" is always explained, never mysterious.
+     */
+    fun predictionBlockerFor(inputType: Int): String? = when {
+        isPasswordInput(inputType) -> "password field"
+        isUriLikeInput(inputType) -> "address field"
+        (inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) != 0 -> "field asks for no suggestions"
+        (inputType and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT -> "not a text field"
+        else -> null
+    }
     fun isWordPart(c: Char): Boolean = c.isLetter() || c == '\'' || c == '’' ||
         Character.getType(c) in setOf(Character.NON_SPACING_MARK.toInt(), Character.COMBINING_SPACING_MARK.toInt(), Character.ENCLOSING_MARK.toInt())
 

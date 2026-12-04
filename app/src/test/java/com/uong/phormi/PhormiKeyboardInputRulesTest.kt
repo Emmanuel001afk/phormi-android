@@ -60,6 +60,17 @@ class PhormiKeyboardInputRulesTest {
             0))
             assertFalse("inputType $input must not predict", PhormiKeyboardInputRules.predictsForInput(input))
     }
+    @Test fun predictionBlockerNamesTheReason() {
+        assertEquals("password field", PhormiKeyboardInputRules.predictionBlockerFor(
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD))
+        assertEquals("address field", PhormiKeyboardInputRules.predictionBlockerFor(
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI))
+        assertEquals("field asks for no suggestions", PhormiKeyboardInputRules.predictionBlockerFor(
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS))
+        assertEquals("not a text field", PhormiKeyboardInputRules.predictionBlockerFor(
+            android.text.InputType.TYPE_CLASS_NUMBER))
+        assertNull(PhormiKeyboardInputRules.predictionBlockerFor(android.text.InputType.TYPE_CLASS_TEXT))
+    }
     @Test fun passwordDetectionFollowsTheDeclaredFieldKind() {
         assertTrue(PhormiKeyboardInputRules.isPasswordInput(
             android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))

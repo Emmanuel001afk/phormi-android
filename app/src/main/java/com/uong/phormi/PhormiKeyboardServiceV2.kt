@@ -957,9 +957,21 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             text = if (!PhormiKeyboardPreferences.suggestions(this@PhormiKeyboardServiceV2))
                 "Suggestions off"
             else if (!enabled)
-                "Suggestions off for this field"
+                "Suggestions off · " + (PhormiKeyboardTextEngine.predictionBlocker(editorInfo) ?: "this field")
             else
                 "Suggestions on · autocorrect " + (if (autocorrect) "on" else "off") + " · type a word"
+            // Long-press reports the field's exact declaration, so a mysterious "off" can be
+            // settled with one screenshot instead of guesswork.
+            setOnLongClickListener {
+                val info = editorInfo
+                android.widget.Toast.makeText(this@PhormiKeyboardServiceV2,
+                    "field " + (info?.packageName ?: "?") +
+                        " inputType=0x" + Integer.toHexString(info?.inputType ?: 0) +
+                        " imeOptions=0x" + Integer.toHexString(info?.imeOptions ?: 0) +
+                        " · " + (PhormiKeyboardTextEngine.predictionBlocker(info) ?: "predictions on"),
+                    android.widget.Toast.LENGTH_LONG).show()
+                true
+            }
             textSize = 12f
             setTextColor(when (theme()) { 3 -> Color.DKGRAY; 0 -> Color.rgb(195,202,226); else -> Color.rgb(148, 163, 184) })
             gravity = Gravity.CENTER
@@ -1553,9 +1565,14 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         val file = sketchFile(sketch) ?: run {
             android.widget.Toast.makeText(this, "Draw something first", android.widget.Toast.LENGTH_SHORT).show(); return
         }
-        if (commitContentToEditor(sketchUri(file))) return
+        if (commitContentToEditor(sketchUri(file))) {
+            android.widget.Toast.makeText(this, "Sketch inserted", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         if (saveSketchToPictures(file))
             android.widget.Toast.makeText(this, "This field cannot receive images - saved to Pictures instead", android.widget.Toast.LENGTH_LONG).show()
+        else
+            android.widget.Toast.makeText(this, "This field cannot receive images - use Share to send the sketch", android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun shareSketch(sketch: PhormiKeyboardSketch) {

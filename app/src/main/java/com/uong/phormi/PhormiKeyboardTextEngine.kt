@@ -63,6 +63,8 @@ object PhormiKeyboardTextEngine {
     fun allowsPersonalizedLearning(info: EditorInfo?): Boolean = info != null && !isPassword(info) && !isUriLike(info) && !isNoPersonalizedLearning(info)
     fun allowsAiEmoji(info: EditorInfo?): Boolean = info != null && !isPassword(info) && !isUriLike(info) && !isNoPersonalizedLearning(info)
     fun shouldUsePredictions(info: EditorInfo?): Boolean = info != null && PhormiKeyboardInputRules.predictsForInput(info.inputType)
+    fun predictionBlocker(info: EditorInfo?): String? =
+        if (info == null) "no field" else PhormiKeyboardInputRules.predictionBlockerFor(info.inputType)
 
     fun localeFor(info: EditorInfo?): Locale {
         currentService()?.let { service ->
