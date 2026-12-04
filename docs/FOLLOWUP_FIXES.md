@@ -65,14 +65,28 @@ websites or to any particular site.
   action key. It uses the on-device dictionaries plus the learned-word store;
   online lookups are opt-in and **off by default**.
 
-They are intentionally **off** in these cases (matching Android/Gboard
-behaviour, not a website restriction):
+They are **off** in only two cases now:
 
-* password / visible-password / `TYPE_TEXT_FLAG_NO_SUGGESTIONS` fields
-* URI-like and address fields (`textUri`, `TYPE_TEXT_VARIATION_URI`)
-* number, phone and date-time input types
-* the symbols and numbers keyboard pages (the candidate strip is only part of
-  the letters page)
+* **masked** secret fields (`TYPE_TEXT_VARIATION_PASSWORD`,
+  `TYPE_TEXT_VARIATION_WEB_PASSWORD`, `TYPE_NUMBER_VARIATION_PASSWORD`) — a
+  "correction" there could silently change a password nobody can see. Visible
+  password fields are not masked, so they keep working.
+* non-text classes: number, phone and date-time inputs (plus the dedicated
+  field keypads those classes get)
+* the symbols and numbers keyboard pages carry no candidate strip; it belongs
+  to the letters page
+
+Everything else predicts — including fields that set
+`TYPE_TEXT_FLAG_NO_SUGGESTIONS` and address/e-mail fields (`textUri`,
+`TYPE_TEXT_VARIATION_URI`, `…_EMAIL_ADDRESS`). Those declarations restrict what
+Phormi may **remember**, never what it may do: `allowsPersonalizedLearning`
+stays false in them, so nothing typed there is written to the learned-word,
+next-word or learned-correction stores.
+
+When the strip is off it says why (`Suggestions off · password field`,
+`Suggestions off · not a text field`, `Suggestions off` when the preference
+itself is off), and long-pressing that line reports the field's package name,
+`inputType`/`imeOptions` in hex and the blocker.
 
 Three real defects were fixed:
 

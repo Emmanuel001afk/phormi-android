@@ -39,7 +39,12 @@ It then fires two **asynchronous** requests that refresh the strip when they lan
 
 **Guards — any of these and nothing happens:**
 - `autocorrect` preference off
-- `shouldUsePredictions(editorInfo)` false (password / URI / email fields, `NO_SUGGESTIONS`, `NO_PERSONALIZED_LEARNING`)
+- `shouldUsePredictions(editorInfo)` false — which now only happens in **masked** password
+  fields (`TYPE_TEXT_VARIATION_PASSWORD` / `WEB_PASSWORD` / `NUMBER_VARIATION_PASSWORD`)
+  and non-text classes (number, phone, date-time). Search boxes that set
+  `TYPE_TEXT_FLAG_NO_SUGGESTIONS`, address/URI and e-mail fields, and *visible* password
+  fields all get suggestions and autocorrect: those declarations limit what Phormi may
+  **remember** (`allowsPersonalizedLearning` is still false there), not what it may do.
 - `suppressAutoCorrectOnce` set (you just tapped a suggestion, so it is not re-corrected)
 - word is < 2 chars, or contains non-letters
 - the spelling is on the ignore list (you reverted it before, or re-typed it after a correction)

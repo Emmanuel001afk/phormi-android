@@ -82,6 +82,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     private var shiftKeyView: TextView? = null
     private var renderedShiftState = -1
     private var emojiCategory = 0
+    private var symbolCategory = "Common"
     private var editorInfo: EditorInfo? = null
     private var clipboardListener: ClipboardManager.OnPrimaryClipChangedListener? = null
     private var spaceDownX = 0f
@@ -811,7 +812,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
         setPadding(dp(7),0,dp(7),0);background=keyBackground(themePill(),dp(13));contentDescription=label;setOnClickListener{feedback(this);action()}}
     private fun keyButton(label:String,weight:Float=1f,action:()->Unit):TextView=KeyLabel(this).apply{
-        val special=label=="Space"||label=="⌫"||label in setOf("?123","ABC","Symbols","Enter","Go","Search","Send","Next","Done")
+        val special=label=="Space"||label=="⌫"||label in setOf("?123","=\\<","ABC","Symbols","Enter","Go","Search","Send","Next","Done")
         text=label
         textSize=keyTextSize(label)
         setTextColor(themeText())
@@ -957,9 +958,21 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             text = if (!PhormiKeyboardPreferences.suggestions(this@PhormiKeyboardServiceV2))
                 "Suggestions off"
             else if (!enabled)
-                "Suggestions off for this field"
+                "Suggestions off · " + (PhormiKeyboardTextEngine.predictionBlocker(editorInfo) ?: "this field")
             else
                 "Suggestions on · autocorrect " + (if (autocorrect) "on" else "off") + " · type a word"
+            // Long-press reports the field's exact declaration, so a mysterious "off" can be
+            // settled with one screenshot instead of guesswork.
+            setOnLongClickListener {
+                val info = editorInfo
+                android.widget.Toast.makeText(this@PhormiKeyboardServiceV2,
+                    "field " + (info?.packageName ?: "?") +
+                        " inputType=0x" + Integer.toHexString(info?.inputType ?: 0) +
+                        " imeOptions=0x" + Integer.toHexString(info?.imeOptions ?: 0) +
+                        " · " + (PhormiKeyboardTextEngine.predictionBlocker(info) ?: "predictions on"),
+                    android.widget.Toast.LENGTH_LONG).show()
+                true
+            }
             textSize = 12f
             setTextColor(when (theme()) { 3 -> Color.DKGRAY; 0 -> Color.rgb(195,202,226); else -> Color.rgb(148, 163, 184) })
             gravity = Gravity.CENTER
@@ -1191,55 +1204,73 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     }
 
     private fun buildSymbolPage(root:LinearLayout){
-        val categories=linkedMapOf(
-            "Basic" to "!@#$%^&*()_-+=~",
-            "Brackets" to "()[]{}\\\\|",
-            "Punctuation" to ".,;:'\"!?¿¡…•·",
-            "Currency" to "€£₦¥₹₽₩₺₴₫₱₪₲₵₡₭₮₸₾₼៛฿₨₳₥₰₢₣₤₧₯₠₻₿",
-            "Math" to "±×÷≤≥≠≈√∑∏∫∆πµΩαβγλθ∞∂",
-            "Arrows & controls" to "←→↑↓↔↕↩↪↵⤴⤵↻↺⇐⇒⇧⇩",
-            "Legal & marks" to "§¶†‡°′″№‰©®™℠℗℮",
-            "Greek" to "ΑΒΓΔΕΘΛΞΠΣΦΨΩαβγδεθλξπσφψω",
-            "Fractions" to "½⅓⅔¼¾⅛⅜⅝⅞⅑⅕⅖⅗⅘‰‱",
-            "Shapes" to "■□▣▢▲△▼▽◆◇○●◎◉★☆♠♣♥♦",
-            "Music" to "♪♫♬♩♭♮♯𝄞",
-            "Tech" to "⌘⌥⌫⌦⎋⏎⏏⌂⌚⌛⚙⚡☰☷",
-            "Weather" to "☀☁☂☃☄☔☕☼❄⛅⛈☾☽"
-        )
-        val categoryBar=HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false;overScrollMode=View.OVER_SCROLL_NEVER}
-        val cats=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
-        categories.keys.forEach{name->cats.addView(pill(name){showSymbolCategory(root,categories,name)},LinearLayout.LayoutParams(dp(92),scaled(36)).apply{setMargins(dp(2),0,dp(2),0)})}
-        categoryBar.addView(cats)
-        root.addView(categoryBar,LinearLayout.LayoutParams(-1,scaled(36)))
-        val scroll=ScrollView(this).apply{isFillViewport=false;clipToPadding=true;overScrollMode=View.OVER_SCROLL_IF_CONTENT_SCROLLS}
-        val grid=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
-        scroll.addView(grid)
-        root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-        renderSymbolGrid(grid,categories["Basic"].orEmpty())
+        val names = PhormiKeyboardLayouts.symbolCategories.keys.toList()
+        val selected = if (symbolCategory in names) symbolCategory else names[0]
+        // Category chips across the top, exactly like the emoji panel's, so every symbol set is
+        // one tap away and the chosen one is visibly highlighted.
+        val nav = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        names.forEach { name ->
+            chips.addView(pill(name) { symbolCategory = name; setInputView(render()) }.apply {
+                textSize = 12f
+                if (name == selected) {
+                    background = rounded(accent(), dp(13))
+                    setTextColor(if (theme() == 0) Color.rgb(25, 38, 83) else themeText())
+                }
+            }, LinearLayout.LayoutParams(dp(86), scaled(36)).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+        nav.addView(chips)
+        root.addView(nav, LinearLayout.LayoutParams(-1, scaled(36)))
+        // Three weighted rows of ten keys plus the shared bottom row: the same layout budget as
+        // the number page, so the symbols page fills the keyboard instead of scrolling under it.
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        PhormiKeyboardLayouts.symbolRows(PhormiKeyboardLayouts.symbolCategories.getValue(selected)).forEach { rowKeys ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+            }
+            rowKeys.forEach { symbol ->
+                val button = keyButton(symbol) { commitSymbol(symbol) }
+                button.textSize = keyTextSize(symbol, rowKeys.size)
+                symbolAlternatives(symbol).takeIf { it.isNotEmpty() }?.let { alternatives ->
+                    button.setOnLongClickListener { showSymbolAlternatives(button, alternatives); true }
+                }
+                row.addView(button, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(1), dp(2), dp(1), dp(2)) })
+            }
+            body.addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
         addBottomRow(root,KeyboardPage.SYMBOLS)
     }
-    private fun showSymbolCategory(root:LinearLayout,categories:Map<String,String>,name:String){
-        val scroll=root.getChildAt(root.childCount-2) as? ScrollView ?: return
-        val grid=scroll.getChildAt(0) as? LinearLayout ?: return
-        renderSymbolGrid(grid,categories[name].orEmpty())
-    }
-    private fun renderSymbolGrid(grid:LinearLayout,symbols:String){
-        grid.removeAllViews()
-        val glyphs = buildList {
-            var index = 0
-            while (index < symbols.length) {
-                val cp = symbols.codePointAt(index)
-                add(String(Character.toChars(cp)))
-                index += Character.charCount(cp)
-            }
+
+    /** Long-press variants for the symbols people most often hunt for. */
+    private fun symbolAlternatives(symbol: String): List<String> = PhormiKeyboardLayouts.symbolAlternatives(symbol)
+
+    private fun showSymbolAlternatives(anchor: View, alternatives: List<String>) {
+        accentPopup?.dismiss()
+        val grid = android.widget.GridLayout(this).apply {
+            columnCount = 6; setPadding(dp(4), dp(4), dp(4), dp(4)); setBackgroundColor(themeBackground())
         }
-        glyphs.chunked(10).forEach{line->
-            val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER}
-            line.forEach{ch->row.addView(keyButton(ch){commitTextToEditor(ch);refreshAfterTextKey()},LinearLayout.LayoutParams(0,scaled(42),1f).apply{setMargins(dp(2),dp(2),dp(2),dp(2))})}
-            repeat(10-line.size){row.addView(View(this),LinearLayout.LayoutParams(0,scaled(42),1f).apply{setMargins(dp(2),dp(2),dp(2),dp(2))})}
-            grid.addView(row,LinearLayout.LayoutParams(-1,scaled(44)))
+        alternatives.forEach { value ->
+            grid.addView(pill(value) { commitSymbol(value); accentPopup?.dismiss() },
+                android.widget.GridLayout.LayoutParams().apply { width = dp(44); height = dp(48) })
+        }
+        accentPopup = android.widget.PopupWindow(grid, minOf(getMaxWidth(), dp(280)), -2, true).apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(themeBackground())); isOutsideTouchable = true
+            showAtLocation(anchor, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, scaled(54))
         }
     }
+
+    private fun commitSymbol(symbol: String) {
+        finishGlide(space = true)
+        finishHangul()
+        commitTextToEditor(symbol)
+        refreshAfterTextKey()
+    }
+
     private fun responsiveRows(root:LinearLayout,rows:List<String>){
         rows.forEach{chars->
             val row=LinearLayout(this).apply{
@@ -1310,10 +1341,13 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             bottom.addView(button, LinearLayout.LayoutParams(0, -1, weight).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
             return button
         }
-        if (currentPage == KeyboardPage.LETTERS) add("?123", 1.3f) { page = KeyboardPage.NUMBERS; setInputView(render()) }.apply {
-            // Symbols stay one gesture away from the letter page: no detour through numbers.
-            setOnLongClickListener { page = KeyboardPage.SYMBOLS; setInputView(render()); true }
-            contentDescription = "Numbers. Long-press for symbols."
+        if (currentPage == KeyboardPage.LETTERS) {
+            // The letter page offers Numbers and Symbols side by side, exactly like the 123
+            // section offers ABC and Symbols — no hidden gesture required to reach symbols.
+            add("?123", 1.25f) { page = KeyboardPage.NUMBERS; setInputView(render()) }
+            add("=\\<", 1.25f) { page = KeyboardPage.SYMBOLS; setInputView(render()) }.apply {
+                contentDescription = "Symbols"
+            }
         }
         else {
             add("ABC", 1.3f) { page = KeyboardPage.LETTERS; setInputView(render()) }
@@ -1328,7 +1362,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             else -> ","
         }
         add(punctuation) { commitTextToEditor(punctuation); refreshAfterTextKey() }
-        val space = add("Space", 4f) { commitSpace() }
+        val space = add("Space", if (currentPage == KeyboardPage.LETTERS) 3.2f else 4f) { commitSpace() }
         space.contentDescription = "Space. Slide left or right to move the cursor."
         space.setOnTouchListener { view, event ->
             when (event.actionMasked) {
@@ -1553,9 +1587,14 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         val file = sketchFile(sketch) ?: run {
             android.widget.Toast.makeText(this, "Draw something first", android.widget.Toast.LENGTH_SHORT).show(); return
         }
-        if (commitContentToEditor(sketchUri(file))) return
+        if (commitContentToEditor(sketchUri(file))) {
+            android.widget.Toast.makeText(this, "Sketch inserted", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         if (saveSketchToPictures(file))
             android.widget.Toast.makeText(this, "This field cannot receive images - saved to Pictures instead", android.widget.Toast.LENGTH_LONG).show()
+        else
+            android.widget.Toast.makeText(this, "This field cannot receive images - use Share to send the sketch", android.widget.Toast.LENGTH_LONG).show()
     }
 
     private fun shareSketch(sketch: PhormiKeyboardSketch) {
@@ -1642,7 +1681,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             append(prefs.glide(this@PhormiKeyboardServiceV2)).append(prefs.suggestions(this@PhormiKeyboardServiceV2))
                 .append(prefs.autocorrect(this@PhormiKeyboardServiceV2)).append(prefs.aiEmoji(this@PhormiKeyboardServiceV2)).append('/')
             append(voiceActive).append(voiceStatus).append('/')
-            append(pending).append(emojiCategory).append(confirmClearClipboard).append(aiEmojiContext).append('/')
+            append(pending).append(emojiCategory).append(symbolCategory).append(confirmClearClipboard).append(aiEmojiContext).append('/')
             append(prefs.wallpaperUri(this@PhormiKeyboardServiceV2).orEmpty())
         }
     }
@@ -1824,7 +1863,12 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         }
     }
 
-    /** Apply corrections on separators without a prompt; never in protected/address fields. */
+    /**
+     * Apply corrections on separators without a prompt. Runs in every text field the strip
+     * predicts in — search boxes, address bars, visible passwords — and only stays off where
+     * [PhormiKeyboardInputRules.predictionBlockerFor] says so (masked secrets, non-text fields).
+     * Nothing here is written back to the learned store unless the field allows learning.
+     */
     private fun autoCorrectCurrentWord(ic: InputConnection) {
         if (suppressAutoCorrectOnce) {
             suppressAutoCorrectOnce = false
