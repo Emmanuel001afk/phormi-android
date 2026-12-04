@@ -1717,7 +1717,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         if (current.isBlank()) return
         val locale = PhormiKeyboardTextEngine.localeFor(editorInfo)
         if (lastAutoCorrection?.original?.equals(current, true) == true) {
-            PhormiKeyboardTextEngine.ignoreCorrection(this, current, locale)
+            PhormiKeyboardTextEngine.ignoreCorrection(this, current, locale, editorInfo)
             lastAutoCorrection = null
             return
         }

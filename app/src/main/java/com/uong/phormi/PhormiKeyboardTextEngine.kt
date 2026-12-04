@@ -56,21 +56,13 @@ object PhormiKeyboardTextEngine {
         "ru" to mapOf("привет" to listOf("всем", "как"), "спасибо" to listOf("вам", "большое"))
     )
 
-    fun isPassword(info: EditorInfo?): Boolean {
-        val input = info?.inputType ?: return false
-        val kind = input and InputType.TYPE_MASK_CLASS
-        return if (kind == InputType.TYPE_CLASS_NUMBER)
-            variation(info) == InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        else kind == InputType.TYPE_CLASS_TEXT && variation(info) in setOf(
-            InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
-            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)
-    }
-    fun isUriLike(info: EditorInfo?): Boolean { val v = variation(info); return v == InputType.TYPE_TEXT_VARIATION_URI || v == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || v == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS }
+    fun isPassword(info: EditorInfo?): Boolean = info != null && PhormiKeyboardInputRules.isPasswordInput(info.inputType)
+    fun isUriLike(info: EditorInfo?): Boolean = info != null && PhormiKeyboardInputRules.isUriLikeInput(info.inputType)
     fun isNoPersonalizedLearning(info: EditorInfo?): Boolean = ((info?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
     fun isPrivateEditor(info: EditorInfo?): Boolean = isPassword(info) || isNoPersonalizedLearning(info)
     fun allowsPersonalizedLearning(info: EditorInfo?): Boolean = info != null && !isPassword(info) && !isUriLike(info) && !isNoPersonalizedLearning(info)
     fun allowsAiEmoji(info: EditorInfo?): Boolean = info != null && !isPassword(info) && !isUriLike(info) && !isNoPersonalizedLearning(info)
-    fun shouldUsePredictions(info: EditorInfo?): Boolean = info != null && !isPrivateEditor(info) && !isUriLike(info) && (info.inputType and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) == 0 && (info.inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
+    fun shouldUsePredictions(info: EditorInfo?): Boolean = info != null && PhormiKeyboardInputRules.predictsForInput(info.inputType)
 
     fun localeFor(info: EditorInfo?): Locale {
         currentService()?.let { service ->
@@ -167,8 +159,13 @@ object PhormiKeyboardTextEngine {
             .map { it.lowercase(locale) }.toSet()
     }
 
-    /** When a spelling is re-entered after its correction was undone, respect it permanently; a single undo only reverts. */
-    fun ignoreCorrection(context: Context, word: String, locale: Locale = activeLocale(context)) {
+    /**
+     * When a spelling is re-entered after its correction was undone, respect it permanently; a
+     * single undo only reverts. This writes to the personal store, so fields that forbid
+     * personalized learning must not feed it.
+     */
+    fun ignoreCorrection(context: Context, word: String, locale: Locale = activeLocale(context), info: EditorInfo? = null) {
+        if (!allowsPersonalizedLearning(info)) return
         val key = "${locale.language}|${word.lowercase(locale)}"
         val ignored = ignoredCorrections(context).filterNot { it == key }.toMutableList()
         ignored.add(key)
@@ -243,7 +240,7 @@ object PhormiKeyboardTextEngine {
     }
 
     fun autoCapitalize(ic: InputConnection?, info: EditorInfo?): Boolean {
-        if (ic == null || info == null || isPrivateEditor(info) || isUriLike(info)) return false
+        if (ic == null || info == null || isPassword(info) || isUriLike(info)) return false
         val modes = info.inputType and (InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
             InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
         return modes != 0 && ic.getCursorCapsMode(modes) != 0
@@ -315,5 +312,4 @@ object PhormiKeyboardTextEngine {
         val obj = JSONObject(); map.entries.take(MAX_CORRECTIONS).forEach { (key, value) -> obj.put(key, value) }; context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_CORRECTIONS, obj.toString()).apply()
     }
 
-    private fun variation(info: EditorInfo?): Int = (info?.inputType ?: 0) and InputType.TYPE_MASK_VARIATION
 }

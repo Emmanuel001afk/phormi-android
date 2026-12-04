@@ -36,4 +36,37 @@ class PhormiKeyboardInputRulesTest {
         assertTrue(PhormiKeyboardLayouts.alternatives("o", "yo").contains("ọ"))
         assertFalse(PhormiKeyboardLayouts.supported.contains("ja"))
     }
+    @Test fun predictionsRunInOrdinaryAndNoLearningTextFields() {
+        // Function, not memory: search boxes and incognito fields forbid learning, not correcting.
+        for (input in listOf(
+            android.text.InputType.TYPE_CLASS_TEXT,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_FILTER,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE))
+            assertTrue("inputType $input should predict", PhormiKeyboardInputRules.predictsForInput(input))
+    }
+    @Test fun predictionsStayOffInSecretAddressAndNonTextFields() {
+        for (input in listOf(
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+            android.text.InputType.TYPE_CLASS_NUMBER,
+            android.text.InputType.TYPE_CLASS_PHONE,
+            0))
+            assertFalse("inputType $input must not predict", PhormiKeyboardInputRules.predictsForInput(input))
+    }
+    @Test fun passwordDetectionFollowsTheDeclaredFieldKind() {
+        assertTrue(PhormiKeyboardInputRules.isPasswordInput(
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
+        assertTrue(PhormiKeyboardInputRules.isPasswordInput(
+            android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD))
+        assertFalse(PhormiKeyboardInputRules.isPasswordInput(
+            android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS))
+        assertFalse(PhormiKeyboardInputRules.isPasswordInput(android.text.InputType.TYPE_CLASS_TEXT))
+    }
 }
