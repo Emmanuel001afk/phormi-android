@@ -35,13 +35,50 @@ object PhormiDesktopMode {
         return globalDesktop
     }
 
+    /** One website that keeps its own layout instead of following the global default. */
+    data class SiteException(val host: String, val desktop: Boolean)
+
+    /** How a stored host is compared: case-folded, `www.` dropped, no stray spaces. */
+    private fun normalizeStoredHost(host: String): String =
+        host.trim().lowercase(Locale.US).removePrefix("www.")
+
+    /**
+     * The stored per-site choices as display rows, sorted by host.
+     *
+     * Normalized exactly the way [resolve] reads them, and a host that somehow ended up in
+     * both sets is listed once, as mobile - the list has to show what the browser will
+     * actually do, not merely what the preferences happen to contain.
+     */
+    fun siteExceptions(desktopHosts: Set<String>, mobileHosts: Set<String>): List<SiteException> {
+        val off = mobileHosts.map { normalizeStoredHost(it) }.filter { it.isNotBlank() }.toSet()
+        val on = desktopHosts.map { normalizeStoredHost(it) }
+            .filter { it.isNotBlank() && it !in off }.toSet()
+        return (on.map { SiteException(it, true) } + off.map { SiteException(it, false) })
+            .sortedBy { it.host }
+    }
+
+    /**
+     * Drop a host's exception so it follows the global default again, returning the two
+     * sets as they should be stored. Direction does not matter: an exception is an
+     * exception whichever way it leans.
+     */
+    fun removeHost(
+        host: String,
+        desktopHosts: Set<String>,
+        mobileHosts: Set<String>
+    ): Pair<Set<String>, Set<String>> {
+        val normalized = normalizeStoredHost(host)
+        return desktopHosts.filterNot { normalizeStoredHost(it) == normalized }.toSet() to
+            mobileHosts.filterNot { normalizeStoredHost(it) == normalized }.toSet()
+    }
+
     fun toggleHost(
         host: String,
         enabled: Boolean,
         desktopHosts: Set<String>,
         mobileHosts: Set<String>
     ): Pair<Set<String>, Set<String>> {
-        val normalized = host.lowercase(Locale.US).removePrefix("www.")
+        val normalized = normalizeStoredHost(host)
         val on = desktopHosts.toMutableSet()
         val off = mobileHosts.toMutableSet()
         if (enabled) {

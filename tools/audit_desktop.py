@@ -114,6 +114,21 @@ require(
 for token in ("KEY_GLOBAL", "KEY_POLICY_DIRTY", "Use desktop sites by default"):
     if token not in settings:
         errors.append(f"Browser settings missing global desktop control: {token}")
+
+# A per-site choice outlives the tab it was made in, so it has to be visible and undoable;
+# the policy object owns the rows so the list cannot disagree with resolve().
+require(settings, "Per-site choices", "Browser settings must list the per-site layout choices")
+require(settings, "PhormiDesktopMode.siteExceptions(", "the list must come from the policy object")
+require(settings, "PhormiDesktopMode.removeHost(", "a per-site choice must be removable")
+require(policy, "data class SiteException(", "the policy owns the per-site choice rows")
+require(policy, "fun siteExceptions(", "the policy owns the per-site choice list")
+require(policy, "fun removeHost(", "the policy owns per-site choice removal")
+choices = settings[settings.index("private fun writeSiteChoices("):]
+choices = choices[:choices.index("\n    private fun ", 10)]
+require(
+    choices, "PhormiDesktopMode.KEY_POLICY_DIRTY",
+    "removing a per-site choice must let open tabs re-resolve",
+)
 if "PhormiDesktopMode.KEY_POLICY_DIRTY" not in main or "applyDesktopModeToAllTabs(reloadLiveSites = true)" not in main:
     errors.append("MainActivity must reload live tabs after a global desktop-policy change")
 if "PhormiDesktopMode.menuLabel(desktopEnabled)" not in menu:

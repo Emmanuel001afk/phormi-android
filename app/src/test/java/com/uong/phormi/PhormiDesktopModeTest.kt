@@ -67,6 +67,37 @@ class PhormiDesktopModeTest {
     }
 
     @Test
+    fun `per-site choices are listed the way the browser reads them`() {
+        val rows = PhormiDesktopMode.siteExceptions(
+            setOf("GitHub.com", "www.example.com"), setOf("news.site")
+        )
+        assertEquals(listOf("example.com", "github.com", "news.site"), rows.map { it.host })
+        assertEquals(listOf(true, true, false), rows.map { it.desktop })
+        // A host in both sets is one row, and it is the mobile one - the list has to show
+        // what resolve() will do, not what the preferences happen to contain.
+        val both = PhormiDesktopMode.siteExceptions(setOf("dup.com"), setOf("DUP.com"))
+        assertEquals(1, both.size)
+        assertFalse(both[0].desktop)
+        assertTrue(PhormiDesktopMode.siteExceptions(emptySet(), emptySet()).isEmpty())
+        assertTrue("blank stored hosts are not choices",
+            PhormiDesktopMode.siteExceptions(setOf("  ", "www."), emptySet()).isEmpty())
+    }
+
+    @Test
+    fun `removing a per-site choice drops it whichever way it leaned`() {
+        val (on, off) = PhormiDesktopMode.removeHost(
+            "www.github.com", setOf("github.com", "keep.com"), setOf("news.site")
+        )
+        assertEquals(setOf("keep.com"), on)
+        assertEquals(setOf("news.site"), off)
+        val cleared = PhormiDesktopMode.removeHost("news.site", emptySet(), setOf("NEWS.site"))
+        assertTrue(cleared.first.isEmpty() && cleared.second.isEmpty())
+        // and the host really does follow the default again, in both directions
+        assertFalse(PhormiDesktopMode.resolve("https://github.com/x", false, on, off))
+        assertTrue(PhormiDesktopMode.resolve("https://github.com/x", true, on, off))
+    }
+
+    @Test
     fun `menu label reflects current state`() {
         assertEquals("▣  Desktop site · On", PhormiDesktopMode.menuLabel(true))
         assertEquals("▣  Desktop site · Off", PhormiDesktopMode.menuLabel(false))

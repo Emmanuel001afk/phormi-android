@@ -21,6 +21,12 @@ stays mobile-first because it is rendered by the app itself.
 - A host can opt in while the global default is mobile, or opt out while the global
   default is desktop. The explicit mobile override wins if both sets ever contain the
   same host.
+- **Per-site choices:** **Browser settings → Website layout → Per-site choices** lists
+  every website that keeps its own layout, whichever way it leans, and tapping one lets it
+  follow the default again (`Clear all` empties the list). Removing a choice marks the
+  policy dirty, so open tabs re-resolve when you return to the browser, exactly as they do
+  after the default itself changes. A choice outlives the tab it was made in, so it is
+  listed rather than left invisible.
 - Host matching ignores case and a leading `www.`.
 
 ## What changes
@@ -79,7 +85,7 @@ than by narrowing the layout back to the phone.
 ## Validation
 
 - `PhormiDesktopModeTest`: host resolution in both directions, `www.`/case folding, the
-  mutual exclusion of the two override sets, the desktop UA keeping the mobile Chrome major,
+  mutual exclusion of the two override sets, the per-site choice list and its removal, the desktop UA keeping the mobile Chrome major,
   `canToggle` over blank/local/search pages, the 980px desktop viewport (width, zoom,
   observer), the honest `platformVersion`, and the rotation reflow.
 - `python3 tools/audit_desktop.py`
@@ -87,6 +93,9 @@ than by narrowing the layout back to the phone.
 - `python3 tools/audit_search.py`
 - `gradle testDebugUnitTest`
 - `gradle lintDebug`
+- Browser settings → Website layout: the **Per-site choices** row counts the stored
+  exceptions, removing one drops it from both sets and lets the host follow the default
+  again, and open tabs re-resolve on return to the browser.
 - Device/emulator pass: one-tap per-site toggle on a responsive site (the layout must
   actually widen - GitHub, a news site), global toggle, cross-host link, Back/Forward,
   new tab, deferred tab resume, split view, rotation, text still readable at the default
