@@ -97,21 +97,42 @@ object PhormiDownloadEngine {
         runtimeHeaders.remove(id)
     }
 
-    fun enqueue(context: Context, webView: WebView?, url: String, contentDisposition: String?, mimeType: String?, userAgentOverride: String? = null, contentLength: Long = -1L) {
-        if (url.isBlank()) return
+    /**
+     * Queue a download and report what became of the request.
+     *
+     * Every path out of this function is spoken aloud by the caller: an address the network
+     * policy refuses and a file that is already on its way used to return silently, which
+     * the browser then announced as "Download queued".
+     */
+    fun enqueue(
+        context: Context,
+        webView: WebView?,
+        url: String,
+        contentDisposition: String?,
+        mimeType: String?,
+        userAgentOverride: String? = null,
+        contentLength: Long = -1L
+    ): PhormiDownloadQueuePolicy.Outcome {
+        if (url.isBlank()) return PhormiDownloadQueuePolicy.Outcome.NotQueued("Cannot download this link")
         if (url.startsWith("blob:", true) || url.startsWith("data:", true)) {
-            // Keep the existing, working blob/data implementation in MainActivity intact.
-            invokeExistingStartDownload(context, url, contentDisposition, mimeType)
-            return
+            // blob: and data: have no HTTP transport. MainActivity's own saver keeps them and
+            // reports for itself, so there is nothing left for the caller to say.
+            return if (handToLocalDownload(context, url, contentDisposition, mimeType)) {
+                PhormiDownloadQueuePolicy.Outcome.Delegated
+            } else {
+                PhormiDownloadQueuePolicy.Outcome.NotQueued("Cannot download this link")
+            }
         }
-        if (!PhormiDownloadRequestPolicy.isHttpUrl(url)) return
+        if (!PhormiDownloadRequestPolicy.isHttpUrl(url)) {
+            return PhormiDownloadQueuePolicy.Outcome.NotQueued("Cannot download this link safely")
+        }
         val browserPrefs = context.getSharedPreferences(PhormiBrowserPreferences.STORE, Context.MODE_PRIVATE)
         val cleartextReach = PhormiDownloadRequestPolicy.addressReach(
             url,
             browserPrefs.getStringSet(PhormiNetworkPolicy.KEY_CLEARTEXT_HOSTS, emptySet()).orEmpty(),
             browserPrefs.getBoolean(PhormiNetworkPolicy.KEY_ALLOW_LAN_HTTP, true)
         )
-        if (!cleartextReach.allowed) return
+        if (!cleartextReach.allowed) return PhormiDownloadQueuePolicy.Outcome.Refused(cleartextReach.reason)
         val userAgent = userAgentOverride?.takeIf { it.isNotBlank() }
             ?: webView?.settings?.userAgentString?.takeIf { it.isNotBlank() }
             ?: WebSettings.getDefaultUserAgent(context)
@@ -151,11 +172,14 @@ object PhormiDownloadEngine {
                 normalizeSourceUrl(it.sourceUrl) == sourceKey &&
                     it.state in setOf(State.QUEUED, State.RUNNING, State.PAUSED)
             }
-            if (existingActive != null) return
+            if (existingActive != null) {
+                return PhormiDownloadQueuePolicy.Outcome.AlreadyDownloading(existingActive.title)
+            }
             save(context, record)
             runtimeHeaders[id] = requestHeaders
         }
         start(context, ACTION_ENQUEUE, id)
+        return PhormiDownloadQueuePolicy.Outcome.Queued
     }
 
     /**
@@ -279,15 +303,17 @@ object PhormiDownloadEngine {
         }
     }
 
-    private fun invokeExistingStartDownload(context: Context, url: String, cd: String?, mime: String?) {
-        val activity = context as? MainActivity ?: return
-        runCatching {
-            val method = MainActivity::class.java.getDeclaredMethod(
-                "startDownload", String::class.java, String::class.java, String::class.java
-            )
-            method.isAccessible = true
-            method.invoke(activity, url, cd, mime)
-        }
+    /**
+     * Hand a blob:/data: download to the browser's own saver.
+     *
+     * This used to reach `startDownload` by reflection on a three-argument signature. That
+     * signature does not exist: the function takes six parameters with defaults, which
+     * Kotlin compiles to one full-arity method plus a synthetic bridge, so the lookup threw
+     * and `runCatching` swallowed it - the branch reported nothing and saved nothing.
+     */
+    private fun handToLocalDownload(context: Context, url: String, cd: String?, mime: String?): Boolean {
+        val activity = context as? MainActivity ?: return false
+        return runCatching { activity.startLocalDownload(url, cd, mime) }.isSuccess
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

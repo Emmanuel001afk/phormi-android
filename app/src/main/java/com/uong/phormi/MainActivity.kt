@@ -3060,6 +3060,15 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    /**
+     * Entry point for the download engine, which has no HTTP transport for blob: or data:
+     * and hands those back here. Internal rather than reached by reflection: the reflective
+     * lookup used a three-argument signature that this function's defaults never produced.
+     */
+    internal fun startLocalDownload(url: String, contentDisposition: String?, mimeType: String?) {
+        startDownload(url, contentDisposition, mimeType)
+    }
+
     private fun startDownload(
         url: String,
         contentDisposition: String?,
@@ -3094,7 +3103,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val queueDownload = {
-            PhormiDownloadEngine.enqueue(
+            val outcome = PhormiDownloadEngine.enqueue(
                 context = this,
                 webView = webView,
                 url = url,
@@ -3104,7 +3113,12 @@ class MainActivity : AppCompatActivity() {
                 contentLength = contentLength
             )
             updateDownloadBadge()
-            Toast.makeText(this, "Download queued · tap ↓ to follow progress", Toast.LENGTH_LONG).show()
+            // Say what actually happened. A refused address or a file already on its way
+            // used to be announced as "Download queued", which reads as a download that
+            // never arrives.
+            PhormiDownloadQueuePolicy.message(outcome)?.let { message ->
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
         }
         // Public HTTP downloads use the same explicit consent as HTTP page loads.
         requestLoadUrl(webView, url, onAllowed = queueDownload)

@@ -21,6 +21,28 @@ Range recovery is bounded. A 416 or a mismatched 206 response truncates the part
 file and permits one clean retry without a byte range. A second invalid range response
 fails instead of recursively retrying or appending unverified bytes.
 
+## What the user is told
+
+A request that produces no download has to say so. `PhormiDownloadEngine.enqueue` used to
+return nothing, so the browser toasted "Download queued · tap ↓ to follow progress" for
+every request - including an address its own network policy refused and a file that was
+already on its way - and the user was left waiting on a row that never appeared.
+
+`enqueue` now returns a `PhormiDownloadQueuePolicy.Outcome`: `Queued`,
+`AlreadyDownloading(title)`, `Refused(reason)`, `NotQueued(reason)`, or `Delegated` (a
+`blob:`/`data:` URL, which the browser's own saver handles and reports for itself).
+`PhormiDownloadQueuePolicy.message(outcome)` supplies the wording, and every outcome except
+`Delegated` produces a non-blank message - a long file name is shortened at a word boundary
+so the point still fits the toast. The policy is a pure object with its own JVM test
+(`PhormiDownloadQueuePolicyTest`) for exactly that reason: the wording is the contract, and
+a silent branch is the bug.
+
+The same pass removed a dead silent failure next to it. The engine reached MainActivity's
+saver for `blob:`/`data:` URLs by reflecting on a three-argument `startDownload` signature;
+that function takes six parameters with defaults, which Kotlin compiles to one full-arity
+method plus a synthetic bridge, so the lookup always threw and `runCatching` swallowed it.
+It now calls `MainActivity.startLocalDownload` directly.
+
 ## Interrupted transfers
 
 A record in `QUEUED` or `RUNNING` is a promise that a worker is transferring it. The
@@ -41,6 +63,7 @@ twice. Paused, failed, cancelled and completed records are never stranded: a pau
 download is waiting for the user, not for a worker.
 
 JVM regression coverage lives in `PhormiDownloadRequestPolicyTest` and
-`PhormiDownloadResumePolicyTest`; these tests validate the pure policy decisions, including
-which states count as stranded. A connected Android transfer/device test is still desirable
+`PhormiDownloadResumePolicyTest`, and `PhormiDownloadQueuePolicyTest`; these tests validate
+the pure policy decisions, including which states count as stranded and what each queue
+outcome says to the user. A connected Android transfer/device test is still desirable
 for platform-specific MediaStore truncation and redirect behavior.
