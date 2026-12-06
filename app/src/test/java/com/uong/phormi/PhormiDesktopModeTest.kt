@@ -126,7 +126,9 @@ class PhormiDesktopModeTest {
         // An empty platformVersion next to platform "Linux" is a combination no real desktop
         // Chrome produces, and device-detection libraries read it as a spoofed phone and
         // hand back the mobile experience anyway. The kernel version is the honest value.
-        assertEquals("13.0.0", PhormiDesktopMode.platformVersion("5.15.104-android13-8-00001-g0"))
+        // A real Android kernel version: the first three numeric groups, as Chrome on
+        // Linux reports them. "android13" in the string is a vendor tag, not a version.
+        assertEquals("5.15.104", PhormiDesktopMode.platformVersion("5.15.104-android13-8-00001-g0"))
         assertEquals("4.14.186", PhormiDesktopMode.platformVersion("4.14.186-perf+"))
         assertEquals("6.1.0", PhormiDesktopMode.platformVersion("6.1"))
         assertEquals("6.0.0", PhormiDesktopMode.platformVersion("6"))
