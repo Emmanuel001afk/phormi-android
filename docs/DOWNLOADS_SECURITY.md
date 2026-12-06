@@ -79,6 +79,32 @@ refused connection rather than an unwritable folder. A permanent failure ends as
 with that reason on the row and in a notification. It is not a dead end: the partial file is
 kept, so Retry resumes from the byte it reached once the user has freed space.
 
+## Progress on disk
+
+The persisted download list is a recovery snapshot, not a progress bar. The transfer loop
+reports the bytes it has moved every `TICK_MS`, and those reports go into the engine's
+in-memory list, which is what the Downloads screen, the browser badge and the transfer
+notification read - so the numbers the user watches still move at that speed. Disk sees
+them on `PhormiDownloadProgressPolicy`'s heartbeat instead, at most every
+`PERSIST_INTERVAL_MS`.
+
+Progress is the only change disk can wait for, because resume never reads it:
+`PhormiDownloadResumePolicy.resumeOffset` takes the length of the partial file, so a
+snapshot a few seconds behind costs no re-downloaded bytes and no wrong state after a
+restart. Everything that decides what a restarted browser would do - a state change, the
+destination, the validators, a row added or removed - is written when it happens, and such
+a write carries the latest progress with it and re-arms the heartbeat. The engine also
+flushes before the transfer service goes away (`maybeStop`, `onDestroy`), so the snapshot
+is only ever behind while a transfer is genuinely running.
+
+Writing on every tick was the old behaviour and it was expensive in the wrong place: each
+tick parsed the whole download history twice - once to find the row, once to write it back
+- and serialized it once, all under the single lock that the UI thread also needs for the
+badge and for the Downloads screen's poll, with a full-blob `apply()` queued for Android to
+wait on at lifecycle transitions. A read now hands back the parsed list until the stored
+snapshot changes, which the engine detects by comparing the preferences string by identity
+rather than by value.
+
 ## Interrupted transfers
 
 A record in `QUEUED` or `RUNNING` is a promise that a worker is transferring it. The
@@ -100,8 +126,9 @@ download is waiting for the user, not for a worker.
 
 JVM regression coverage lives in `PhormiDownloadRequestPolicyTest` and
 `PhormiDownloadResumePolicyTest`, `PhormiDownloadQueuePolicyTest`,
-`PhormiDownloadFailurePolicyTest` and `PhormiDownloadNamingPolicyTest`; these tests validate
+`PhormiDownloadFailurePolicyTest`, `PhormiDownloadNamingPolicyTest` and
+`PhormiDownloadProgressPolicyTest`; these tests validate
 the pure policy decisions, including which states count as stranded, what each queue outcome
-says to the user, which I/O failures are worth waiting out, and how a name collision in the
-public folder is resolved. A connected Android transfer/device test is still desirable
+says to the user, which I/O failures are worth waiting out, how a name collision in the
+public folder is resolved, and which changes to a download have to reach disk immediately. A connected Android transfer/device test is still desirable
 for platform-specific MediaStore truncation and redirect behavior.
