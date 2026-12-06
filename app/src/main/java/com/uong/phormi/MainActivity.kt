@@ -3607,17 +3607,16 @@ class MainActivity : AppCompatActivity() {
             }
             // Let sites that use target="_blank" behave like a real browser tab.
             setSupportMultipleWindows(true)
-            loadWithOverviewMode = true
-            useWideViewPort = true
             setAllowFileAccess(false)
             setAllowContentAccess(true)
             builtInZoomControls = true
             displayZoomControls = false
             val desktop = isDesktopModeFor(webView.url.orEmpty())
             userAgentString = desktopUserAgent(desktop)
-            // Mobile pages keep their device-width viewport. Desktop pages get a
-            // wide layout viewport and overview scaling so the full desktop page
-            // fits the screen instead of requiring immediate horizontal scrolling.
+            // Wide viewport plus overview scaling for every page: a desktop layout fits the
+            // screen instead of needing immediate horizontal scrolling, and a mobile page's
+            // own device-width viewport is unaffected by it. applyDesktopMode() keeps the
+            // same pair, so the two paths cannot drift apart.
             useWideViewPort = true
             loadWithOverviewMode = true
             layoutAlgorithm = if (desktop) WebSettings.LayoutAlgorithm.NORMAL
@@ -4312,7 +4311,10 @@ class MainActivity : AppCompatActivity() {
             loading = (page?.progress ?: 100) in 1..99,
             desktopSite = isDesktopModeFor(url),
             canGoForward = page?.canGoForward() == true,
-            pageLabel = PhormiBrowserChrome.tabLabel(page?.title, url)
+            pageLabel = PhormiBrowserChrome.tabLabel(page?.title, url),
+            // The same predicate the toggle itself uses, so the row never offers a switch
+            // that tapping it would refuse.
+            canToggleDesktop = PhormiDesktopMode.canToggle(url, PhormiSearchHistory.HOST)
         )
         val pageActions = PhormiBrowserMenu.pageActions(state)
         val items = PhormiBrowserMenu.items(state)
@@ -4394,7 +4396,10 @@ class MainActivity : AppCompatActivity() {
                     else PhormiUiColors.text(this@MainActivity))
                 // The same row dressing the catalogue uses, so both menus read as one product.
                 background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_menu_item)
-                contentDescription = item.label.replaceFirst(Regex("^\\S+\\s+"), "")
+                // An inert row still answers "why not?" when TalkBack reads it.
+                contentDescription = item.hint ?: item.label.replaceFirst(Regex("^\\S+\\s+"), "")
+                isEnabled = item.enabled
+                alpha = if (item.enabled) 1f else 0.45f
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { menuPopup?.dismiss(); runMenuAction(item.action) }
@@ -5288,8 +5293,9 @@ class MainActivity : AppCompatActivity() {
         val view = activeWebView() ?: return
         val currentUrl = view.url.orEmpty()
         val host = desktopHost(currentUrl)
-        if (host == null || host == PhormiSearchHistory.HOST ||
-            (!currentUrl.startsWith("https://") && !currentUrl.startsWith("http://"))) {
+        // One predicate, shared with the menu row that offers this action: a blank tab, a
+        // local page and Phormi Search's own renderer have no desktop/mobile choice to make.
+        if (host == null || !PhormiDesktopMode.canToggle(currentUrl, PhormiSearchHistory.HOST)) {
             Toast.makeText(this, "Open a website first, then use Desktop site.", Toast.LENGTH_SHORT).show()
             return
         }

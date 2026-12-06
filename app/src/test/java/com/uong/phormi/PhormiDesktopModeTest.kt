@@ -54,6 +54,19 @@ class PhormiDesktopModeTest {
     }
 
     @Test
+    fun `desktop site can only be toggled on a real website`() {
+        assertTrue(PhormiDesktopMode.canToggle("https://example.com/news"))
+        assertTrue(PhormiDesktopMode.canToggle("http://example.com"))
+        assertFalse("a blank tab has no layout to switch", PhormiDesktopMode.canToggle("about:blank"))
+        assertFalse(PhormiDesktopMode.canToggle(""))
+        assertFalse(PhormiDesktopMode.canToggle(null))
+        assertFalse("a local file is not a website", PhormiDesktopMode.canToggle("file:///sdcard/page.html"))
+        assertFalse("Phormi Search renders its own mobile-first page",
+            PhormiDesktopMode.canToggle("https://phormi.local/search?q=lagos", "phormi.local"))
+        assertTrue(PhormiDesktopMode.canToggle("https://example.com", "phormi.local"))
+    }
+
+    @Test
     fun `menu label reflects current state`() {
         assertEquals("▣  Desktop site · On", PhormiDesktopMode.menuLabel(true))
         assertEquals("▣  Desktop site · Off", PhormiDesktopMode.menuLabel(false))

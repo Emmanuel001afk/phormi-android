@@ -63,6 +63,19 @@ object PhormiDesktopMode {
         )
     }
 
+    /**
+     * Whether "Desktop site" can act on this page at all: a real website, not a blank tab,
+     * not a local page, and not Phormi Search's own renderer (which is mobile-first by
+     * design). The menu row and the toggle share this, so the row can never offer a switch
+     * that the toggle is about to refuse.
+     */
+    fun canToggle(url: String?, localHost: String? = null): Boolean {
+        if (url.isNullOrBlank()) return false
+        if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return false
+        val host = normalizeHost(url) ?: return false
+        return localHost == null || host != localHost
+    }
+
     fun menuLabel(enabled: Boolean): String =
         if (enabled) "▣  Desktop site · On" else "▣  Desktop site · Off"
 

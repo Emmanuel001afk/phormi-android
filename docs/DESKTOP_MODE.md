@@ -6,9 +6,15 @@ stays mobile-first because it is rendered by the app itself.
 
 ## Using it
 
-- **Current website:** tap **Desktop site** in the Browse menu. This is a direct
-  one-tap toggle for the current host; it does not open a scope chooser. The row shows
-  `Desktop site · On` or `Desktop site · Off`, and the page reloads immediately.
+- **Current website:** tap **▣ Desktop site** in the menu sheet that ⋮ opens (or in the
+  full catalogue under Browse). This is a direct one-tap toggle for the current host; it
+  does not open a scope chooser. The row shows `Desktop site · On` or `Desktop site · Off`
+  for *this* page, and the page reloads immediately.
+- **When the row is inert:** on a blank tab, on a local page, and on Phormi Search's own
+  results renderer there is no website to switch, so the row is dimmed, drops the `· On/Off`
+  suffix (the global default is not this page's state) and explains itself to TalkBack.
+  `PhormiDesktopMode.canToggle(url, localHost)` is the single predicate behind both the row
+  and the toggle, so the menu can never offer what the toggle is about to refuse.
 - **All websites:** open **Browser settings → Website layout → Use desktop sites by
   default**. Changing this default clears per-site choices and reloads open website
   tabs when you return to the browser.
@@ -51,6 +57,9 @@ the screen width has changed.
 
 ## Validation
 
+- `PhormiDesktopModeTest`: host resolution in both directions, `www.`/case folding, the
+  mutual exclusion of the two override sets, the desktop UA keeping the mobile Chrome major,
+  `canToggle` over blank/local/search pages, the viewport script and the rotation reflow.
 - `python3 tools/audit_desktop.py`
 - `python3 tools/audit_project.py`
 - `python3 tools/audit_search.py`
