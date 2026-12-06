@@ -43,6 +43,24 @@ that function takes six parameters with defaults, which Kotlin compiles to one f
 method plus a synthetic bridge, so the lookup always threw and `runCatching` swallowed it.
 It now calls `MainActivity.startLocalDownload` directly.
 
+## Failures that cannot be waited out
+
+An `IOException` in the transfer loop usually means the connection dropped, and the right
+response is to keep the row waiting and try the same byte range again. It can also mean the
+storage is full, the Downloads folder cannot be written to, the destination could not be
+created, or the site redirected in a loop - none of which a retry fixes. Treating those as
+network problems kept a foreground service and its notification alive for a transfer that
+was already over, and told the user to wait for a connection that was fine.
+
+`PhormiDownloadFailurePolicy.classify(failure)` walks the cause chain (an errno usually
+arrives on a cause, not on the outer message) and returns a reason in the user's words, or
+nothing when waiting is genuinely the right answer. Storage beats everything; a
+network-shaped failure - `UnknownHostException`, `ConnectException`, `SocketException`,
+timeouts, EOF, SSL - then beats the permission rules, because `SocketException: EACCES` is a
+refused connection rather than an unwritable folder. A permanent failure ends as `FAILED`
+with that reason on the row and in a notification. It is not a dead end: the partial file is
+kept, so Retry resumes from the byte it reached once the user has freed space.
+
 ## Interrupted transfers
 
 A record in `QUEUED` or `RUNNING` is a promise that a worker is transferring it. The
@@ -63,7 +81,8 @@ twice. Paused, failed, cancelled and completed records are never stranded: a pau
 download is waiting for the user, not for a worker.
 
 JVM regression coverage lives in `PhormiDownloadRequestPolicyTest` and
-`PhormiDownloadResumePolicyTest`, and `PhormiDownloadQueuePolicyTest`; these tests validate
-the pure policy decisions, including which states count as stranded and what each queue
-outcome says to the user. A connected Android transfer/device test is still desirable
+`PhormiDownloadResumePolicyTest`, `PhormiDownloadQueuePolicyTest` and
+`PhormiDownloadFailurePolicyTest`; these tests validate the pure policy decisions, including
+which states count as stranded, what each queue outcome says to the user, and which I/O
+failures are worth waiting out. A connected Android transfer/device test is still desirable
 for platform-specific MediaStore truncation and redirect behavior.

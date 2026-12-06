@@ -626,6 +626,16 @@ class PhormiDownloadService : Service() {
                 if (activeCalls[id]?.isCanceled() == true && cancelSignals[id] == Control.NONE) {
                     continue
                 }
+                // Not every I/O failure is a dropped connection. A full disk, an unwritable
+                // Downloads folder and a redirect loop cannot be waited out: retrying them
+                // every three seconds keeps a foreground service alive for a transfer that
+                // is already over, and tells the user the network is the problem.
+                val permanent = PhormiDownloadFailurePolicy.classify(network)
+                if (permanent != null) {
+                    PhormiDownloadEngine.updateState(this, id, PhormiDownloadEngine.State.FAILED, permanent.reason)
+                    PhormiNotificationManager.post(this, PhormiNotificationManager.CHANNEL_DOWNLOADS, 6000 + id.hashCode(), "Download failed", permanent.reason, Intent(this, DownloadsActivity::class.java))
+                    return
+                }
                 // A broken mobile/Wi-Fi connection is not a permanent failure. Keep the row in
                 // a waiting state and retry quietly until the user pauses or cancels it.
                 attempts = 0
