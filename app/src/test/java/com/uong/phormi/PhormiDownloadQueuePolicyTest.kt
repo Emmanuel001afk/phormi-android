@@ -80,7 +80,7 @@ class PhormiDownloadQueuePolicyTest {
         val words = PhormiDownloadQueuePolicy.shorten(
             "annual report of the republic of nigeria 2026 final signed.pdf"
         )
-        assertTrue(words.endsWith("…"), words)
+        assertTrue("a shortened name is marked as shortened: $words", words.endsWith("…"))
         assertTrue("kept within the toast budget: $words", words.length <= limit)
         assertFalse("never cut inside a word", words.contains("republic of nig"))
         assertTrue("the file is still recognisable", words.startsWith("annual report of the"))
@@ -88,7 +88,7 @@ class PhormiDownloadQueuePolicyTest {
         val oneLongToken = PhormiDownloadQueuePolicy.shorten(
             "aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeee.pdf"
         )
-        assertTrue(oneLongToken.endsWith("…"), oneLongToken)
+        assertTrue("a shortened token is marked as shortened: $oneLongToken", oneLongToken.endsWith("…"))
         assertTrue("a single long token is hard-cut: $oneLongToken", oneLongToken.length <= limit)
     }
 }
