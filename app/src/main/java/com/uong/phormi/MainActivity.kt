@@ -241,6 +241,13 @@ class MainActivity : AppCompatActivity() {
      */
     private val imageBlockHandlers =
         java.util.WeakHashMap<WebView, androidx.webkit.ScriptHandler>()
+    /**
+     * Document-start scripts that hold a desktop page at the 980px layout width. Kept per
+     * WebView so switching a site back to mobile removes its script instead of leaving the
+     * desktop width behind.
+     */
+    private val desktopViewportHandlers =
+        java.util.WeakHashMap<WebView, androidx.webkit.ScriptHandler>()
     /** One reload per gesture: set when a hold fires, cleared when the fingers lift. */
     private var holdFired = false
     /** Screen position of the finger that started the current gesture. */
@@ -668,11 +675,45 @@ class MainActivity : AppCompatActivity() {
     /** Re-run layout at the new width without a navigation. */
     private fun reflowWebView(webView: WebView) {
         runCatching { webView.evaluateJavascript(PhormiDesktopMode.reflowScript(), null) }
-        // The desktop viewport is width-aware, so it is re-applied at the new width.
+        reapplyDesktopViewport(webView)
+    }
+
+    /**
+     * Force the desktop layout width after load.
+     *
+     * This is the fallback path only. Where WebView supports a document-start script the
+     * width is already held for the whole life of the document - including a rotation and
+     * including pages that rewrite their own viewport later - so re-running it here would
+     * only re-layout a page that is already correct.
+     */
+    private fun reapplyDesktopViewport(webView: WebView) {
+        if (desktopViewportHandlers.containsKey(webView)) return
         val url = webView.url.orEmpty()
-        if (url.startsWith("http", true) && isDesktopModeFor(url)) {
-            runCatching { webView.evaluateJavascript(PhormiDesktopMode.viewportScript(), null) }
+        if (!url.startsWith("http", true)) return
+        if (desktopHost(url) == PhormiSearchHistory.HOST || !isDesktopModeFor(url)) return
+        runCatching {
+            webView.evaluateJavascript(
+                PhormiDesktopMode.desktopViewportScript(PhormiSearchHistory.HOST), null
+            )
         }
+    }
+
+    /** Install the desktop layout script once per WebView, before the document is parsed. */
+    private fun registerDesktopViewport(webView: WebView) {
+        if (desktopViewportHandlers.containsKey(webView)) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        runCatching {
+            desktopViewportHandlers[webView] = WebViewCompat.addDocumentStartJavaScript(
+                webView, PhormiDesktopMode.desktopViewportScript(PhormiSearchHistory.HOST),
+                setOf("*")
+            )
+        }
+    }
+
+    /** Undo it, so a page switched back to mobile really gets its own viewport again. */
+    private fun unregisterDesktopViewport(webView: WebView) {
+        val handler = desktopViewportHandlers.remove(webView) ?: return
+        runCatching { handler.remove() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -2546,6 +2587,7 @@ class MainActivity : AppCompatActivity() {
                 unregisterForContextMenu(view)
                 if (pendingCacheRestoreFor?.get() === view) pendingCacheRestoreFor = null
                 imageBlockHandlers.remove(view)
+                desktopViewportHandlers.remove(view)
                 view.stopLoading(); view.destroy()
                 tab.discardReason = "Suspended to release page memory"
                 saveTabs()
@@ -3623,6 +3665,7 @@ class MainActivity : AppCompatActivity() {
             else WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
             applyDesktopUserAgentMetadata(this, desktop)
         }
+        if (desktop) registerDesktopViewport(webView)
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
@@ -3959,10 +4002,7 @@ class MainActivity : AppCompatActivity() {
                         HistoryActivity.record(this@MainActivity, t, u)
                     }
 
-                if (view != null && url.orEmpty().startsWith("http", true) &&
-                    desktopHost(url.orEmpty()) != "phormi.local" && isDesktopModeFor(url.orEmpty())) {
-                    view.evaluateJavascript(PhormiDesktopMode.viewportScript(), null)
-                }
+                if (view != null) reapplyDesktopViewport(view)
                 // A provider may finish while the initial local search navigation is still
                 // committing. If the served document is older than the latest render, reload
                 // the same history entry once instead of pushing a new one.
@@ -5121,7 +5161,7 @@ class MainActivity : AppCompatActivity() {
             val builder = androidx.webkit.UserAgentMetadata.Builder()
                 .setMobile(!enabled)
                 .setPlatform(if (enabled) "Linux" else "Android")
-                .setPlatformVersion("")
+                .setPlatformVersion(PhormiDesktopMode.platformVersion(System.getProperty("os.version")))
                 .setArchitecture(if (enabled) "x86" else "")
                 .setBitness(if (enabled) 64 else androidx.webkit.UserAgentMetadata.BITNESS_DEFAULT)
                 .setModel("")
@@ -5161,6 +5201,9 @@ class MainActivity : AppCompatActivity() {
         else WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
         webView.setInitialScale(0)
         applyDesktopUserAgentMetadata(settings, enabled)
+        // The layout follows the mode: a desktop page is held at the desktop width from
+        // document start, a mobile page keeps the viewport it asked for.
+        if (enabled) registerDesktopViewport(webView) else unregisterDesktopViewport(webView)
     }
 
     private fun addCurrentSiteToHomeScreen() {

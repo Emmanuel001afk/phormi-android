@@ -116,7 +116,7 @@ class PhormiBrowserSettingsActivity : AppCompatActivity() {
                     .apply()
             }
         })
-        description(content, "The Desktop site menu item switches the current website between desktop and mobile. Changing this default clears per-site choices and reloads open websites when you return to the browser.")
+        description(content, "The Desktop site menu item switches the current website between desktop and mobile. A desktop page is laid out at its full desktop width and scaled to fit the screen, so Website text size above is what makes it comfortable to read. Changing this default clears per-site choices and reloads open websites when you return to the browser.")
 
         section(content, "Tabs and sessions")
         button(content, "Live page budget · ${PhormiBrowserPreferences.liveTabBudget(this)}") {

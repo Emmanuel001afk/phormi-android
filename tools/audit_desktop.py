@@ -24,6 +24,30 @@ def read(path: Path) -> str:
         return ""
 
 
+def require(text: str, needle: str, message: str) -> None:
+    """Fail when a literal string is missing."""
+    if needle not in text:
+        errors.append(message)
+
+
+def forbid(text: str, needle: str, message: str) -> None:
+    """Fail when a literal string is present."""
+    if needle in text:
+        errors.append(message)
+
+
+def require_re(text: str, pattern: str, message: str) -> None:
+    """Fail when a regular expression does not match."""
+    if not re.search(pattern, text):
+        errors.append(message)
+
+
+def forbid_re(text: str, pattern: str, message: str) -> None:
+    """Fail when a regular expression matches."""
+    if re.search(pattern, text):
+        errors.append(message)
+
+
 main = read(SRC / "MainActivity.kt")
 policy = read(SRC / "PhormiDesktopMode.kt")
 menu = read(SRC / "MenuActivity.kt")
@@ -40,19 +64,52 @@ else:
         if token not in toggle:
             errors.append(f"desktop toggle missing {token}")
 
-# The viewport must be the device's real CSS width. Any hard-coded desktop slab
-# (1280px and friends) scales text down until it is unreadable and pushes fixed
-# or bottom-aligned page elements off-screen - the reported desktop-mode bug.
-if "window.screen.width" not in policy:
-    errors.append("viewport script must derive the layout width from the real screen")
-if re.search(r"width\s*=\s*\d{3,5}\b", policy) or "DESKTOP_VIEWPORT_WIDTH" in policy:
-    errors.append("a fixed desktop-width viewport scales text down until it is unreadable")
-if "initial-scale=1" not in policy:
-    errors.append("desktop viewport must render at scale 1")
-if "loadWithOverviewMode = true" not in main:
-    errors.append("desktop pages must use overview scaling so the wide layout fits the screen")
-if "loadWithOverviewMode = !enabled" in main or "loadWithOverviewMode = !desktop" in main:
-    errors.append("do not disable overview scaling for desktop pages")
+# The layout is the whole point of the toggle. Chromium switches the author's viewport meta
+# off for a desktop request (prefs.viewport_meta_enabled = !is_request_android_desktop_site),
+# so a responsive page falls back to Chromium's own 980px layout and renders its desktop
+# markup; Chromium did that because of exactly the complaint a phone-wide viewport causes -
+# "from the user point of view it's just very frustrating when you click Request Desktop Site
+# and the page reloads to exactly the same thing". WebView exposes no such switch, so the
+# width is forced from a document-start script instead. A page-wide viewport of the phone's
+# own width makes the desktop user agent and client hints buy nothing, and that regression
+# must not be able to ship silently.
+require(
+    policy, "const val DESKTOP_LAYOUT_WIDTH = 980",
+    "desktop pages must be laid out at Chrome's 980px width, not a phone width",
+)
+require(policy, "width=$DESKTOP_LAYOUT_WIDTH", "the viewport script must use that width")
+# 1280px scaled into a 412px phone was unreadable once and pushed edge controls off-screen;
+# readability is carried by overview scaling plus the user's text zoom instead.
+forbid_re(policy, r"DESKTOP_LAYOUT_WIDTH = 1\d{3}", "the desktop layout width crept past 980px")
+forbid_re(policy, r"width=1\d{3}", "the viewport must not hard-code a four-figure width")
+require(policy, "user-scalable=yes", "zoom must stay available so the desktop width is readable")
+require(policy, "maximum-scale=5", "zoom must be able to reach a readable size")
+forbid(policy, "user-scalable=no", "a desktop page must not be locked against zooming")
+require(
+    policy, "MutationObserver",
+    "pages that rewrite their own viewport must be held at the desktop width",
+)
+require(main, "registerDesktopViewport(webView)", "the desktop layout width must be forced")
+require(
+    main, "WebViewCompat.addDocumentStartJavaScript(",
+    "the desktop layout width must be forced from document start, not after load",
+)
+require(
+    main, "unregisterDesktopViewport(webView)",
+    "a page switched back to mobile must get its own viewport again",
+)
+require(main, "loadWithOverviewMode = true", "desktop pages must be scaled to fit the screen")
+forbid(main, "loadWithOverviewMode = !", "overview scaling must not be toggled off")
+require(main, "setInitialScale(0)", "the browser must choose the fit-to-screen scale")
+require(main, "settings.textZoom =", "text zoom is what makes a wide desktop layout readable")
+require_re(
+    main, r"setPlatformVersion\(PhormiDesktopMode\.platformVersion\(",
+    "an empty platformVersion reads as a spoofed desktop user agent",
+)
+require(
+    policy, "fun platformVersion(osVersion: String?)",
+    "the Linux platformVersion client hint must be reported honestly",
+)
 
 for token in ("KEY_GLOBAL", "KEY_POLICY_DIRTY", "Use desktop sites by default"):
     if token not in settings:
@@ -73,4 +130,4 @@ if errors:
     for error in errors:
         print(" -", error)
     sys.exit(1)
-print("PHORMI DESKTOP AUDIT: PASS (direct toggle, desktop viewport, global setting, reload contract)")
+print("PHORMI DESKTOP AUDIT: PASS (direct toggle, 980px desktop layout, global setting, reload contract)")

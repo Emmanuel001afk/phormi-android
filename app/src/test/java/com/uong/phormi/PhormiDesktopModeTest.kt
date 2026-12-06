@@ -73,21 +73,65 @@ class PhormiDesktopModeTest {
     }
 
     @Test
-    fun `viewport reconciliation script is idempotent and local`() {
-        val script = PhormiDesktopMode.viewportScript()
-        assertTrue(script.contains("window.screen.width"))
-        assertTrue(script.contains("meta[name=\"viewport\"]"))
-        assertFalse(script.contains("http://"))
-        assertFalse(script.contains("https://"))
+    fun `desktop pages are laid out at Chrome's desktop width`() {
+        // This is the part that makes the toggle visible. A responsive site keeps its phone
+        // layout while it believes the viewport is a phone's, whatever user agent it was sent,
+        // so the desktop layout width has to be forced: Chromium switches the author's
+        // viewport meta off and the page falls back to its own 980px layout. WebView has no
+        // such switch, so the same width is set from a document-start script instead.
+        assertEquals(980, PhormiDesktopMode.DESKTOP_LAYOUT_WIDTH)
+        val script = PhormiDesktopMode.desktopViewportScript()
+        assertTrue(script.contains("width=${PhormiDesktopMode.DESKTOP_LAYOUT_WIDTH}"))
+        assertFalse("never the phone's own width", script.contains("screen.width"))
+        assertFalse("a 1280px slab was unreadable on a 412px phone", script.contains("width=1280"))
     }
 
     @Test
-    fun `desktop viewport is the real screen width, never a fixed slab`() {
-        // A fixed 1280px viewport scaled into a 412px phone made text unreadable and
-        // pushed edge controls off-screen. The width must come from the device.
-        val script = PhormiDesktopMode.viewportScript()
-        assertTrue(script.contains("initial-scale=1"))
-        assertFalse("no fixed-width slab", script.contains("width=1280"))
+    fun `the desktop viewport keeps zooming available`() {
+        // Overview scaling fits the wide layout to the screen, which makes text small; the
+        // user has to be able to zoom in even on a page that asks for a locked viewport.
+        val script = PhormiDesktopMode.desktopViewportScript()
+        assertTrue(script.contains("user-scalable=yes"))
+        assertTrue(script.contains("maximum-scale=5"))
+        assertFalse(script.contains("user-scalable=no"))
+        assertFalse("the fit-to-screen scale is left to overview mode",
+            script.contains("initial-scale"))
+    }
+
+    @Test
+    fun `the desktop viewport survives a page that rewrites its own`() {
+        val script = PhormiDesktopMode.desktopViewportScript()
+        assertTrue(script.contains("MutationObserver"))
+        assertTrue("a page with no viewport tag gets the desktop one",
+            script.contains("createElement"))
+        assertFalse("local only: never fetches anything", script.contains("http://"))
+        assertFalse("local only: never fetches anything", script.contains("https://"))
+    }
+
+    @Test
+    fun `Phormi's own pages stay mobile-first even with the script installed`() {
+        // The script lives on the WebView, not on one navigation, so it checks the page it
+        // is looking at: the local search renderer must never be laid out at desktop width.
+        val guarded = PhormiDesktopMode.desktopViewportScript("phormi.local")
+        assertTrue(guarded.contains("location.hostname"))
+        assertTrue(guarded.contains("phormi.local"))
+        assertTrue("a website is still widened",
+            guarded.contains("width=${PhormiDesktopMode.DESKTOP_LAYOUT_WIDTH}"))
+        assertFalse("nothing to skip when no local host is given",
+            PhormiDesktopMode.desktopViewportScript().contains("location.hostname"))
+    }
+
+    @Test
+    fun `platform version is reported honestly for a desktop session`() {
+        // An empty platformVersion next to platform "Linux" is a combination no real desktop
+        // Chrome produces, and device-detection libraries read it as a spoofed phone and
+        // hand back the mobile experience anyway. The kernel version is the honest value.
+        assertEquals("13.0.0", PhormiDesktopMode.platformVersion("5.15.104-android13-8-00001-g0"))
+        assertEquals("4.14.186", PhormiDesktopMode.platformVersion("4.14.186-perf+"))
+        assertEquals("6.1.0", PhormiDesktopMode.platformVersion("6.1"))
+        assertEquals("6.0.0", PhormiDesktopMode.platformVersion("6"))
+        assertEquals("", PhormiDesktopMode.platformVersion(null))
+        assertEquals("", PhormiDesktopMode.platformVersion(""))
     }
 
     @Test
