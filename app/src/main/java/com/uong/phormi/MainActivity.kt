@@ -3115,10 +3115,11 @@ class MainActivity : AppCompatActivity() {
             updateDownloadBadge()
             // Say what actually happened. A refused address or a file already on its way
             // used to be announced as "Download queued", which reads as a download that
-            // never arrives.
-            PhormiDownloadQueuePolicy.message(outcome)?.let { message ->
-                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-            }
+            // never arrives. Written as a statement, not a trailing `?.let`: a safe call
+            // would make this lambda Function0<Unit?> and requestLoadUrl takes
+            // Function0<Unit>.
+            val message = PhormiDownloadQueuePolicy.message(outcome)
+            if (message != null) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         }
         // Public HTTP downloads use the same explicit consent as HTTP page loads.
         requestLoadUrl(webView, url, onAllowed = queueDownload)
