@@ -43,6 +43,24 @@ that function takes six parameters with defaults, which Kotlin compiles to one f
 method plus a synthetic bridge, so the lookup always threw and `runCatching` swallowed it.
 It now calls `MainActivity.startLocalDownload` directly.
 
+## Names in the public folder
+
+From Android 10 the destination is a MediaStore row and the provider resolves a name
+collision itself. On Android 8 and 9 (`minSdk` is 26) the engine writes straight into the
+public Downloads folder, where a second download of the same name truncated the first one:
+a file the user already had was destroyed by a file they never asked to replace, and nothing
+in the browser said so, because both rows showed the same title.
+
+`PhormiDownloadNamingPolicy.uniqueFileName(candidate, isTaken)` returns the name itself when
+it is free and `report (1).pdf`, `report (2).pdf` otherwise - MediaStore's own suffix shape,
+so a phone upgraded from 9 keeps producing the names the user has always seen. Names are
+compared trimmed and case-folded, because the public folder can sit on a case-insensitive
+filesystem where `Report.pdf` really would replace `report.pdf`; being conservative there
+costs an occasional extra ` (1)` and never costs a file. A suffix never pushes a name past
+`MAX_NAME_LENGTH`. If every suffix up to `MAX_SUFFIX` is taken the function returns nothing
+and the download fails with "Phormi could not create the file in Downloads" - failing is the
+honest answer there, writing over a file the user has is not.
+
 ## Failures that cannot be waited out
 
 An `IOException` in the transfer loop usually means the connection dropped, and the right
@@ -81,8 +99,9 @@ twice. Paused, failed, cancelled and completed records are never stranded: a pau
 download is waiting for the user, not for a worker.
 
 JVM regression coverage lives in `PhormiDownloadRequestPolicyTest` and
-`PhormiDownloadResumePolicyTest`, `PhormiDownloadQueuePolicyTest` and
-`PhormiDownloadFailurePolicyTest`; these tests validate the pure policy decisions, including
-which states count as stranded, what each queue outcome says to the user, and which I/O
-failures are worth waiting out. A connected Android transfer/device test is still desirable
+`PhormiDownloadResumePolicyTest`, `PhormiDownloadQueuePolicyTest`,
+`PhormiDownloadFailurePolicyTest` and `PhormiDownloadNamingPolicyTest`; these tests validate
+the pure policy decisions, including which states count as stranded, what each queue outcome
+says to the user, which I/O failures are worth waiting out, and how a name collision in the
+public folder is resolved. A connected Android transfer/device test is still desirable
 for platform-specific MediaStore truncation and redirect behavior.

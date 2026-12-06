@@ -844,7 +844,14 @@ class PhormiDownloadService : Service() {
         }
         val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         if (!dir.exists()) dir.mkdirs()
-        return File(dir, record.title).toURI().toString()
+        // From Android 10 the name goes to MediaStore, which resolves a collision itself.
+        // Here the engine writes into the public folder directly, so a name that is already
+        // taken would truncate a file the user did not ask to replace.
+        val name = PhormiDownloadNamingPolicy.uniqueFileName(
+            record.title,
+            PhormiDownloadNamingPolicy.takenAmong(dir.list()?.toList().orEmpty())
+        ) ?: return null
+        return File(dir, name).toURI().toString()
     }
 
     private fun openOutput(uriString: String, append: Boolean): java.io.OutputStream {
