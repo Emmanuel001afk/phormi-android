@@ -3630,6 +3630,9 @@ class MainActivity : AppCompatActivity() {
                 true
             )
         }
+        // Resolved once, outside the settings block: the same answer decides the user
+        // agent, the layout algorithm and whether the desktop layout script is installed.
+        val desktop = isDesktopModeFor(webView.url.orEmpty())
         webView.settings.apply {
             javaScriptEnabled = prefs.getBoolean("security_javascript", true)
             domStorageEnabled = true
@@ -3653,7 +3656,6 @@ class MainActivity : AppCompatActivity() {
             setAllowContentAccess(true)
             builtInZoomControls = true
             displayZoomControls = false
-            val desktop = isDesktopModeFor(webView.url.orEmpty())
             userAgentString = desktopUserAgent(desktop)
             // Wide viewport plus overview scaling for every page: a desktop layout fits the
             // screen instead of needing immediate horizontal scrolling, and a mobile page's
