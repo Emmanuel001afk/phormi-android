@@ -136,6 +136,9 @@ class DownloadsActivity : AppCompatActivity() {
             }
         }
         list.adapter = adapter
+        // A transfer left active by a dead process would otherwise be listed here as
+        // "Downloading" with a bar that never moves and no worker behind it.
+        PhormiDownloadEngine.reconcileInterrupted(this)
         loadDownloads()
     }
 

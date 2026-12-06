@@ -158,6 +158,24 @@ object PhormiDownloadEngine {
         start(context, ACTION_ENQUEUE, id)
     }
 
+    /**
+     * Hand stranded records back to the transfer service, and report how many that was.
+     *
+     * Android does not always restart a sticky foreground service after the process dies,
+     * and a record left claiming an active transfer would otherwise sit on the Downloads
+     * screen as a progress bar that never moves while the browser badge keeps counting it.
+     * Resume is a Range request against the partial file, so re-attaching costs no
+     * re-downloaded bytes. Called from a foreground screen only: starting a foreground
+     * service is refused from the background on Android 12+, and [start] would then have to
+     * mark the record failed.
+     */
+    fun reconcileInterrupted(context: Context): Int {
+        val serviceLive = PhormiDownloadService.isLive
+        val stranded = records(context).filter { PhormiDownloadResumePolicy.isStranded(it.state.name, serviceLive) }
+        stranded.forEach { start(context, ACTION_ENQUEUE, it.id) }
+        return stranded.size
+    }
+
     fun items(context: Context): List<Item> = records(context).map {
         Item(it.id, it.title, it.sourceUrl, it.mimeType, it.category, it.state, it.downloaded, it.total, it.localUri, it.error, it.createdAt)
     }.sortedByDescending { it.createdAt }
@@ -428,6 +446,12 @@ class PhormiDownloadService : Service() {
             service.handleControl(action, id)
             return true
         }
+
+        /**
+         * Whether a transfer worker can exist in this process. Read-only: unlike [dispatch]
+         * it performs nothing, so a caller can ask before deciding to hand work over.
+         */
+        val isLive: Boolean get() = live != null
     }
 
     private val executor = Executors.newCachedThreadPool()

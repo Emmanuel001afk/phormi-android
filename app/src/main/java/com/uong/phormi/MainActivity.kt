@@ -290,6 +290,9 @@ class MainActivity : AppCompatActivity() {
             scheduleTabBudget()
             tabs.forEach { it.webView?.let(::applyLiveWebSettings) }
             updateHomeChromeVisibility()
+            // A download left claiming to be active by a dead process is a progress bar
+            // that never moves. Hand it back to the service before anything counts it.
+            if (PhormiDownloadEngine.reconcileInterrupted(this) > 0) cachedDownloadCountAt = 0L
             downloadBadgeHandler.removeCallbacks(downloadBadgePoll)
             downloadBadgeHandler.post(downloadBadgePoll)
             applyKeepScreenOn(prefs.getBoolean(KEY_KEEP_SCREEN_ON, false))

@@ -21,7 +21,26 @@ Range recovery is bounded. A 416 or a mismatched 206 response truncates the part
 file and permits one clean retry without a byte range. A second invalid range response
 fails instead of recursively retrying or appending unverified bytes.
 
+## Interrupted transfers
+
+A record in `QUEUED` or `RUNNING` is a promise that a worker is transferring it. The
+service keeps that promise itself when Android recreates it (`onCreate` re-attaches every
+persisted active record) and when Android 15 ends a background transfer early
+(`onTimeout` pauses the record with the reason recorded on it).
+
+Android does not always recreate the service - a force-stop or a swipe-away usually does
+not - and then the promise has nobody behind it: the browser badge would keep counting a
+download that is not happening and the Downloads screen would show a progress bar that
+never moves. `PhormiDownloadResumePolicy.isStranded(state, serviceLive)` is the single
+decision for that, and `PhormiDownloadEngine.reconcileInterrupted(context)` hands stranded
+records back to the service. The browser calls it when it is resumed and the Downloads
+screen calls it before it lists anything, both foreground moments, because resuming starts
+a foreground service and Android 12+ refuses that from the background. Re-attaching is a
+`Range` request against the partial file, so no already-downloaded bytes are paid for
+twice. Paused, failed, cancelled and completed records are never stranded: a paused
+download is waiting for the user, not for a worker.
+
 JVM regression coverage lives in `PhormiDownloadRequestPolicyTest` and
-`PhormiDownloadResumePolicyTest`; these tests validate the pure policy decisions. A
-connected Android transfer/device test is still desirable for platform-specific
-MediaStore truncation and redirect behavior.
+`PhormiDownloadResumePolicyTest`; these tests validate the pure policy decisions, including
+which states count as stranded. A connected Android transfer/device test is still desirable
+for platform-specific MediaStore truncation and redirect behavior.
