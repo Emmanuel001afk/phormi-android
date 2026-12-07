@@ -82,4 +82,44 @@ class PhormiTabOverviewTest {
         assertEquals("github.com", PhormiTabOverview.shortAddress(site.url))
         assertEquals("New tab", PhormiTabOverview.shortAddress("about:blank"))
     }
+
+    // --- which identity a card names ----------------------------------------------
+
+    @Test fun `an ordinary tab has no identity label`() {
+        // Empty is the common case, which is what lets a compact row hide the line
+        // without hiding anything that matters.
+        assertEquals("", PhormiTabOverview.identityLabel(ghost = false, profile = "Default"))
+        assertEquals("", PhormiTabOverview.identityLabel(ghost = false, profile = null))
+        assertEquals("", PhormiTabOverview.identityLabel(ghost = false, profile = "   "))
+    }
+
+    @Test fun `a named environment or a ghost tab is labelled`() {
+        assertEquals("Work", PhormiTabOverview.identityLabel(ghost = false, profile = "Work"))
+        // A stored profile name is trimmed before it is compared, so " Default " is
+        // the default environment and not a fourth identity.
+        assertEquals("", PhormiTabOverview.identityLabel(ghost = false, profile = "  Default "))
+        assertEquals("Work", PhormiTabOverview.identityLabel(ghost = false, profile = " Work "))
+        assertEquals("Ghost", PhormiTabOverview.identityLabel(ghost = true, profile = "Ghost"))
+        // A ghost tab's profile is "Ghost", so the flag and the name are one identity.
+        assertFalse(PhormiTabOverview.identityLabel(ghost = true, profile = "Ghost").contains("Ghost · Ghost"))
+        assertEquals("Ghost", PhormiTabOverview.identityLabel(ghost = false, profile = "Ghost"))
+        assertEquals("Ghost", PhormiTabOverview.identityLabel(ghost = true, profile = "Default"))
+        assertEquals("Ghost · Work", PhormiTabOverview.identityLabel(ghost = true, profile = "Work"))
+    }
+
+    @Test fun `a compact list row keeps the identity and drops the decoration`() {
+        // The list is the default overview layout. It used to drop this line entirely,
+        // so a tab's environment was invisible in the overview by default.
+        assertEquals("Work", PhormiTabOverview.statusLine(active = true, ghost = false, profile = "Work", url = "https://example.com", compact = true))
+        assertEquals("", PhormiTabOverview.statusLine(active = true, ghost = false, profile = "Default", url = "https://example.com", compact = true))
+        assertEquals("Ghost", PhormiTabOverview.statusLine(active = false, ghost = true, profile = "Ghost", url = "https://example.com", compact = true))
+    }
+
+    @Test fun `a full card says what is current and what is not started`() {
+        assertEquals("Current · Work", PhormiTabOverview.statusLine(active = true, ghost = false, profile = "Work", url = "https://example.com", compact = false))
+        assertEquals("Current", PhormiTabOverview.statusLine(active = true, ghost = false, profile = "Default", url = "https://example.com", compact = false))
+        assertEquals("Open website", PhormiTabOverview.statusLine(active = false, ghost = false, profile = "Default", url = "https://example.com", compact = false))
+        assertEquals("Not started", PhormiTabOverview.statusLine(active = false, ghost = false, profile = "Default", url = "about:blank", compact = false))
+        assertEquals("Ghost · Work", PhormiTabOverview.statusLine(active = false, ghost = true, profile = "Work", url = "https://example.com", compact = false))
+    }
 }

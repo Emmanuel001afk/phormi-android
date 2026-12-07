@@ -7,66 +7,98 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.webkit.WebViewFeature
 
 /**
  * Named browsing environments. Each environment has separate WebView cookies,
- * storage and site sessions. This screen also provides a simple URL launcher
- * for legitimate manual testing inside the selected environment.
+ * storage and site sessions, so one website can hold two different accounts at once.
+ *
+ * The screen answers three questions the previous one left to guesswork: how many
+ * tabs each environment holds, when it was last used, and what deleting it would
+ * cost. Every decision - the list, the counts summary, whether a delete may happen,
+ * whether a name is usable, what typed text becomes - is made in
+ * [PhormiEnvironmentPolicy] and [PhormiNetworkPolicy], so this class only renders.
+ *
+ * This screen also provides a simple URL launcher for legitimate manual testing
+ * inside the selected environment.
  */
 class TabEnvironmentActivity : AppCompatActivity() {
     private lateinit var list: LinearLayout
+    private lateinit var launchButton: Button
+    private lateinit var newButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         render()
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Tab counts come from the saved session, which the browser updates while it
+        // runs; a screen left open behind it would otherwise show stale counts.
+        if (::list.isInitialized) renderProfiles()
+    }
+
     private fun render() {
+        val supported = PhormiEnvironmentManager.isSupported()
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 24, 24, 24)
             setBackgroundColor(PhormiUiColors.background(this@TabEnvironmentActivity))
         }
         root.addView(TextView(this).apply {
-            text = "Tab environments"
+            // Same wording as the menu entry that opens this screen.
+            text = "Browsing environments"
             textSize = 24f
             setTextColor(PhormiUiColors.text(this@TabEnvironmentActivity))
         })
         root.addView(TextView(this).apply {
-            text = "Each environment has separate website cookies and storage. The same website can therefore hold different legitimate accounts in different environments."
+            text = "Each environment has separate website cookies and storage, so the same website can hold " +
+                "different legitimate accounts in different environments. While a tab is using one, its name " +
+                "appears at the end of the address bar."
             textSize = 14f
             setTextColor(PhormiUiColors.secondary(this@TabEnvironmentActivity))
             setPadding(0, 10, 0, 10)
         })
 
         val url = EditText(this).apply {
-            hint = "Paste a website or test/referral link"
+            hint = "Paste a website, a LAN address, or search"
             setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
         }
         root.addView(url, LinearLayout.LayoutParams(-1, -2))
-        root.addView(Button(this).apply {
+        launchButton = Button(this).apply {
             text = "Open in selected environment"
             setOnClickListener {
-                val raw = url.text.toString().trim()
-                if (raw.isBlank()) return@setOnClickListener
-                val normalized = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
-                val selected = selectedEnvironment()
-                if (selected != PhormiEnvironmentManager.DEFAULT_ENVIRONMENT) PhormiEnvironmentManager.ensure(selected)
-                PhormiEnvironmentManager.touch(this@TabEnvironmentActivity, selected)
+                val target = PhormiNetworkPolicy.launchTarget(url.text.toString())
+                if (target.isBlank()) {
+                    // The old code prefixed https:// to anything, so a LAN box on port
+                    // 8080 was asked for TLS and a typed phrase became a dead host.
+                    Toast.makeText(
+                        this@TabEnvironmentActivity,
+                        "That address cannot be opened here. Enter a website address, or a phrase to search for.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@setOnClickListener
+                }
+                val selected = PhormiEnvironmentManager.selectedEnvironment(this@TabEnvironmentActivity)
+                // No ensure()/touch() here: the browser applies the environment to the
+                // new tab's WebView and dates it, and says so if that fails. Doing it
+                // twice from this side would only hide which step broke.
                 startActivity(android.content.Intent(this@TabEnvironmentActivity, MainActivity::class.java).apply {
                     addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra("open_url", normalized)
+                    putExtra("open_url", target)
                     putExtra("open_profile", selected)
                 })
                 Toast.makeText(this@TabEnvironmentActivity, "Opening in $selected", Toast.LENGTH_SHORT).show()
                 finish()
             }
-        }, LinearLayout.LayoutParams(-1, -2))
+        }
+        root.addView(launchButton, LinearLayout.LayoutParams(-1, -2))
         root.addView(TextView(this).apply {
-            text = "Inactive named environments are automatically removed after 30 days. Active/open environments are protected."
+            text = "An environment that has not been used for 30 days is retired automatically. An environment " +
+                "with open tabs never is, and none can be deleted while a tab still uses it."
             textSize = 12f
             setTextColor(PhormiUiColors.secondary(this@TabEnvironmentActivity))
             setPadding(0, 8, 0, 16)
@@ -74,82 +106,141 @@ class TabEnvironmentActivity : AppCompatActivity() {
 
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(Button(this).apply {
-            text = "New environment"
+        newButton = Button(this).apply {
+            isEnabled = supported
+            alpha = if (supported) 1f else 0.45f
+            text = if (supported) "New environment" else "New environment (not supported by this WebView)"
             setOnClickListener { promptNewEnvironment() }
-        }, LinearLayout.LayoutParams(-1, -2))
+        }
+        root.addView(newButton, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
         renderProfiles()
     }
 
-    private fun selectedEnvironment(): String =
-        getSharedPreferences("phormi_tabs", MODE_PRIVATE)
-            .getString("tab_environment", PhormiEnvironmentManager.DEFAULT_ENVIRONMENT)
-            ?.trim()?.takeIf { it.isNotBlank() } ?: PhormiEnvironmentManager.DEFAULT_ENVIRONMENT
-
     private fun renderProfiles() {
         list.removeAllViews()
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+        val supported = PhormiEnvironmentManager.isSupported()
+        if (!supported) {
             list.addView(TextView(this).apply {
-                text = "Separate environments are not supported by this WebView version."
+                text = "Separate environments are not supported by this WebView version. Every tab uses the default environment."
                 setTextColor(PhormiUiColors.danger(this@TabEnvironmentActivity))
             })
+            launchButton.text = "Open in the default environment"
             return
         }
-        val selected = selectedEnvironment()
-        val profiles = PhormiEnvironmentManager.list().toMutableList()
-        if (!profiles.contains(PhormiEnvironmentManager.DEFAULT_ENVIRONMENT)) profiles.add(0, PhormiEnvironmentManager.DEFAULT_ENVIRONMENT)
-        profiles.forEach { name ->
-            val row = LinearLayout(this).apply {
+        val now = System.currentTimeMillis()
+        val rows = PhormiEnvironmentPolicy.rows(
+            names = PhormiEnvironmentManager.list(),
+            openTabs = PhormiEnvironmentManager.openProfiles(this),
+            lastUsedMillis = PhormiEnvironmentManager.lastUsed(this),
+            selected = PhormiEnvironmentManager.selectedEnvironment(this),
+            now = now
+        )
+        rows.filter { it.selected }.forEach { launchButton.text = "Open in ${it.name}" }
+        rows.forEach { row ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, 10, 0, 10)
+            }
+            val head = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 8, 0, 8)
             }
-            row.addView(TextView(this).apply {
-                text = if (name == selected) "$name  ✓" else name
+            head.addView(TextView(this).apply {
+                text = if (row.selected) "${row.name}  ✓" else row.name
                 textSize = 17f
                 setTextColor(PhormiUiColors.text(this@TabEnvironmentActivity))
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             })
-            row.setOnClickListener {
-                getSharedPreferences("phormi_tabs", MODE_PRIVATE).edit().putString("tab_environment", name).apply()
-                PhormiEnvironmentManager.touch(this@TabEnvironmentActivity, name)
-                Toast.makeText(this, "New tabs and the URL launcher will use $name", Toast.LENGTH_SHORT).show()
-                renderProfiles()
-            }
-            if (name != PhormiEnvironmentManager.DEFAULT_ENVIRONMENT && name != PhormiEnvironmentManager.GHOST_ENVIRONMENT) {
-                row.addView(Button(this).apply {
+            if (PhormiEnvironmentPolicy.isManaged(row.name)) {
+                head.addView(Button(this).apply {
                     text = "Delete"
-                    setOnClickListener {
-                        if (PhormiEnvironmentManager.delete(name)) {
-                            val prefs = getSharedPreferences("phormi_tabs", MODE_PRIVATE)
-                            if (prefs.getString("tab_environment", "") == name) prefs.edit().putString("tab_environment", PhormiEnvironmentManager.DEFAULT_ENVIRONMENT).apply()
-                            renderProfiles()
-                        } else Toast.makeText(this@TabEnvironmentActivity, "Environment is in use or could not be deleted", Toast.LENGTH_SHORT).show()
-                    }
+                    // A disabled-looking Delete would hide the reason; tapping states it.
+                    setOnClickListener { confirmDelete(row.name) }
                 })
             }
-            list.addView(row)
+            card.addView(head)
+            card.addView(TextView(this).apply {
+                text = row.summary
+                textSize = 12f
+                setTextColor(PhormiUiColors.secondary(this@TabEnvironmentActivity))
+                setPadding(0, 2, 0, 0)
+            })
+            card.setOnClickListener {
+                PhormiEnvironmentManager.selectEnvironment(this@TabEnvironmentActivity, row.name)
+                Toast.makeText(
+                    this@TabEnvironmentActivity,
+                    "New tabs and the URL launcher will use ${row.name}",
+                    Toast.LENGTH_SHORT
+                ).show()
+                renderProfiles()
+            }
+            list.addView(card)
         }
+    }
+
+    /**
+     * Deleting an environment destroys its cookies and saved logins, so it is refused
+     * while tabs still belong to it, and confirmed when it does not.
+     *
+     * The count is read again here rather than taken from the rendered row: the browser
+     * can open a tab in this environment between the render and the tap.
+     */
+    private fun confirmDelete(name: String) {
+        val open = PhormiEnvironmentManager.openProfiles(this)
+            .filter { PhormiEnvironmentPolicy.normalize(it.key) == name }
+            .values.sum()
+        val refusal = PhormiEnvironmentPolicy.refusal(name, open)
+        if (refusal != null) {
+            Toast.makeText(this, refusal, Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Delete $name?")
+            .setMessage(
+                "This removes the cookies, saved logins and site data inside $name. Websites in it will sign " +
+                    "you out, and it cannot be undone."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Delete") { _, _ ->
+                if (PhormiEnvironmentManager.delete(name)) {
+                    // Only move the selection after a delete that actually happened, so
+                    // a refusal never silently changes which environment new tabs use.
+                    if (PhormiEnvironmentManager.selectedEnvironment(this) == name) {
+                        PhormiEnvironmentManager.selectEnvironment(this, PhormiEnvironmentPolicy.DEFAULT)
+                    }
+                    Toast.makeText(this, "$name deleted", Toast.LENGTH_SHORT).show()
+                    renderProfiles()
+                } else {
+                    Toast.makeText(
+                        this,
+                        "The WebView still holds $name. Close its tabs and try again.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }.show()
     }
 
     private fun promptNewEnvironment() {
         val input = EditText(this).apply { hint = "Environment name"; setSingleLine(true) }
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        AlertDialog.Builder(this)
             .setTitle("Create environment")
             .setView(input)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Create") { _, _ ->
-                val name = input.text.toString().trim()
-                if (name.isBlank() || name.equals(PhormiEnvironmentManager.DEFAULT_ENVIRONMENT, true) || name.equals(PhormiEnvironmentManager.GHOST_ENVIRONMENT, true)) {
-                    Toast.makeText(this, "Choose a different environment name", Toast.LENGTH_SHORT).show()
+                val proposed = input.text.toString()
+                val problem = PhormiEnvironmentPolicy.nameProblem(proposed, PhormiEnvironmentManager.list())
+                if (problem != null) {
+                    Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
                     return@setPositiveButton
                 }
-                if (PhormiEnvironmentManager.ensure(name)) {
-                    PhormiEnvironmentManager.touch(this, name)
-                    getSharedPreferences("phormi_tabs", MODE_PRIVATE).edit().putString("tab_environment", name).apply()
+                val name = PhormiEnvironmentPolicy.normalize(proposed)
+                if (PhormiEnvironmentManager.ensure(name, this)) {
+                    PhormiEnvironmentManager.selectEnvironment(this, name)
                     renderProfiles()
-                } else Toast.makeText(this, "Could not create environment", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Could not create environment", Toast.LENGTH_SHORT).show()
+                }
             }.show()
     }
 }

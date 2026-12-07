@@ -10,11 +10,14 @@ import java.util.Locale
  * what people already know how to use:
  *
  * ```
- * ‹ ›   [ 🔒 example.com ]   ↻   ⋮
+ * ‹ ›   [ 🔒 example.com        ◎ Work ]   ↻   ⋮
  *  Tabs · Overview · Close · New tab            (from the menu)
  * ```
  *
  * - Back, Forward, the address field, Refresh and Menu are always in one row.
+ * - The address field ends with the environment badge when the active tab is not
+ *   browsing as Default, so the identity in use is visible on a phone, where the
+ *   tab strip is not shown at all.
  * - Refresh is permanent: it turns into Stop while a page loads and reloads when it
  *   is idle. It is never hidden just because the screen is narrow.
  * - Refresh shows "empty chrome" instead of a reload arrow on a blank new tab.
@@ -30,7 +33,10 @@ object PhormiBrowserChrome {
         val bottomEnabled: Boolean = false,
         val fullscreen: Boolean = false,
         val splitLocked: Boolean = false,
-        val activeDownloads: Int = 0
+        val activeDownloads: Int = 0,
+        /** Environment the active tab is really using; null when there is no tab. */
+        val environment: String? = null,
+        val environmentSupported: Boolean = false
     )
 
     data class Visibility(
@@ -45,7 +51,8 @@ object PhormiBrowserChrome {
         val topBack: Boolean,
         val topForward: Boolean,
         val topAi: Boolean,
-        val topDownloads: Boolean
+        val topDownloads: Boolean,
+        val environmentBadge: Boolean
     )
 
     fun resolve(state: State): Visibility {
@@ -71,7 +78,12 @@ object PhormiBrowserChrome {
             // Wide screens also show AI and active downloads inline; the bottom bar does
             // not remove them (it only owns Back/Forward on phones).
             topAi = browsing && state.wide,
-            topDownloads = browsing && state.wide && state.activeDownloads > 0
+            topDownloads = browsing && state.wide && state.activeDownloads > 0,
+            // Inside the address field, so it survives on a phone: the tab strip is
+            // wide-screen only. Hidden for Default, which is where nearly every tab
+            // lives - a permanent "Default" pill is noise the user learns to ignore,
+            // and the moment it changes to a real name is the moment it matters.
+            environmentBadge = browsing && PhormiEnvironmentPolicy.badge(state.environment, state.environmentSupported).visible
         )
     }
 

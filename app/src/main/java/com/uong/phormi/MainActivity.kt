@@ -61,7 +61,6 @@ import kotlinx.coroutines.launch
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.webkit.WebSettingsCompat
@@ -163,7 +162,9 @@ class MainActivity : AppCompatActivity() {
         private const val SEARCH_URL = "https://www.google.com/search?q="
         private const val PHORMI_SEARCH = "Phormi Search"
         private const val KEY_SEARCH_PROVIDER = "search_provider"
-        private const val PREFS_NAME = "phormi_tabs"
+        // The tab session file, shared with PhormiEnvironmentManager so the two can
+        // never read different keys of the same prefs.
+        private const val PREFS_NAME = PhormiEnvironmentManager.TABS_PREFS
         private const val KEY_TAB_URLS = "tab_urls"
         private const val KEY_TAB_TITLES = "tab_titles"
         private const val KEY_ACTIVE_INDEX = "active_index"
@@ -171,13 +172,13 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_TAB_CREATED_AT = "tab_created_at"
         private const val KEY_TAB_IDS = "tab_ids"
         private const val KEY_FAVORITE_CONTEXTS = "favorite_contexts"
-        private const val KEY_TAB_PROFILES = "tab_profiles"
-        private const val KEY_TAB_ENVIRONMENT = "tab_environment"
+        private const val KEY_TAB_PROFILES = PhormiEnvironmentManager.KEY_TAB_PROFILES
+        private const val KEY_TAB_ENVIRONMENT = PhormiEnvironmentManager.KEY_SELECTED_ENVIRONMENT
         private const val KEY_TAB_WEBVIEW_STATES = "tab_webview_states"
         private const val KEY_TAB_SEARCH_QUERIES = "tab_search_queries"
         private const val WEBVIEW_STATE_MAX_BYTES = 512 * 1024
-        private const val DEFAULT_PROFILE_NAME = "Default"
-        private const val GHOST_PROFILE_NAME = "Ghost"
+        private const val DEFAULT_PROFILE_NAME = PhormiEnvironmentManager.DEFAULT_ENVIRONMENT
+        private const val GHOST_PROFILE_NAME = PhormiEnvironmentManager.GHOST_ENVIRONMENT
         private const val KEY_TAB_RETENTION = "tab_retention"
         private const val RETENTION_NEVER = "never"
         private const val RETENTION_1_MONTH = "1_month"
@@ -742,6 +743,8 @@ class MainActivity : AppCompatActivity() {
         urlBar = findViewById(R.id.url_bar)
         configureOmnibox()
         findViewById<View>(R.id.btn_site_info).setOnClickListener { showSiteInfo() }
+        // The badge says which identity the open page is using; tapping it changes it.
+        findViewById<View>(R.id.environment_badge).setOnClickListener { showEnvironmentSwitcher() }
         startPageContainer = findViewById(R.id.start_page_container)
         startPageSearch = findViewById(R.id.start_page_search)
         tabCountView = findViewById(R.id.tab_count)
@@ -1802,7 +1805,9 @@ class MainActivity : AppCompatActivity() {
             bottomEnabled = PhormiBrowserPreferences.showBottomToolbar(this),
             fullscreen = fullscreen,
             splitLocked = splitChromeLocked,
-            activeDownloads = activeDownloads
+            activeDownloads = activeDownloads,
+            environment = activeEnvironmentName(),
+            environmentSupported = isMultiProfileSupported()
         )
     }
 
@@ -1826,6 +1831,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_top_forward)?.visibility = if (visibility.topForward) View.VISIBLE else View.GONE
         findViewById<View>(R.id.btn_top_downloads)?.visibility = if (visibility.topDownloads) View.VISIBLE else View.GONE
         updateDownloadBadge()
+        updateEnvironmentBadge(visibility)
         // `visibility.stop` is true exactly when there is a real page to reload:
         // pulling is pointless on the start page and while a load is already running.
         swipeRefresh?.isEnabled = !state.onHome && visibility.stop
@@ -2861,54 +2867,76 @@ class MainActivity : AppCompatActivity() {
         prefs.getString(KEY_TAB_ENVIRONMENT, DEFAULT_PROFILE_NAME)
             ?.trim()?.takeIf { it.isNotBlank() } ?: DEFAULT_PROFILE_NAME
 
-    private fun isMultiProfileSupported(): Boolean =
-        WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+    /**
+     * The WebView provider cannot change inside a process (an update kills the app),
+     * so this is asked once instead of on every chrome update.
+     */
+    private val multiProfileSupported: Boolean by lazy { PhormiEnvironmentManager.isSupported() }
 
-    private fun availableTabEnvironments(): List<String> {
-        if (!isMultiProfileSupported()) return listOf(DEFAULT_PROFILE_NAME)
-        return runCatching {
-            (listOf(DEFAULT_PROFILE_NAME) + ProfileStore.getInstance().getAllProfileNames()
-                .filter { it.isNotBlank() && !it.equals(GHOST_PROFILE_NAME, ignoreCase = true) })
-                .distinct()
-                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it })
-        }.getOrDefault(listOf(DEFAULT_PROFILE_NAME))
+    private fun isMultiProfileSupported(): Boolean = multiProfileSupported
+
+    /** The active tab's environment, or what a new tab would use when there is none. */
+    private fun activeEnvironmentName(): String =
+        tabs.firstOrNull { it.id == activeTabId }?.profileName ?: selectedTabEnvironment()
+
+    /**
+     * Names the environment the *active tab* is really using, not the setting for
+     * future tabs. The mistake this prevents is acting on a page that is already open
+     * under another identity - posting, paying or replying from the wrong account.
+     */
+    private fun updateEnvironmentBadge(visibility: PhormiBrowserChrome.Visibility) {
+        val badge = findViewById<TextView>(R.id.environment_badge) ?: return
+        val decision = PhormiEnvironmentPolicy.badge(activeEnvironmentName(), isMultiProfileSupported())
+        val shown = visibility.environmentBadge && decision.visible
+        badge.text = decision.text
+        badge.contentDescription = if (shown) decision.description else null
+        badge.visibility = if (shown) View.VISIBLE else View.GONE
     }
 
-    private fun showTabEnvironmentChooser() {
+    /**
+     * Tapping the badge acts on this tab, because that is what it is describing.
+     *
+     * Managing environments - creating one, deleting one, seeing how many tabs and
+     * which logins each holds - is the environments screen. This links to it instead
+     * of growing a second, weaker copy of it inside the browser.
+     */
+    private fun showEnvironmentSwitcher() {
         if (!isMultiProfileSupported()) {
-            Toast.makeText(this, "Separate tab environments are not supported by this WebView.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Separate browsing environments are not supported by this WebView.", Toast.LENGTH_LONG).show()
             return
         }
-        val values = availableTabEnvironments().toMutableList()
-        val current = selectedTabEnvironment()
-        if (!values.contains(current)) values.add(current)
-        val checked = values.indexOf(current).coerceAtLeast(0)
+        val tab = tabs.firstOrNull { it.id == activeTabId }
+        if (tab == null || tab.isGhost) {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(if (tab == null) "Browsing environment" else "Ghost environment")
+                .setMessage(
+                    if (tab == null) "Open a tab to choose its browsing environment."
+                    else "A Ghost tab is forgotten when it closes, so it stays in the Ghost environment and cannot be moved."
+                )
+                .setNegativeButton("Close", null)
+                .setPositiveButton("Manage environments") { _, _ -> openEnvironmentScreen() }
+                .show()
+            return
+        }
+        val current = PhormiEnvironmentManager.normalize(tab.profileName)
+        val names = PhormiEnvironmentManager.list().toMutableList()
+        if (!names.contains(current)) names.add(current)
         androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Tab environment")
-            .setMessage("Choose the browsing identity for new tabs. Existing tabs keep their own environment.")
-            .setSingleChoiceItems(values.toTypedArray(), checked) { dialog, which ->
-                val selected = values[which]
-                prefs.edit().putString(KEY_TAB_ENVIRONMENT, selected).apply()
+            .setTitle("Browsing environment")
+            .setMessage("This tab is browsing as $current. Moving it reloads the page inside the other environment's cookies, storage and logins.")
+            .setSingleChoiceItems(names.toTypedArray(), names.indexOf(current).coerceAtLeast(0)) { dialog, which ->
                 dialog.dismiss()
-                Toast.makeText(this, "New tabs: $selected", Toast.LENGTH_SHORT).show()
+                // Rebuilding the WebView for the environment it is already in would
+                // reload the page and lose the scroll position for nothing.
+                if (names[which] != current) reassignTabEnvironment(tab.id, names[which])
             }
-            .setNeutralButton("New environment") { _, _ ->
-                val input = EditText(this).apply { hint = "Environment name"; setSingleLine(true) }
-                androidx.appcompat.app.AlertDialog.Builder(this)
-                    .setTitle("Create environment").setView(input)
-                    .setPositiveButton("Create") { _, _ ->
-                        val name = input.text.toString().trim()
-                        if (name.isBlank() || name.equals(DEFAULT_PROFILE_NAME, true)) {
-                            Toast.makeText(this, "Choose a different name.", Toast.LENGTH_SHORT).show()
-                        } else runCatching {
-                            ProfileStore.getInstance().getOrCreateProfile(name)
-                            prefs.edit().putString(KEY_TAB_ENVIRONMENT, name).apply()
-                            Toast.makeText(this, "New tabs: $name", Toast.LENGTH_SHORT).show()
-                        }.onFailure {
-                            Toast.makeText(this, "Could not create environment.", Toast.LENGTH_SHORT).show()
-                        }
-                    }.setNegativeButton("Cancel", null).show()
-            }.show()
+            .setNeutralButton("Manage environments") { _, _ -> openEnvironmentScreen() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun openEnvironmentScreen() {
+        startActivity(Intent(this, TabEnvironmentActivity::class.java))
     }
 
     private fun restoreTabs() {
@@ -4372,7 +4400,7 @@ class MainActivity : AppCompatActivity() {
                 ).show()
                 if (!enabled) authenticateBrowserLock()
             }
-            MenuActivity.ACTION_TAB_ENVIRONMENT -> showTabEnvironmentChooser()
+            MenuActivity.ACTION_TAB_ENVIRONMENT -> openEnvironmentScreen()
             MenuActivity.ACTION_TABS_RESULT -> data?.let(::handleTabsOverviewResult)
             MenuActivity.ACTION_HOME -> showStartPage()
             MenuActivity.ACTION_BACK -> activeWebView()?.let { navigateBack(it) }

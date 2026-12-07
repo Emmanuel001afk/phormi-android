@@ -365,15 +365,13 @@ class TabsOverviewActivity : AppCompatActivity() {
         card.findViewById<TextView>(R.id.tab_card_title).text = title
         card.findViewById<TextView>(R.id.tab_card_address).text =
             if (layoutMode == "horizontal") PhormiTabOverview.address(item.url) else PhormiTabOverview.shortAddress(item.url)
-        val status = buildList {
-            if (active) add("Current")
-            if (item.ghost) add("Ghost")
-            if (item.profile != PhormiEnvironmentManager.DEFAULT_ENVIRONMENT) add(item.profile)
-            if (isEmpty()) add(if (PhormiTabOverview.isNewTab(item.url)) "Not started" else "Open website")
-        }.joinToString(" · ")
+        // The list is the default layout, and it used to drop this line entirely - which
+        // meant a tab's environment was invisible in the overview by default, and in the
+        // browser too. Identity survives every layout now; only the decoration is dropped.
+        val status = PhormiTabOverview.statusLine(active, item.ghost, item.profile, item.url, compact = layoutMode == "vertical")
         card.findViewById<TextView>(R.id.tab_card_status).apply {
             text = status
-            visibility = if (layoutMode == "vertical") View.GONE else View.VISIBLE
+            visibility = if (status.isBlank()) View.GONE else View.VISIBLE
         }
         card.findViewById<TextView>(R.id.tab_card_check).apply {
             visibility = if (selectionMode) View.VISIBLE else View.GONE
@@ -451,15 +449,16 @@ class TabsOverviewActivity : AppCompatActivity() {
                     url = urls.optString(i, PhormiTabOverview.NEW_TAB_URL),
                     profile = profile,
                     groupId = group?.id.orEmpty(), groupName = group?.name.orEmpty(), groupColor = group?.color ?: 0,
-                    ghost = profile.equals("Ghost", ignoreCase = true)
+                    ghost = PhormiEnvironmentPolicy.isGhost(profile)
                 ))
             }
         }
     }
 
     private fun showEnvironmentChooser(item: PhormiTabOverview.TabEntry) {
-        val envs = (listOf(PhormiEnvironmentManager.DEFAULT_ENVIRONMENT) +
-            PhormiEnvironmentManager.list().filter { it != "Ghost" && it != PhormiEnvironmentManager.DEFAULT_ENVIRONMENT }).distinct()
+        // One list, from the policy: Default first, Ghost excluded, names trimmed.
+        // This screen used to rebuild that ordering itself, with a hardcoded "Ghost".
+        val envs = PhormiEnvironmentManager.list()
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(8)) }
         val dialog = AlertDialog.Builder(this).setTitle("Browsing environment").setView(content).setNegativeButton("Cancel", null).create()
         envs.forEach { env ->

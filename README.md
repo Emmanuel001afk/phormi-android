@@ -68,6 +68,9 @@ use the organization's approved secret/signing process.
   connection state is derived instead of stored.
 - `docs/DISPOSABLE_EMAIL.md` — throwaway inboxes, the two public providers, and the API
   shapes both of them actually send.
+- `docs/BROWSING_ENVIRONMENTS.md` — named browsing environments, what the address-bar
+  badge reports, when an environment may be deleted or retired, and what typed text
+  becomes in the URL launcher.
 - `docs/DOWNLOADS_SECURITY.md` — download cookies, redirect handling and resume recovery.
 - `docs/FEATURE_COMPLETION_STATUS.md` — completed features and known limitations.
 - `tools/audit_*.py` — source-level audits; these complement but do not replace Gradle
