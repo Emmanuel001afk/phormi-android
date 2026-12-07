@@ -111,8 +111,162 @@ for forbidden in ("searchQuery = null", "lastSearchHtml = null", "savedState = n
     if forbidden in kept:
         errors.append(f"a refused resume must not destroy {forbidden}")
 
+# --- groups are coherent: the browser says them, a new tab joins one, the gesture wraps ---
+#
+# Groups had a complete manager and almost no presence: one gesture was group-aware and
+# nothing else was, so a grouped tab and an ungrouped tab were identical in the browser and
+# a group could only ever shrink. These guards are about what the browser *shows* and what a
+# new tab *joins*, which is what the plumbing-token guards above could not see.
+policy = read(SRC / "PhormiTabGroupPolicy.kt")
+for token in ("fun inheritedGroup(", "fun badge(", "fun chip(", "fun pool(", "fun swipeTarget(",
+              "fun reconcile(", "fun actions(", "fun nameProblem(", "SWIPE_THRESHOLD_PX"):
+    if token not in policy:
+        errors.append(f"PhormiTabGroupPolicy must decide {token}")
+if re.search(r"^\s*import android\.", policy, re.MULTILINE):
+    errors.append("PhormiTabGroupPolicy must stay pure Kotlin so a plain JVM can pin it")
+if not (ROOT / "app/src/test/java/com/uong/phormi/PhormiTabGroupPolicyTest.kt").is_file():
+    errors.append("missing unit test PhormiTabGroupPolicyTest.kt")
+
+# The badge a phone can see: the tab strip is wide-screen chrome, so a group that only
+# showed there was invisible exactly where the user is.
+if "group_badge" not in nodes:
+    errors.append("activity_main.xml has no group_badge")
+elif "identity_row" not in nodes or nodes["group_badge"] not in list(nodes["identity_row"]):
+    errors.append("group_badge must sit on the identity_row, which a phone always shows")
+chrome = read(SRC / "PhormiBrowserChrome.kt")
+for token in ("val groupBadge: Boolean", "val identityRow: Boolean", "val group: String?", "val groupMembers: Int"):
+    if token not in chrome:
+        errors.append(f"PhormiBrowserChrome must carry {token}")
+resolve = slice_from(chrome, "fun resolve(state: State): Visibility {", "\n    /**")
+for token in ("groupBadge = browsing &&", "identityRow = browsing &&", "PhormiTabGroupPolicy.badge"):
+    if token not in resolve:
+        errors.append(f"resolve() must gate the group badge on browsing and the policy: {token}")
+badge_body = slice_from(main, "private fun updateGroupBadge(", "\n    /**")
+for token in ("PhormiTabGroupPolicy.badge", "R.id.group_badge", "contentDescription",
+              "visibility.groupBadge", "decision.text"):
+    if token not in badge_body:
+        errors.append(f"updateGroupBadge() must set {token}")
+if "updateGroupBadge(visibility)" not in main:
+    errors.append("the chrome pass must apply the group badge")
+if "R.id.group_badge).setOnClickListener" not in main:
+    errors.append("the group badge must be tappable")
+if "fun showGroupActions(" not in main or "PhormiTabGroupPolicy.actions(" not in main:
+    errors.append("tapping the group badge must offer the actions the policy decides")
+# Closing a group from a badge tap is destructive, so it counts before it confirms - the
+# same rule the group screen and the environment delete already follow.
+# The branch, not the file: a definition left behind would satisfy a file-wide token check
+# while the action went straight back to closing without asking.
+close_branch = re.search(r"PhormiTabGroupPolicy\.ACTION_CLOSE_GROUP\s*->\s*([^\n]+)", main)
+if not close_branch or "confirmCloseGroup(" not in close_branch.group(1):
+    errors.append("closing a group from the browser must count its tabs before it confirms")
+else:
+    confirm = slice_from(main, "private fun confirmCloseGroup(", "\n    /**")
+    for token in ("PhormiTabOverview.countLabel(", "setNegativeButton", "closeGroupById(groupId)"):
+        if token not in confirm:
+            errors.append(f"the close-group confirmation must {token}")
+
+# A tab chip wears its group's colour, and says the group to a screen reader, which the
+# 30dp chip cannot fit visually.
+identity = slice_from(main, "private fun refreshTabIdentity(tab: Tab) {", "\n    /**")
+for token in ("PhormiTabGroupPolicy.chip(", "applyChipRing(", "chip.spokenSuffix"):
+    if token not in identity:
+        errors.append(f"refreshTabIdentity() must apply {token}")
+ring = slice_from(main, "private fun applyChipRing(", "\n    /**")
+for token in ("PhormiUiColors.groupColor", "PhormiUiColors.border", "setStroke"):
+    if token not in ring:
+        errors.append(f"applyChipRing() must {token}")
+
+# Groups can only ever shrink if a tab opened from a page lands outside it.
+if "inheritGroupFrom: Int? = null" not in main:
+    errors.append("createNewTab must accept the tab it was opened from")
+created = slice_from(main, "private fun createNewTab(url: String,", "\n    /** Record the requested destination")
+for token in ("PhormiTabGroupPolicy.inheritedGroup(", "groupSnapshot.groupIdByTab", "assignTab(inheritedGroup, id)"):
+    if token not in created:
+        errors.append(f"createNewTab must join the opener's group: {token}")
+for site, why in (("inheritGroupFrom = sourceTabId", "a page that opens a window"),
+                  ("inheritGroupFrom = contextMenuTabId", "a link opened in a new or background tab"),
+                  ("inheritGroupFrom = source.id", "the same page opened in a second split pane")):
+    if site not in main:
+        errors.append(f"{why} must join its group ({site})")
+if main.count("inheritGroupFrom = contextMenuTabId") < 2:
+    errors.append("both context-menu tab actions must inherit the group, not just the foreground one")
+if "contextMenuTabId = tabs.firstOrNull" not in main:
+    errors.append("the context menu must record which tab it was opened on")
+if re.search(r'"new_tab" -> createNewTab\(NEW_TAB_URL[^)]*inheritGroupFrom', main):
+    errors.append("an explicit New tab is a fresh start and must not join the active group")
+
+# The gesture: group-scoped, wrapping, and not re-parsing the stored groups per tab.
+gesture = slice_from(main, "override fun dispatchTouchEvent(", "\n    private fun showNavigationLens()")
+if "PhormiTabGroupPolicy.swipeTarget(" not in gesture:
+    errors.append("the three-finger swipe must ask the policy which tab to move to")
+if "SWIPE_THRESHOLD_PX" not in gesture:
+    errors.append("the three-finger swipe must use the policy's threshold")
+if "TabGroupManager(" in gesture:
+    errors.append("the three-finger swipe must not read the stored groups inside a touch handler")
+if "groupSnapshot.groupIdByTab" not in gesture:
+    errors.append("the three-finger swipe must use the groups the browser already holds")
+if "fun refreshGroupLabels(" not in main or "TabGroupManager(this).snapshot()" not in main:
+    errors.append("the browser must read the groups once, not per surface")
+
+# A group whose last tab closed is retired; one that never held a tab is not.
+pruned = slice_from(manager, "fun prune(knownTabIds: Collection<Int>) {", "\n    fun groupForTab(")
+if "PhormiTabGroupPolicy.reconcile(" not in pruned:
+    errors.append("prune must ask the policy what survives and what is retired")
+if "liveTabIds.isEmpty()" not in policy:
+    errors.append("retirement must not act when the caller knows no live tabs at all")
+if "storedTabIds.isNotEmpty()" not in policy:
+    errors.append("a group that never held a tab must not be retired")
+
+# The legacy URL membership API is gone: ids are the only membership, so a page that
+# navigates cannot silently leave its group.
+for dead in ("legacyUrls", "fun groupFor(url", 'put("urls"', "fun assign(id: String, url: String)"):
+    if dead in manager:
+        errors.append(f"the group manager must not keep the dead URL membership API: {dead}")
+if "assignTab(groupId, tabId," in main:
+    errors.append("MainActivity must not pass a URL into assignTab")
+
+# A name that cannot be used is refused with the reason, in every place one is typed.
+if "fun create(name: String, color: Int? = null): Group?" not in manager:
+    errors.append("creating a group must be able to fail")
+# Each entry point has to ask on its own account: a file-wide token check passes while one
+# of them silently accepts any name, because the other one contains the token.
+for signature, end, label in (
+    ("fun create(name: String, color: Int? = null): Group? {", "\n    /**", "create()"),
+    ("fun rename(id: String, name: String): String? {", "\n    fun setTaskNote(", "rename()"),
+):
+    body = slice_from(manager, signature, end)
+    if "PhormiTabGroupPolicy.nameProblem(" not in body:
+        errors.append(f"{label} must ask the policy before accepting a name")
+for screen in (SRC / "TabGroupsActivity.kt", SRC / "TabsOverviewActivity.kt"):
+    if "PhormiTabGroupPolicy.nameProblem(" not in read(screen):
+        errors.append(f"{screen.name} must say why a group name was refused")
+# The overview lists tabs, so it offers only groups that have one to show.
+if "filterableGroups" not in overview:
+    errors.append("the overview must not offer a filter chip for a group with no tabs")
+filters = slice_from(overview, "private fun renderGroupFilters() {", "\n    private fun renderTabs(")
+if "filterableGroups" not in filters:
+    errors.append("renderGroupFilters() must offer only groups that have tabs")
+
+TAB_DOC = read(ROOT / "docs/TAB_OVERVIEW.md")
+for phrase in (
+    "identity row",
+    "joins the group of the page it came from",
+    "wraps",
+    "retired",
+    "never held a tab",
+    "BROWSING_ENVIRONMENTS.md",
+    "PhormiTabGroupPolicy",
+    "audit_tabs.py",
+):
+    if phrase not in re.sub(r"\s+", " ", TAB_DOC):
+        errors.append(f"docs/TAB_OVERVIEW.md must state {phrase!r}")
+
 if errors:
     print("PHORMI TABS AUDIT: FAIL")
     for error in errors: print(" -", error)
     sys.exit(1)
-print("PHORMI TABS AUDIT: PASS (sections, distinct layouts, real groups, durable URL/title identity, a refused resume keeps its page, compact chrome, phone Home)")
+print(
+    "PHORMI TABS AUDIT: PASS (sections, distinct layouts, durable URL/title identity, a refused "
+    "resume keeps its page, compact chrome, phone Home, groups the browser names and a new tab "
+    "joins, a swipe that wraps, a husk retired)"
+)

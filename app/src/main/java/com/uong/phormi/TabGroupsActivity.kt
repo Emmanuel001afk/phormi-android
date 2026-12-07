@@ -106,7 +106,14 @@ class TabGroupsActivity : AppCompatActivity() {
         val box = LinearLayout(this).apply { setPadding(dp(20), 0, dp(20), 0); addView(input, LinearLayout.LayoutParams(-1, -2)) }
         AlertDialog.Builder(this).setTitle("New tab group").setView(box).setNegativeButton("Cancel", null)
             .setPositiveButton("Create") { _, _ ->
-                TabGroupManager(this).create(input.text.toString())
+                // A blank or duplicated name used to be silently rewritten, which left two
+                // indistinguishable groups behind. The manager now refuses and says why.
+                val created = TabGroupManager(this).create(input.text.toString())
+                if (created == null) {
+                    val reason = PhormiTabGroupPolicy.nameProblem(input.text.toString(), TabGroupManager(this).list().map { it.name })
+                    Toast.makeText(this, reason ?: "That name cannot be used.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 render()
             }.show()
     }
@@ -204,7 +211,13 @@ class TabGroupsActivity : AppCompatActivity() {
                     .setPositiveButton("Delete") { _, _ -> manager.delete(id); render() }.show()
             }
             .setPositiveButton("Save") { _, _ ->
-                manager.rename(id, name.text.toString())
+                // All or nothing: a name that cannot be used refuses the whole save rather
+                // than quietly keeping the old name and applying the rest.
+                val problem = manager.rename(id, name.text.toString())
+                if (problem != null) {
+                    Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 manager.setTaskNote(id, note.text.toString())
                 manager.setColor(id, color)
                 render()

@@ -36,7 +36,53 @@ Groups are persisted by tab ID and support:
 - delete a group without closing its tabs;
 - automatic pruning of closed tab IDs.
 
-The group manager shows color, live tab count, note and host previews. Empty groups remain available for adding tabs. Closed tabs are pruned when the browser closes tabs and when the overview/group manager reloads a non-empty snapshot.
+The group manager shows color, live tab count, note and host previews.
+
+### Groups in the browser, not only in the manager
+
+All of the above was already true, and none of it was visible while browsing: exactly one
+behaviour consulted a group - the three-finger swipe - so a grouped tab and an ungrouped tab
+were pixel-identical, and a group could only ever shrink. The browser now carries its groups:
+
+- **The identity row** under the address bar names the active tab's group (`▦ Research`), in
+  that group's own color, and says how many tabs it holds. Tapping it acts on this tab: move
+  it to another group, remove it from this one, close the whole group, or open the group
+  manager. It is hidden when the tab is in no group, and the whole row is `gone` while the
+  environment badge is hidden too, so an ordinary tab shows no extra chrome at all.
+- **Tab chips wear a ring** in their group's color on wide screens, where the strip exists,
+  and a screen reader gets the group name spoken - a 30dp chip has an icon, a title and a
+  close button already, so a color is what fits.
+- **A tab opened from a page joins the group of the page it came from**: `window.open` and
+  `target=_blank`, a link opened in a new tab or a background tab, an object anchor, the same
+  page duplicated into a split pane, and a tab the page asks for through the bridge. An
+  explicit **New tab** joins nothing - it is a fresh start, and dragging every new tab into
+  whatever group happened to be active would make groups meaningless. A Ghost tab never joins
+  one, because it is forgotten when it closes and a group outlives it.
+- **The three-finger swipe wraps.** It used to index one past the end of the group and do
+  nothing, so the last member was a dead end that read as a broken gesture. It also built a
+  group manager per tab and re-parsed the stored groups inside the touch handler; it now reads
+  a snapshot the browser already holds. A group holding only the active tab falls back to
+  every tab rather than cycling a pool of one.
+
+### Names, husks and the retired URL membership
+
+A group name that cannot be used is refused **with the reason** - blank, longer than 40
+characters, or a case-insensitive clash - instead of being silently rewritten into a second
+indistinguishable `New group`.
+
+Closed tab IDs are pruned when the browser closes tabs and when the overview or group manager
+reloads a non-empty snapshot. A group whose **last** tab closed is **retired** with it: an
+empty group is a filter chip that empties the screen and a badge nobody can reach. Two cases
+are deliberately kept - a group that has **never held a tab** is waiting for its first member,
+which is the normal way to build one, and nothing is retired when the caller knows no live
+tabs at all, because an empty live set means "not loaded yet" rather than "every tab closed".
+For the same reason the overview offers filter chips only for groups that have a tab to show;
+a group with none still lives in the group manager, where tabs can be added to it.
+
+Membership is by tab ID only. The manager also kept a parallel list of member **URLs** from an
+earlier build, with four methods to add, move, remove and look up by URL that nothing called,
+and it rewrote that list on every save. It is gone: a tab that navigates stays in its group,
+which URL membership could never guarantee.
 
 ## URL/title regression
 
@@ -86,6 +132,11 @@ tab, and must not touch its search or its snapshot.
 - Tab controls (Tabs, Tab overview, New tab, Close tab) are one tap away in the menu,
   which is the phone equivalent of Chrome's tab strip.
 - The address field is cleared with the page. A cleared tab shows no stale URL.
+- Under it, the **identity row** says who this tab is: `◎ Work` for its browsing environment
+  (see [BROWSING_ENVIRONMENTS.md](BROWSING_ENVIRONMENTS.md)) and `▦ Research` for its group.
+  Both are hidden in their ordinary case, and the row itself is `gone` while both are hidden.
+  They are not inside the address field: a 360dp phone spends 244dp of the top row on fixed
+  buttons, leaving the field about 112dp, which the URL needs more than a pill does.
 - The optional bottom layer remains **48dp**, carries Back/Forward only, and is off by default.
 - Android status/navigation bars are system UI and are not included in app-toolbar heights.
 
@@ -98,6 +149,20 @@ gradle testDebugUnitTest
 gradle connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.TabOverviewSmokeTest
 ```
 
-JVM checks cover what a refused resume leaves behind, how the two addresses are matched, and which page starts do and do not end a resume (`PhormiTabResumePolicyTest`).
+JVM checks cover what a refused resume leaves behind, how the two addresses are matched, and
+which page starts do and do not end a resume (`PhormiTabResumePolicyTest`), and every group
+decision - what a new tab joins, what the badge and the chip say, which tab a swipe moves to,
+what survives a prune and what is retired, which actions the badge offers, which names are
+usable (`PhormiTabGroupPolicyTest`). `PhormiTabGroupPolicy` is pure Kotlin, so all of it runs
+on a plain JVM.
 
-Device checks cover ordered sections, stale-title repair, filtered bulk selection, distinct layout persistence, immediate URL snapshots, phone Home visibility and compact toolbar height.
+Device checks cover ordered sections, stale-title repair, filtered bulk selection, distinct
+layout persistence, immediate URL snapshots, phone Home visibility, compact toolbar height,
+group colour/order/membership persistence with husk retirement, refused group names, and the
+browser naming the group of the tab it is showing.
+
+`tools/audit_tabs.py` guards the shape: the browser must name the active tab's group on a
+surface a phone shows, chips must wear their group's colour, page-born tabs must join the
+opener's group while an explicit New tab does not, the swipe must ask the policy and must not
+read storage inside a touch handler, a husk must be retired and a never-populated group must
+not be, and the dead URL membership API must not come back.

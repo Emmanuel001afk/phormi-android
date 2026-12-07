@@ -19,6 +19,16 @@ class TabsOverviewActivity : AppCompatActivity() {
     private val allTabs = mutableListOf<PhormiTabOverview.TabEntry>()
     private var visibleTabs = emptyList<PhormiTabOverview.TabEntry>()
     private var groups = emptyList<PhormiTabOverview.GroupInfo>()
+
+    /**
+     * The groups this screen can actually filter to: the ones holding at least one open tab.
+     *
+     * The overview lists tabs, so a chip for a group with nothing in it is a filter that
+     * empties the screen. A group that has never held a tab still exists - it waits on the
+     * group screen, where tabs can be added to it - it just has nothing to show here.
+     */
+    private val filterableGroups: List<PhormiTabOverview.GroupInfo>
+        get() = groups.filter { group -> allTabs.any { it.groupId == group.id } }
     private var activeId = -1
     private lateinit var tabsVerticalScroll: View
     private lateinit var tabsHorizontalScroll: View
@@ -130,7 +140,7 @@ class TabsOverviewActivity : AppCompatActivity() {
         selectButton.isEnabled = allTabs.isNotEmpty()
         selectButton.alpha = if (allTabs.isEmpty()) 0.45f else 1f
         findViewById<View>(R.id.overview_layout_controls).visibility = if (selectionMode) View.GONE else View.VISIBLE
-        findViewById<View>(R.id.overview_group_filters).visibility = if (selectionMode || groups.isEmpty()) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.overview_group_filters).visibility = if (selectionMode || filterableGroups.isEmpty()) View.GONE else View.VISIBLE
         findViewById<View>(R.id.overview_selection_bar).visibility = if (selectionMode) View.VISIBLE else View.GONE
         val visibleIds = visibleTabs.map { it.id }.toSet()
         val allVisibleSelected = visibleIds.isNotEmpty() && selectedIds.containsAll(visibleIds)
@@ -144,10 +154,11 @@ class TabsOverviewActivity : AppCompatActivity() {
         closeSelectedButton.alpha = if (selectedIds.isEmpty()) 0.45f else 1f
         val count = PhormiTabOverview.countLabel(allTabs.size)
         val filterName = groupFilter?.let { id -> groups.firstOrNull { it.id == id }?.name }
+        val grouped = filterableGroups.size
         summary.text = when {
             query.isNotBlank() -> "${visibleTabs.size} of $count match"
             filterName != null -> "$count · $filterName"
-            groups.isNotEmpty() -> "$count · ${groups.size} ${if (groups.size == 1) "group" else "groups"}"
+            grouped > 0 -> "$count · $grouped ${if (grouped == 1) "group" else "groups"}"
             else -> "$count · organized by section"
         }
     }
@@ -166,8 +177,9 @@ class TabsOverviewActivity : AppCompatActivity() {
 
     private fun renderGroupFilters() {
         groupFilterChips.removeAllViews()
-        if (groups.isEmpty()) return
-        if (groupFilter != null && groups.none { it.id == groupFilter }) groupFilter = null
+        val offered = filterableGroups
+        if (offered.isEmpty()) return
+        if (groupFilter != null && offered.none { it.id == groupFilter }) groupFilter = null
         fun chip(label: String, selected: Boolean, color: Int, click: () -> Unit) {
             groupFilterChips.addView(TextView(this).apply {
                 text = label
@@ -185,7 +197,7 @@ class TabsOverviewActivity : AppCompatActivity() {
             }, LinearLayout.LayoutParams(-2, dp(32)).apply { marginEnd = dp(6) })
         }
         chip("All tabs", groupFilter == null, PhormiUiColors.border(this)) { groupFilter = null; applyFilter() }
-        groups.forEach { group ->
+        offered.forEach { group ->
             val count = allTabs.count { it.groupId == group.id }
             chip("${group.name} · $count", groupFilter == group.id, PhormiUiColors.groupColor(this, group.color)) {
                 groupFilter = if (groupFilter == group.id) null else group.id
@@ -492,7 +504,7 @@ class TabsOverviewActivity : AppCompatActivity() {
             val intent = Intent()
             if (single != null) {
                 intent.putExtra("action", "assign_group").putExtra("group_id", groupId)
-                    .putExtra("tab_id", single.id).putExtra("url", single.url)
+                    .putExtra("tab_id", single.id)
             } else {
                 intent.putExtra("action", "assign_group_many").putExtra("group_id", groupId).putExtra("tab_ids", tabIds)
             }
@@ -513,7 +525,15 @@ class TabsOverviewActivity : AppCompatActivity() {
             val box = LinearLayout(this).apply { setPadding(dp(20), 0, dp(20), 0); addView(input, LinearLayout.LayoutParams(-1, -2)) }
             AlertDialog.Builder(this).setTitle("New group").setView(box).setNegativeButton("Cancel", null)
                 .setPositiveButton("Create and add") { _, _ ->
-                    val group = TabGroupManager(this).create(input.text.toString())
+                    // The group has to exist before tabs can be added to it, and a name
+                    // that cannot be used now says why instead of being rewritten.
+                    val manager = TabGroupManager(this)
+                    val group = manager.create(input.text.toString())
+                    if (group == null) {
+                        val reason = PhormiTabGroupPolicy.nameProblem(input.text.toString(), manager.list().map { it.name })
+                        android.widget.Toast.makeText(this, reason ?: "That name cannot be used.", android.widget.Toast.LENGTH_LONG).show()
+                        return@setPositiveButton
+                    }
                     assign(group.id)
                 }.show()
         }

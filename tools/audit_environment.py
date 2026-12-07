@@ -180,28 +180,54 @@ except ET.ParseError as exc:
     errors.append(f"activity_main.xml does not parse: {exc}")
     root = None
 if root is not None:
-    badge = None
-    field = None
+    ns = "{http://schemas.android.com/apk/res/android}"
+    found = {}
     for element in root.iter():
-        if element.get("{http://schemas.android.com/apk/res/android}id") == "@+id/url_toolbar":
-            field = element
-        if element.get("{http://schemas.android.com/apk/res/android}id") == "@+id/environment_badge":
-            badge = element
+        identity = element.get(ns + "id")
+        if identity in ("@+id/identity_row", "@+id/environment_badge", "@+id/group_badge",
+                        "@+id/url_toolbar", "@+id/tab_strip"):
+            found[identity] = element
+    row = found.get("@+id/identity_row")
+    badge = found.get("@+id/environment_badge")
+    field = found.get("@+id/url_toolbar")
+    strip = found.get("@+id/tab_strip")
+    if row is None:
+        errors.append("activity_main.xml has no identity_row")
+    else:
+        # A sibling of the top toolbar, not a pill inside the address field: on a 360dp
+        # phone the top row's fixed buttons take 244dp and leave the field about 112dp,
+        # which the URL needs more than a badge does. Being a direct child of the root
+        # LinearLayout is what makes it a phone-visible surface at all - the tab strip
+        # is wide-screen only, so a badge there would be invisible where the mistake
+        # (posting from the wrong account) actually happens.
+        if row not in list(root):
+            errors.append("identity_row must be a direct child of the root layout, beside top_toolbar")
+        if row.get(ns + "visibility") != "gone":
+            errors.append("identity_row must be gone until an identity has something to say")
+        if row.get(ns + "orientation") != "horizontal":
+            errors.append("identity_row must lay its badges out in one row")
     if badge is None:
         errors.append("activity_main.xml has no environment_badge")
-    elif field is None or badge not in list(field):
-        # Inside the address field, because the tab strip is wide-screen only: a badge
-        # on a chip would be invisible on a phone, where the mistake happens.
-        errors.append("environment_badge must be a direct child of url_toolbar")
+    elif row is None or badge not in list(row):
+        errors.append("environment_badge must be a direct child of identity_row")
     else:
-        ns = "{http://schemas.android.com/apk/res/android}"
         for attribute, expected in (("visibility", "gone"), ("clickable", "true"), ("singleLine", "true")):
             if badge.get(ns + attribute) != expected:
                 errors.append(f"environment_badge must have {attribute}={expected}")
         if not badge.get(ns + "maxWidth"):
-            errors.append("environment_badge must cap its width so a long name cannot push the address out")
+            errors.append("environment_badge must cap its width so a long name cannot push the group badge off the row")
         if badge.get(ns + "background") != "@drawable/bg_environment_badge":
             errors.append("environment_badge must use @drawable/bg_environment_badge")
+    # Neither identity may live in the address field it would squeeze or in the strip a
+    # phone never shows.
+    for name, element in (("url_toolbar", field), ("tab_strip", strip)):
+        if element is None or row is None:
+            continue
+        for bad in ("@+id/environment_badge", "@+id/group_badge", "@+id/identity_row"):
+            if found.get(bad) is not None and any(
+                child.get(ns + "id") == bad for child in element.iter()
+            ):
+                errors.append(f"no identity badge may sit inside {name}")
 if not (RES / "drawable/bg_environment_badge.xml").is_file():
     errors.append("bg_environment_badge.xml is missing")
 
@@ -379,7 +405,7 @@ if errors:
     sys.exit(1)
 
 print(
-    "PHORMI ENVIRONMENT AUDIT: PASS (one environment list, the active identity named in the "
-    "address bar, a delete that counts before it confirms, retirement that adopts what it "
+    "PHORMI ENVIRONMENT AUDIT: PASS (one environment list, the active identity named on the "
+    "row under the address bar, a delete that counts before it confirms, retirement that adopts what it "
     "cannot date, typed addresses asked of the network policy, every rule pinned on a plain JVM)"
 )
