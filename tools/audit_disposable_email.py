@@ -149,6 +149,39 @@ if "apiKeyAuth" not in code(engine):
 # --- the screen must not do the engine's or the policy's work ------------------------------------------------
 if "HttpURLConnection" in code(activity):
     errors.append("the screen must not open sockets itself")
+
+# EditText.getText() is narrowed to Editable, so `text = "a String"` inside an EditText
+# initializer does not compile - setText(...) is the only assignment that works. A Kotlin stub
+# cannot model a covariant override of a var, so this is checked here instead. Found by a real
+# CI failure, not by inspection.
+def initializer_block(text, start):
+    """The brace-delimited block that follows `start`, or "" when there is none.
+
+    A fixed-size window is not enough here: it runs past the initializer into the next control,
+    and a Button's perfectly legal `text = "..."` then reads as an EditText mistake.
+    """
+    brace = text.find("{", start)
+    if brace < 0:
+        return ""
+    depth = 0
+    for index in range(brace, len(text)):
+        if text[index] == "{":
+            depth += 1
+        elif text[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[brace:index + 1]
+    return text[brace:]
+
+
+source = code(activity)
+for match in re.finditer(r"EditText\(", source):
+    block = initializer_block(source, match.end())
+    if re.search(r"(?m)^\s*text\s*=", block):
+        errors.append(
+            "an EditText's contents must be set with setText(...): EditText.text is an Editable, "
+            "so assigning a String to it does not compile"
+        )
 if "JSONObject" in code(activity) or "JSONArray" in code(activity):
     errors.append("the screen must not parse responses itself")
 if "executor.shutdownNow()" not in code(activity):

@@ -218,14 +218,14 @@ class PhormiDisposableEmailActivity : Activity() {
         serverInput = EditText(this).apply {
             hint = "https://mail.example.com"
             setSingleLine(true)
-            text = PhormiDisposableEmailStore.server(this@PhormiDisposableEmailActivity)
+            setText(PhormiDisposableEmailStore.server(this@PhormiDisposableEmailActivity))
             setTextColor(PhormiUiColors.text(this@PhormiDisposableEmailActivity))
         }
         advancedPanel.addView(serverInput)
         apiKeyInput = EditText(this).apply {
             hint = "Server API key (optional)"
             setSingleLine(true)
-            text = PhormiDisposableEmailStore.apiKey(this@PhormiDisposableEmailActivity)
+            setText(PhormiDisposableEmailStore.apiKey(this@PhormiDisposableEmailActivity))
             setTextColor(PhormiUiColors.text(this@PhormiDisposableEmailActivity))
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
