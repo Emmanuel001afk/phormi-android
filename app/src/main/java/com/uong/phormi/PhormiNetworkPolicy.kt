@@ -127,4 +127,109 @@ object PhormiNetworkPolicy {
         if (target.isBlank()) return trusted
         return (trusted + target).toSet()
     }
+
+    // --- What typed or pasted text becomes --------------------------------------
+
+    /**
+     * Schemes this browser recognises. Recognised is not the same as openable: a
+     * `file:` address is recognised so it can be refused with a reason instead of
+     * being treated as a host named "file".
+     */
+    private val KNOWN_SCHEMES = setOf(
+        "http", "https", "file", "about", "data", "blob", "chrome", "content",
+        "mailto", "tel", "ftp", "ftps", "ws", "wss", "javascript", "intent", "market"
+    )
+    private val OPENABLE_SCHEMES = setOf("http", "https")
+    private val SCHEME_TEXT = Regex("^[a-z][a-z0-9+.-]*$")
+    private val HOST_TEXT = Regex("^[A-Za-z0-9._:\\[\\]-]+$")
+
+    /**
+     * Turns what someone typed into an address this browser can open, or "" when it
+     * should open nothing and the caller ought to say so.
+     *
+     * Screens that launch a URL used to prepend `https://` to anything without a
+     * scheme, which broke three ordinary cases:
+     * - `192.168.1.20:8080` became an HTTPS request to a LAN box that only speaks
+     *   HTTP, although this policy explicitly allows cleartext on the local network;
+     * - `HTTP://example.com` was handed back unchanged, and callers that test for a
+     *   lowercase `http`/`https` prefix dropped it without a word;
+     * - `kotlin tutorial` became `https://kotlin tutorial`.
+     *
+     * A single word is a search rather than a host unless it is addressed like a
+     * device: `nas` is a query, `nas:8080` and `localhost` are not, and nothing else
+     * can tell them apart.
+     */
+    fun launchTarget(raw: String?): String {
+        val value = raw?.trim().orEmpty()
+        if (value.isEmpty()) return ""
+        val scheme = schemeOf(value)
+        if (scheme != null) {
+            if (!OPENABLE_SCHEMES.contains(scheme)) return ""
+            val rest = value.substringAfter(':').trimStart('/')
+            if (rest.isBlank()) return ""
+            // Rebuilt rather than passed through: the scheme is lowercased because that
+            // is the part callers match on, the authority because host names are not
+            // case-sensitive, and the slashes are restored because "https:example.com"
+            // is a scheme with no authority, which nothing opens. The path and query
+            // keep their case, because those are case-sensitive.
+            return "$scheme://" + withLowerAuthority(rest)
+        }
+        if (!looksLikeHost(value)) {
+            // Punctuation alone is neither an address nor a query worth running.
+            return if (value.none { it.isLetterOrDigit() }) "" else PhormiSearchHistory.searchUrl(value)
+        }
+        val hostOnly = hostOf(value.substringBefore('/'))
+        val onNetwork = isLoopback(hostOnly) || isPrivateHost(hostOnly)
+        return (if (onNetwork) "http://" else "https://") + withLowerAuthority(value)
+    }
+
+    /**
+     * The scheme of an address, or null when it has none.
+     *
+     * A whitelist rather than "everything before the first colon", because
+     * `localhost:8080` and `nas:8080` are a host and a port, not a scheme.
+     */
+    fun schemeOf(value: String?): String? {
+        val text = value?.trim().orEmpty()
+        val index = text.indexOf(':')
+        if (index <= 0) return null
+        val candidate = text.substring(0, index).lowercase(Locale.ROOT)
+        if (!SCHEME_TEXT.matches(candidate)) return null
+        return candidate.takeIf { KNOWN_SCHEMES.contains(it) }
+    }
+
+    /** True when typed text is a bare host or `host:port` rather than a phrase to search for. */
+    fun looksLikeHost(value: String?): Boolean {
+        val text = value?.trim().orEmpty()
+        if (text.isEmpty() || text.contains(' ')) return false
+        val authority = text.substringBefore('/')
+        if (authority.isEmpty() || !HOST_TEXT.matches(authority)) return false
+        // Punctuation alone is not an address; searching for it is more honest than
+        // returning "https://:" for the browser to refuse later.
+        if (authority.none { it.isLetterOrDigit() }) return false
+        if (authority.contains('.') || authority.contains(':')) return true
+        return isLoopback(authority.lowercase(Locale.ROOT))
+    }
+
+    /**
+     * Lowercases the authority of an address and leaves the path and query alone.
+     *
+     * `HTTPS://Example.com/Path` and `https://example.com/Path` are the same page, but
+     * a caller matching on a lowercase scheme prefix would drop the first one, and two
+     * spellings of one host are two entries in history, bookmarks and site settings.
+     */
+    fun withLowerAuthority(value: String): String {
+        val authority = value.substringBefore('/')
+        val rest = if (value.length > authority.length) value.substring(authority.length) else ""
+        return authority.lowercase(Locale.ROOT) + rest
+    }
+
+    /** The host of a bare `host`, `host:port` or `[IPv6]:port` authority. */
+    fun hostOf(authority: String?): String {
+        val text = authority?.trim().orEmpty()
+        if (text.startsWith("[")) return text.substringBefore(']').removePrefix("[")
+        val parts = text.split(':')
+        if (parts.size == 2 && parts[1].isNotEmpty() && parts[1].all { it.isDigit() }) return parts[0]
+        return text
+    }
 }

@@ -96,5 +96,40 @@ object PhormiTabOverview {
     fun carouselWidth(screenWidthDp: Int): Int = (screenWidthDp * 0.78f).toInt().coerceIn(240, 300)
     fun layoutTag(mode: String): String = "tab-card:" + when (mode) { "grid" -> "grid"; "horizontal" -> "cards"; else -> "list" }
     fun countLabel(count: Int): String = "$count ${if (count == 1) "tab" else "tabs"}"
+
+    /**
+     * Which identity a tab belongs to: `Ghost`, a named environment, both, or nothing.
+     *
+     * Empty means the ordinary case - a tab in the default environment - which is why a
+     * caller can hide an empty label without hiding anything that matters.
+     */
+    fun identityLabel(ghost: Boolean, profile: String?): String {
+        val name = PhormiEnvironmentPolicy.normalize(profile)
+        val ghosted = ghost || PhormiEnvironmentPolicy.isGhost(name)
+        val parts = mutableListOf<String>()
+        // One token per identity. A Ghost tab's profile *is* "Ghost", so adding the flag
+        // and the name separately used to read "Ghost · Ghost" on every ghost card.
+        if (ghosted) parts.add(PhormiEnvironmentPolicy.GHOST)
+        if (name != PhormiEnvironmentPolicy.DEFAULT && !PhormiEnvironmentPolicy.isGhost(name)) parts.add(name)
+        return parts.joinToString(" · ")
+    }
+
+    /**
+     * What an overview card's status line says.
+     *
+     * A compact list row drops this line to stay short, but identity is not decoration:
+     * which environment a tab belongs to has to be visible in every layout, so the
+     * compact row keeps that part and drops the rest. "Current" and "Not started" are
+     * already plain from the row itself.
+     */
+    fun statusLine(active: Boolean, ghost: Boolean, profile: String?, url: String?, compact: Boolean): String {
+        val identity = identityLabel(ghost, profile)
+        if (compact) return identity
+        val parts = mutableListOf<String>()
+        if (active) parts.add("Current")
+        if (identity.isNotEmpty()) parts.add(identity)
+        if (parts.isEmpty()) parts.add(if (isNewTab(url)) "Not started" else "Open website")
+        return parts.joinToString(" · ")
+    }
     private fun clean(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() }
 }

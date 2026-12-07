@@ -48,6 +48,7 @@ jobs:
           python3 tools/audit_chrome_keyboard.py
           python3 tools/audit_vpn.py
           python3 tools/audit_disposable_email.py
+          python3 tools/audit_environment.py
       - name: Run unit tests
         run: |
           set +e

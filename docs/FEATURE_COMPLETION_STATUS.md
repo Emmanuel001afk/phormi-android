@@ -154,3 +154,27 @@ Reported issues and what changed:
 Validation: all audit scripts pass locally, including the new chrome-order, refresh,
 LAN-policy, rotation-reflow and grace-window guardrails. JVM/emulator runs are CI-only
 from this sandbox.
+
+## Browsing environments pass (2026-11-29)
+
+The user's report: *environments work, and I want them enhanced*. They worked - named
+WebView profiles with separate cookies and storage, per-tab assignment, a 30-day
+cleanup that protected live profiles. What was missing was that nothing in the browser
+said which one was open, and every answer about environments was computed separately in
+each screen that needed one.
+
+| Report / finding | Fix |
+| --- | --- |
+| Nothing in the browser said which environment a tab uses | `◎ Work` at the end of the address field, reporting the **active tab's** environment rather than the setting for new tabs, and tapping it moves that tab. It is in the address bar because the tab strip is wide-screen chrome: on a phone a colour on a tab chip would be invisible exactly where the mistake happens. Hidden for `Default`, so it appears only when it means something. |
+| The overview hid the environment in its default layout | The list layout dropped the whole status line to stay compact. It now keeps the identity and drops only the decoration (`Current`, `Not started`), which the row already shows. A ghost card also read `Ghost · Ghost`, because the ghost flag and the `Ghost` profile name were each added separately. |
+| Two screens built two different environment lists | `MainActivity` had its own list beside the manager's, and they disagreed: one trimmed profile names and pinned `Default` first, the other did neither, so `" Work "` sorted differently and `Default` landed mid-list. `PhormiEnvironmentPolicy.environments` is now the only list, `MainActivity` no longer touches `ProfileStore` at all, and the dead in-browser chooser that used the second list was removed. |
+| Delete asked the platform and reported its refusal | A delete now counts the tabs that belong to the environment **at the moment of the tap** (read from the saved session, because with the browser backgrounded a persisted tab still belongs to it), refuses with the count, and otherwise confirms that the cookies, saved logins and site data inside it go with it. The selection moves back to `Default` only after a delete that actually happened. |
+| An environment created from one path could never be retired | Creation dates the environment, so the "retired after 30 days" promise holds. Profiles that predate that, or that a path forgot to date, are **adopted** - the first cleanup that sees one records that moment instead of deleting it, so nothing is retired for being new. |
+| The URL launcher prefixed `https://` onto everything | It broke a LAN box on port 8080 (asked for TLS from something that only speaks HTTP, although `PhormiNetworkPolicy` deliberately allows cleartext on the local network), dropped `HTTP://example.com` because callers match a lowercase prefix, and turned `kotlin tutorial` into a dead host. `PhormiNetworkPolicy.launchTarget` now decides: HTTPS for public hosts, HTTP for loopback/private/`.local`/single-label-with-port, the authority lowercased but the path not, a phrase sent to search, and a scheme this browser does not open refused instead of silently dropped. |
+| Names were accepted before they could work | `PhormiEnvironmentPolicy.nameProblem` refuses blank, over-40-character, `Default`, `Ghost`, case-insensitive clashes (WebView names are case-sensitive, so `work` beside `Work` would be two indistinguishable environments) and anything containing `/ \ : * ? " < > |` or a control character, because profile names become directory names. |
+| Every screen opened the tab prefs itself | `PhormiEnvironmentManager` owns the stored session (`selectedEnvironment`, `selectEnvironment`, `openProfiles`, `lastUsed`); the environments screen contains no `getSharedPreferences` call and no hardcoded key. |
+| No tests, no audit, no document | `PhormiEnvironmentPolicyTest` (32 tests) plus badge coverage in `PhormiBrowserChromeTest`, launcher coverage in `PhormiNetworkPolicyTest` and identity coverage in `PhormiTabOverviewTest` - 79 JVM tests over the four files. `tools/audit_environment.py` guards the shape and was teeth-tested against 16 injected defects. See `docs/BROWSING_ENVIRONMENTS.md`. |
+
+Deliberately not done: environments are not coloured or annotated (that is what tab
+groups are for), not synced, and not per-site containers. `Ghost` is not offered as a
+choice, because it is what a Ghost tab uses rather than something to switch into.

@@ -22,6 +22,8 @@ sources = [
     "PhormiKeyboardDictionary.kt", "PhormiKeyboardEmoji.kt", "PhormiKeyboardAiContext.kt",
     "PhormiKeyboardSystemSpellChecker.kt", "TabsOverviewActivity.kt",
     "TabGroupsActivity.kt", "GhostActivity.kt", "BookmarksActivity.kt", "HistoryActivity.kt",
+    "PhormiEnvironmentPolicy.kt", "PhormiEnvironmentManager.kt", "TabEnvironmentActivity.kt",
+    "PhormiTabOverview.kt", "PhormiBrowserChrome.kt", "PhormiNetworkPolicy.kt",
 ]
 for name in sources:
     if not (SRC / name).is_file():
