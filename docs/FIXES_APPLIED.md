@@ -55,7 +55,7 @@ There is still **no Android toolchain in this workspace**: no `gradle`/`gradlew`
 - `NewsActivity` and `PhormiKeyboardStickerActivity` are now **registered in `AndroidManifest.xml`** and reachable from new **News** and **Sticker studio** menu entries. `NewsActivity`'s stale "missing item_news.xml" comment was corrected.
 - Deleted two service shells that were declared but never started:
   - `CentralHubBridgeService.kt` (a localhost HTTP server whose `bindActivity()` had no callers);
-  - `PhormiVpnService.kt` (a `VpnService` whose `isRunning` flag was always false). `VpnActivity` now reads its own `vpn_requested` state via `vpnRequested()`.
+  - `PhormiVpnService.kt` (a `VpnService` whose `isRunning` flag was always false). `VpnActivity` now reads its own `vpn_requested` state via `vpnRequested()`. *Superseded: that stored flag was itself a guess - it was written when a request left the app and read back as a connection. State is now derived from the operating system and the engine, and the flag is gone. See `docs/NETWORKS_DATA_VPN.md`.*
 
 ### 2.6 VPN external-app mismatch and plain HTTP
 - `OpenVpnController` now tries **every installed supported client** (`de.blinkt.openvpn`, `net.openvpn.openvpn`, `com.openvpn.client`) when binding, instead of hardcoding one. The error message now distinguishes "not installed" from "installed but does not expose the remote API".

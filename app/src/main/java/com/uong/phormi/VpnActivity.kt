@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
-import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
@@ -13,53 +12,80 @@ import android.widget.EditText
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import java.net.HttpURLConnection
-import java.net.URL
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Multi-source free VPN list + connect flow.
+ * The free public VPN list, and an honest report of what the tunnel is doing.
  *
- * Connect:
- *  1) Saves the selected OpenVPN profile
- *  2) Sends the inline profile to the open-source OpenVPN for Android engine
- *  3) Lets that engine own the Android VPN tunnel
+ * Phormi does not own a tunnel. It saves the OpenVPN profile the user picked and hands it to the
+ * open-source OpenVPN for Android engine, which owns the `VpnService` role and the TUN interface.
+ * This screen therefore reports what [PhormiVpnMonitor] derived from evidence - the operating
+ * system's view of VPN networks and the engine's own status callback - and never what a request
+ * was sent. It also does not create a second local TUN or drain packets, which is what used to
+ * block the whole phone when a VPN was enabled.
  *
- * Phormi deliberately does NOT establish a second local TUN or drain/drop
- * packets. That was the bug that blocked the whole phone when VPN was enabled.
+ * Three lines on this screen have one job each, because they used to overwrite one another:
+ * the connection state, the saved server, and where the list came from.
  */
-class VpnActivity : AppCompatActivity() {
-
-    data class VpnServer(
-        val country: String,
-        val countryCode: String,
-        val ip: String,
-        val score: Long,
-        val ping: Int,
-        val speed: Long,
-        val ovpnBase64: String,
-        val source: String
-    )
-
-    private lateinit var listView: ListView
-    private lateinit var status: TextView
-    private lateinit var loading: TextView
-    private lateinit var search: EditText
-    private lateinit var btnConnect: TextView
-    private lateinit var btnDisconnect: TextView
-    private val allServers = mutableListOf<VpnServer>()
-    private val shown = mutableListOf<VpnServer>()
-    private lateinit var adapter: BaseAdapter
-    private val executor = Executors.newSingleThreadExecutor()
-    private var selected: VpnServer? = null
+class VpnActivity : AppCompatActivity(), PhormiVpnMonitor.Listener {
 
     companion object {
         const val EXTRA_AUTO_CONNECT = "vpn_auto_connect"
-        private const val REQ_VPN_PREPARE = 9101
-        // Supported clients now live in OpenVpnController.API_PACKAGES, which is the
-        // list actually used when binding. Duplicating it here caused the mismatch
-        // where the UI advertised three apps but only one was ever contacted.
+        private const val CACHE_FILE = "vpn_servers.cache"
+        private const val USER_AGENT = "PhormiApp/1.0"
+        private const val NOTIFICATIONS_BLOCKED =
+            "Notifications are off for Phormi, so this will not appear in the shade."
+    }
+
+    private lateinit var listView: ListView
+    private lateinit var statusView: TextView
+    private lateinit var selectionView: TextView
+    private lateinit var listStatusView: TextView
+    private lateinit var loadingView: TextView
+    private lateinit var search: EditText
+    private lateinit var btnConnect: TextView
+    private lateinit var btnDisconnect: TextView
+
+    private val allServers = mutableListOf<PhormiVpnSourcePolicy.Server>()
+    private val shown = mutableListOf<PhormiVpnSourcePolicy.Server>()
+    private lateinit var adapter: BaseAdapter
+    private var selected: PhormiVpnSourcePolicy.Server? = null
+    private var selectedSummary: String? = null
+    private var currentVerdict: PhormiVpnStatePolicy.Verdict? = null
+    private var listOutcomes = emptyList<PhormiVpnSourcePolicy.Outcome>()
+    private var listAgeMs: Long? = null
+    private var saverBlocked = false
+
+    /** One load at a time; [generation] makes a superseded load drop its results. */
+    private val listLoading = AtomicBoolean(false)
+    private val generation = AtomicInteger(0)
+    private val coordinator = Executors.newSingleThreadExecutor(daemonThreads("phormi-vpn-list"))
+    private val fetchers =
+        Executors.newFixedThreadPool(PhormiVpnSourcePolicy.sources.size, daemonThreads("phormi-vpn-source"))
+    private val http: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(PhormiVpnSourcePolicy.CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(PhormiVpnSourcePolicy.READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            // Redirects are followed: both feeds are mirrors that move. Credentials are never
+            // attached to a request here, so there is nothing to strip across a hop.
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    private fun daemonThreads(name: String) = ThreadFactory { runnable ->
+        Thread(runnable, name).apply { isDaemon = true }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,53 +93,40 @@ class VpnActivity : AppCompatActivity() {
         setContentView(R.layout.activity_vpn)
 
         listView = findViewById(R.id.vpn_list)
-        status = findViewById(R.id.vpn_status)
-        loading = findViewById(R.id.vpn_loading)
+        statusView = findViewById(R.id.vpn_status)
+        selectionView = findViewById(R.id.vpn_selection)
+        listStatusView = findViewById(R.id.vpn_list_status)
+        loadingView = findViewById(R.id.vpn_loading)
         search = findViewById(R.id.vpn_search)
         btnConnect = findViewById(R.id.vpn_connect)
         btnDisconnect = findViewById(R.id.vpn_disconnect)
 
         findViewById<TextView>(R.id.vpn_back).setOnClickListener { finish() }
-        findViewById<TextView>(R.id.vpn_refresh).setOnClickListener { loadServers() }
-        findViewById<TextView>(R.id.vpn_engine_validation)?.setOnClickListener { showEngineValidation() }
+        findViewById<TextView>(R.id.vpn_refresh).setOnClickListener { loadServers(forceRefresh = true) }
+        findViewById<TextView>(R.id.vpn_engine_validation)?.setOnClickListener { showDiagnostics() }
         btnConnect.setOnClickListener { connectSelected() }
         btnDisconnect.setOnClickListener { disconnectVpn() }
 
-        val prefs = getSharedPreferences("phormi_vpn", MODE_PRIVATE)
-        val selectedLabel = prefs.getString("selected_label", null)
-        if (selectedLabel != null) {
-            status.text = "Selected: $selectedLabel"
-        }
-        refreshConnectionUi()
-
+        // The saved server has to be visible in the list. It survived in preferences before, and
+        // nowhere on screen, so reopening the VPN left the user guessing which row was theirs.
+        listView.choiceMode = ListView.CHOICE_MODE_SINGLE
         adapter = object : BaseAdapter() {
             override fun getCount() = shown.size
             override fun getItem(position: Int) = shown[position]
             override fun getItemId(position: Int) = position.toLong()
             override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-                val v = convertView ?: layoutInflater.inflate(R.layout.item_vpn, parent, false)
-                val s = shown[position]
-                v.findViewById<TextView>(R.id.vpn_item_title).text =
-                    "${s.country} (${s.countryCode}) — ${s.ip}"
-                v.findViewById<TextView>(R.id.vpn_item_meta).text =
-                    "Score ${s.score} · Ping ${s.ping} ms · ${s.source}"
-                return v
+                val row = convertView ?: layoutInflater.inflate(R.layout.item_vpn, parent, false)
+                val server = shown[position]
+                row.findViewById<TextView>(R.id.vpn_item_title).text = PhormiVpnSourcePolicy.title(server)
+                // The transport summary needs the decoded profile, so it is worked out once for
+                // the selected server rather than for every row on every redraw.
+                row.findViewById<TextView>(R.id.vpn_item_meta).text = PhormiVpnSourcePolicy.meta(server, null)
+                row.findViewById<TextView>(R.id.vpn_item_privacy).text = PhormiVpnSourcePolicy.privacy(server)
+                return row
             }
         }
         listView.adapter = adapter
-        listView.setOnItemClickListener { _, _, position, _ ->
-            val s = shown[position]
-            selected = s
-            getSharedPreferences("phormi_vpn", MODE_PRIVATE).edit()
-                .putString("selected_label", "${s.country} ${s.ip}")
-                .putString("selected_ovpn", s.ovpnBase64)
-                .putString("selected_ip", s.ip)
-                .putString("selected_source", s.source)
-                .apply()
-            status.text = "Selected: ${s.country} ${s.ip} (${s.source})\nTap Connect to tunnel"
-            Toast.makeText(this, "Server selected: ${s.country}", Toast.LENGTH_SHORT).show()
-            refreshConnectionUi()
-        }
+        listView.setOnItemClickListener { _, _, position, _ -> select(shown[position], position) }
 
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -121,119 +134,42 @@ class VpnActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) = Unit
         })
 
-        loadServers()
+        renderSelection()
+        renderListStatus()
+        loadServers(forceRefresh = false)
     }
 
-    private fun showEngineValidation() {
-        val result = PhormiVpnEngineValidator.inspect(this)
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("Embedded VPN engine check")
-            .setMessage(PhormiVpnEngineValidator.format(result))
-            .setPositiveButton("Close", null)
-            .show()
+    override fun onStart() {
+        super.onStart()
+        PhormiVpnMonitor.addListener(this)
+        PhormiVpnMonitor.screenOpened(this)
     }
 
     override fun onResume() {
         super.onResume()
-        refreshConnectionUi()
+        renderVerdict(PhormiVpnMonitor.verdict(this))
     }
 
-    private val openVpnController by lazy { OpenVpnController(this) }
-
-    /**
-     * The declared PhormiVpnService was never started, so its static isRunning flag
-     * was permanently false. Connection state is owned by this screen (and the
-     * external OpenVPN engine), not by an unstarted foreground-service shell.
-     */
-    private fun vpnRequested(): Boolean = getSharedPreferences("phormi_vpn", MODE_PRIVATE)
-        .getBoolean("vpn_requested", false)
-
-    private fun refreshConnectionUi() {
-        val running = vpnRequested()
-        btnDisconnect.isEnabled = running
-        btnConnect.isEnabled = !running
+    override fun onStop() {
+        PhormiVpnMonitor.screenClosed(this)
+        PhormiVpnMonitor.removeListener(this)
+        super.onStop()
     }
 
-    private fun connectSelected() {
-        val prefs = getSharedPreferences("phormi_vpn", MODE_PRIVATE)
-        val ovpnB64 = prefs.getString("selected_ovpn", null)
-        val label = prefs.getString("selected_label", null)
-        if (ovpnB64.isNullOrBlank() || label.isNullOrBlank()) {
-            Toast.makeText(this, "Select a server first", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val config = decodeOvpn(ovpnB64)
-        if (config.isNullOrBlank()) {
-            Toast.makeText(this, "The selected VPN profile is invalid", Toast.LENGTH_LONG).show()
-            return
-        }
-
-        status.text = "Connecting · $label"
-        PhormiVpnNotification.show(this, connected = false, label = label, detail = "Connecting")
-        openVpnController.connect(this, config) { ok, message ->
-            runOnUiThread {
-                if (ok) {
-                    prefs.edit().putBoolean("vpn_requested", true).apply()
-                    status.text = "VPN requested · $label"
-                    PhormiVpnNotification.show(this, connected = true, label = label, detail = "Connection requested")
-                } else {
-                    prefs.edit().putBoolean("vpn_requested", false).apply()
-                    status.text = "VPN unavailable · $message"
-                    PhormiVpnNotification.clear(this)
-                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                }
-                refreshConnectionUi()
-            }
-        }
+    override fun onDestroy() {
+        PhormiVpnMonitor.screenDestroyed(this)
+        coordinator.shutdownNow()
+        fetchers.shutdownNow()
+        super.onDestroy()
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 9321 || requestCode == 9322) {
-            if (resultCode == Activity.RESULT_OK) {
-                openVpnController.resumeAfterPermission { ok, message ->
-                    runOnUiThread {
-                        val prefs = getSharedPreferences("phormi_vpn", MODE_PRIVATE)
-                        prefs.edit().putBoolean("vpn_requested", ok).apply()
-                        status.text = message
-                        if (ok) PhormiVpnNotification.show(this, connected = true, label = prefs.getString("selected_label", "") ?: "", detail = message)
-                        else PhormiVpnNotification.clear(this)
-                        if (!ok) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                        refreshConnectionUi()
-                    }
-                }
-            } else {
-                getSharedPreferences("phormi_vpn", MODE_PRIVATE).edit()
-                    .putBoolean("vpn_requested", false).apply()
-                status.text = "VPN permission cancelled"
-                PhormiVpnNotification.clear(this)
-                refreshConnectionUi()
-            }
-        }
-    }
-
-    private fun disconnectVpn() {
-        openVpnController.disconnect()
-        getSharedPreferences("phormi_vpn", MODE_PRIVATE).edit()
-            .putBoolean("vpn_requested", false).apply()
-        status.text = "Disconnected"
-        PhormiVpnNotification.clear(this)
-        refreshConnectionUi()
-    }
-
-    /**
-     * The browser's VPN button lands here directly when a server is already saved, so
-     * starting the tunnel is one tap instead of navigating a list first. `manual` is
-     * sent by the "choose a server" path and always shows the full screen.
-     */
-    private fun autoConnectIfRequested() {
-        if (!intent.getBooleanExtra(EXTRA_AUTO_CONNECT, false)) return
-        val prefs = getSharedPreferences("phormi_vpn", MODE_PRIVATE)
-        val label = prefs.getString("selected_label", null)
-        if (label.isNullOrBlank() || prefs.getBoolean("vpn_requested", false)) return
-        status.text = "Reconnecting to $label"
-        connectSelected()
+    /** The monitor's answer changed. It calls this on the main thread. */
+    override fun onVpnState(
+        verdict: PhormiVpnStatePolicy.Verdict,
+        facts: PhormiVpnStatePolicy.Facts
+    ) {
+        if (isFinishing || isDestroyed) return
+        renderVerdict(verdict)
     }
 
     override fun onPostCreate(savedInstanceState: Bundle?) {
@@ -241,119 +177,308 @@ class VpnActivity : AppCompatActivity() {
         if (savedInstanceState == null) autoConnectIfRequested()
     }
 
-    private fun decodeOvpn(ovpnB64: String): String? {
-        return try {
-            val raw = ovpnB64.trim()
-            val decoded = try {
-                Base64.decode(raw, Base64.DEFAULT)
-            } catch (_: Exception) {
-                Base64.decode(raw, Base64.URL_SAFE or Base64.NO_WRAP)
-            }
-            String(decoded, Charsets.UTF_8)
-        } catch (_: Exception) {
-            null
+    /**
+     * The browser's reconnect shortcut lands here directly.
+     *
+     * It used to return quietly whenever a stale request flag was set, which turned the menu row
+     * into a permanent no-op. Now it either runs or says why it cannot.
+     */
+    private fun autoConnectIfRequested() {
+        if (!intent.getBooleanExtra(EXTRA_AUTO_CONNECT, false)) return
+        val facts = PhormiVpnMonitor.facts(this)
+        val blocked = PhormiVpnStatePolicy.reconnectBlockedReason(PhormiVpnMonitor.savedLabel(this), facts)
+        if (blocked != null) {
+            Toast.makeText(this, blocked, Toast.LENGTH_LONG).show()
+            return
         }
+        connectSelected()
     }
 
-    override fun onDestroy() {
-        openVpnController.unbind()
-        executor.shutdownNow()
-        super.onDestroy()
+    private fun renderVerdict(verdict: PhormiVpnStatePolicy.Verdict) {
+        currentVerdict = verdict
+        val blocked = verdict.connected && verdict.notice == null
+        statusView.text = if (blocked) verdict.statusText() + "\n" + NOTIFICATIONS_BLOCKED else verdict.statusText()
+        statusView.setTextColor(
+            when (verdict.severity) {
+                PhormiVpnStatePolicy.Severity.GOOD -> PhormiUiColors.success(this)
+                PhormiVpnStatePolicy.Severity.CAUTION -> PhormiUiColors.warning(this)
+                PhormiVpnStatePolicy.Severity.BAD -> PhormiUiColors.danger(this)
+                PhormiVpnStatePolicy.Severity.NEUTRAL -> PhormiUiColors.secondary(this)
+            }
+        )
+        // A disabled button that still looks enabled is how this screen came to ignore taps.
+        val hasProfile = !PhormiVpnMonitor.savedLabel(this).isNullOrBlank()
+        setButton(btnConnect, verdict.connectEnabled && hasProfile)
+        setButton(btnDisconnect, verdict.disconnectEnabled)
+        btnDisconnect.text = verdict.disconnectLabel
+    }
+
+    private fun setButton(button: TextView, enabled: Boolean) {
+        button.isEnabled = enabled
+        button.alpha = if (enabled) 1f else 0.45f
+    }
+
+    private fun renderSelection() {
+        val label = PhormiVpnMonitor.savedLabel(this)
+        if (label.isNullOrBlank()) {
+            selectionView.text = "No server selected yet - pick one below."
+            return
+        }
+        val transport = selectedSummary?.let { " · $it" }.orEmpty()
+        val privacy = selected?.let { " · ${PhormiVpnSourcePolicy.privacy(it)}" }.orEmpty()
+        selectionView.text = "Selected: $label$transport$privacy"
+    }
+
+    private fun renderListStatus() {
+        val countries = shown.map { it.countryCode }.distinct().size
+        val headline = when {
+            listLoading.get() -> "Loading free public servers…"
+            allServers.isEmpty() && listOutcomes.isNotEmpty() ->
+                "No servers could be loaded. " + PhormiVpnSourcePolicy.sourceReport(listOutcomes)
+            allServers.isEmpty() -> "No servers loaded - tap Refresh."
+            else -> PhormiVpnSourcePolicy.listReport(allServers.size, shown.size, countries, listAgeMs)
+        }
+        val sources = if (listOutcomes.isNotEmpty() && allServers.isNotEmpty()) {
+            "\n" + PhormiVpnSourcePolicy.sourceReport(listOutcomes)
+        } else {
+            ""
+        }
+        val saver = if (saverBlocked) {
+            "\nData saver is set to ${PhormiDataSaver.label(dataSaverMode())}, so Phormi did not " +
+                "download the list. Tap Refresh to fetch it."
+        } else {
+            ""
+        }
+        listStatusView.text = (headline + sources + saver).trim()
+    }
+
+    private fun dataSaverMode(): String =
+        getSharedPreferences(PhormiBrowserPreferences.STORE, MODE_PRIVATE)
+            .getString(PhormiDataSaver.KEY_MODE, PhormiDataSaver.OFF) ?: PhormiDataSaver.OFF
+
+    private fun select(server: PhormiVpnSourcePolicy.Server, position: Int) {
+        selected = server
+        listView.setItemChecked(position, true)
+        PhormiVpnMonitor.saveSelection(this, server)
+        val profile = PhormiVpnSourcePolicy.profileOrNull(server.ovpnBase64)
+        selectedSummary = PhormiVpnSourcePolicy.profileSummary(profile)
+        renderSelection()
+        if (profile == null) {
+            // Better said now than handed to an engine that will reject it with its own wording.
+            Toast.makeText(
+                this,
+                "This server's profile is not a usable OpenVPN config. Pick another.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        renderVerdict(PhormiVpnMonitor.verdict(this))
+    }
+
+    private fun connectSelected() {
+        if (PhormiVpnMonitor.savedLabel(this).isNullOrBlank()) {
+            Toast.makeText(this, "Select a server first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // The state line above is the report. A toast is only for what the screen cannot show:
+        // something the user has to go and do, or a reason nothing could be asked.
+        PhormiVpnMonitor.connect(this, this, ::report)
+    }
+
+    private fun disconnectVpn() {
+        PhormiVpnMonitor.disconnect(this, ::report)
+    }
+
+    private fun report(outcome: OpenVpnController.Outcome) {
+        if (isFinishing || isDestroyed) return
+        if (outcome is OpenVpnController.Outcome.Sent) return
+        Toast.makeText(this, outcome.message, Toast.LENGTH_LONG).show()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != OpenVpnController.REQ_API_PERMISSION &&
+            requestCode != OpenVpnController.REQ_VPN_CONSENT
+        ) {
+            return
+        }
+        PhormiVpnMonitor.consentAnswered(this, resultCode == Activity.RESULT_OK)
+    }
+
+    private fun showDiagnostics() {
+        val facts = PhormiVpnMonitor.facts(this)
+        val verdict = currentVerdict ?: PhormiVpnMonitor.verdict(this)
+        val embedded = PhormiVpnEngineValidator.format(PhormiVpnEngineValidator.inspect(this))
+        val message = PhormiVpnStatePolicy.diagnostics(
+            facts,
+            verdict,
+            PhormiVpnMonitor.boundClient(),
+            PhormiVpnMonitor.installedClients()
+        ) + "\n\nEmbedded engine\n" + embedded
+        AlertDialog.Builder(this)
+            .setTitle("VPN diagnostics")
+            .setMessage(message)
+            .setPositiveButton("Close", null)
+            .show()
     }
 
     private fun applyFilter() {
-        val q = search.text?.toString()?.trim()?.lowercase().orEmpty()
+        val query = search.text?.toString().orEmpty()
         shown.clear()
-        if (q.isEmpty()) {
-            shown.addAll(allServers)
-        } else {
-            shown.addAll(
-                allServers.filter {
-                    it.country.lowercase().contains(q) ||
-                        it.countryCode.lowercase().contains(q) ||
-                        it.ip.contains(q) ||
-                        it.source.lowercase().contains(q)
+        shown.addAll(allServers.filter { PhormiVpnSourcePolicy.matches(it, query) })
+        adapter.notifyDataSetChanged()
+        restoreCheckedRow()
+        renderListStatus()
+    }
+
+    /** Keep the saved server marked after the list changes underneath it. */
+    private fun restoreCheckedRow() {
+        val savedIp = getSharedPreferences(PhormiVpnMonitor.PREFS, MODE_PRIVATE)
+            .getString(PhormiVpnMonitor.KEY_IP, null)
+        if (savedIp.isNullOrBlank()) return
+        val index = shown.indexOfFirst { it.ip == savedIp }
+        if (index >= 0) {
+            listView.setItemChecked(index, true)
+            if (selected == null) selected = shown[index]
+        }
+    }
+
+    /**
+     * Load the list.
+     *
+     * The feeds publish roughly a megabyte each, so a load is not free: a fresh cache is reused,
+     * Text only data saver does not fetch at all unless the user asks, both sources are fetched
+     * at once inside one budget, and each one reports separately when it fails.
+     */
+    private fun loadServers(forceRefresh: Boolean) {
+        if (!listLoading.compareAndSet(false, true)) return
+        val request = generation.incrementAndGet()
+        loadingView.visibility = View.VISIBLE
+        listView.visibility = View.GONE
+        renderListStatus()
+        val saverBlocks = !forceRefresh && PhormiDataSaver.settings(dataSaverMode()).blockImages
+        coordinator.execute {
+            val file = File(cacheDir, CACHE_FILE)
+            val cached = readCache(file)
+            val cacheAge = if (cached.isEmpty()) {
+                null
+            } else {
+                (System.currentTimeMillis() - file.lastModified()).coerceAtLeast(0L)
+            }
+            if (!forceRefresh && (PhormiVpnSourcePolicy.cacheIsFresh(cacheAge) || saverBlocks)) {
+                publish(request, cached, emptyList(), cacheAge, saverBlocked = saverBlocks)
+                return@execute
+            }
+            val outcomes = fetchAll(request)
+            if (request != generation.get()) return@execute
+            val merged = PhormiVpnSourcePolicy.merge(outcomes)
+            if (merged.isNotEmpty()) writeCache(file, merged)
+            // A stale cache beats an empty screen, as long as the screen says it is stale.
+            val list = if (merged.isEmpty()) cached else merged
+            val age = if (merged.isEmpty() && cached.isNotEmpty()) cacheAge else null
+            publish(request, list, outcomes, age, saverBlocked = false)
+        }
+    }
+
+    private fun fetchAll(request: Int): List<PhormiVpnSourcePolicy.Outcome> {
+        val sources = PhormiVpnSourcePolicy.sources
+        val futures = sources.map { source -> fetchers.submit(Callable { fetch(source) }) }
+        val deadline = System.currentTimeMillis() + PhormiVpnSourcePolicy.FETCH_TIMEOUT_MS
+        return sources.mapIndexed { index, source ->
+            val future = futures[index]
+            try {
+                val remaining = deadline - System.currentTimeMillis()
+                if (remaining <= 0L) throw TimeoutException("the fetch budget ran out")
+                future.get(remaining, TimeUnit.MILLISECONDS)
+            } catch (timeout: TimeoutException) {
+                future.cancel(true)
+                PhormiVpnSourcePolicy.Outcome(source, emptyList(), "timed out")
+            } catch (error: Exception) {
+                future.cancel(true)
+                PhormiVpnSourcePolicy.Outcome(
+                    source,
+                    emptyList(),
+                    PhormiVpnSourcePolicy.describeFailure(null, error.message ?: error.javaClass.simpleName)
+                )
+            }
+        }
+    }
+
+    private fun fetch(source: PhormiVpnSourcePolicy.Source): PhormiVpnSourcePolicy.Outcome {
+        val request = Request.Builder()
+            .url(source.url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "text/csv, text/plain;q=0.9, */*;q=0.5")
+            .build()
+        return try {
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@use PhormiVpnSourcePolicy.Outcome(
+                        source,
+                        emptyList(),
+                        PhormiVpnSourcePolicy.describeFailure(response.code, null)
+                    )
                 }
+                val body = response.body
+                    ?: return@use PhormiVpnSourcePolicy.Outcome(source, emptyList(), "returned no body")
+                val bytes = body.contentLength().coerceAtLeast(0L)
+                val text = body.string()
+                val servers = PhormiVpnSourcePolicy.parseCsv(text, source.label)
+                val size = if (bytes > 0L) bytes else text.length.toLong()
+                if (servers.isEmpty()) {
+                    PhormiVpnSourcePolicy.Outcome(source, emptyList(), "published no usable servers", size)
+                } else {
+                    PhormiVpnSourcePolicy.Outcome(source, servers, null, size)
+                }
+            }
+        } catch (error: Exception) {
+            PhormiVpnSourcePolicy.Outcome(
+                source,
+                emptyList(),
+                PhormiVpnSourcePolicy.describeFailure(null, error.message ?: error.javaClass.simpleName)
             )
         }
-        val countries = shown.map { it.countryCode }.distinct().size
-        if (!vpnRequested()) {
-            status.text = if (allServers.isEmpty()) {
-                "No servers loaded — try Refresh"
-            } else {
-                "Showing ${shown.size} of ${allServers.size} · $countries countries · multi-source"
-            }
-        }
-        adapter.notifyDataSetChanged()
     }
 
-    private fun loadServers() {
-        loading.visibility = View.VISIBLE
-        listView.visibility = View.GONE
-        if (!vpnRequested()) {
-            status.text = "Loading from multiple free sources…"
-        }
-        executor.execute {
-            val merged = linkedMapOf<String, VpnServer>()
-            // HTTPS only. The old plain-HTTP mirror duplicated the same endpoint and
-            // was also the reason the app needed a global cleartext exemption.
-            fetchVpnGate("https://www.vpngate.net/api/iphone/", "VPN Gate").forEach {
-                merged.putIfAbsent(it.ip, it)
-            }
-            fetchVpnGate(
-                "https://raw.githubusercontent.com/sinspired/VpngateAPI/main/servers.csv",
-                "Community mirror"
-            ).forEach {
-                merged.putIfAbsent(it.ip, it)
-            }
-            val list = merged.values
-                .sortedWith(compareByDescending<VpnServer> { it.score }.thenBy { it.ping })
-                .toList()
-            runOnUiThread {
-                loading.visibility = View.GONE
-                listView.visibility = View.VISIBLE
-                allServers.clear()
-                allServers.addAll(list)
-                if (list.isEmpty()) {
-                    Toast.makeText(this, "All VPN sources empty or offline", Toast.LENGTH_LONG).show()
-                }
-                applyFilter()
-                refreshConnectionUi()
-            }
-        }
+    private fun readCache(file: File): List<PhormiVpnSourcePolicy.Server> = try {
+        if (file.isFile) PhormiVpnSourcePolicy.decodeCache(file.readText()) else emptyList()
+    } catch (_: Exception) {
+        emptyList()
     }
 
-    private fun fetchVpnGate(url: String, sourceLabel: String): List<VpnServer> {
-        return try {
-            val conn = URL(url).openConnection() as HttpURLConnection
-            conn.connectTimeout = 12000
-            conn.readTimeout = 20000
-            conn.setRequestProperty("User-Agent", "PhormiApp/1.0")
-            conn.instanceFollowRedirects = true
-            val text = conn.inputStream.bufferedReader().readText()
-            conn.disconnect()
-            parseVpnGateCsv(text, sourceLabel)
+    private fun writeCache(file: File, servers: List<PhormiVpnSourcePolicy.Server>) {
+        try {
+            file.writeText(PhormiVpnSourcePolicy.encodeCache(servers))
         } catch (_: Exception) {
-            emptyList()
+            // A cache that cannot be written costs a download next time, nothing more.
         }
     }
 
-    private fun parseVpnGateCsv(csv: String, sourceLabel: String): List<VpnServer> {
-        val list = mutableListOf<VpnServer>()
-        csv.lineSequence().forEach { line ->
-            if (line.startsWith("*") || line.startsWith("#") || line.startsWith("HostName")) return@forEach
-            val p = line.split(",")
-            if (p.size < 15) return@forEach
-            val ip = p.getOrNull(1) ?: return@forEach
-            val score = p.getOrNull(2)?.toLongOrNull() ?: 0L
-            val ping = p.getOrNull(3)?.toIntOrNull() ?: 0
-            val speed = p.getOrNull(4)?.toLongOrNull() ?: 0L
-            val country = p.getOrNull(5) ?: "Unknown"
-            val code = p.getOrNull(6) ?: "?"
-            val ovpn = p.getOrNull(14) ?: ""
-            if (ovpn.isBlank() || ip.isBlank()) return@forEach
-            list.add(VpnServer(country, code, ip, score, ping, speed, ovpn, sourceLabel))
+    private fun publish(
+        request: Int,
+        servers: List<PhormiVpnSourcePolicy.Server>,
+        outcomes: List<PhormiVpnSourcePolicy.Outcome>,
+        cacheAge: Long?,
+        saverBlocked: Boolean
+    ) {
+        if (request != generation.get()) return
+        runOnUiThread {
+            listLoading.set(false)
+            if (request != generation.get() || isFinishing || isDestroyed) return@runOnUiThread
+            allServers.clear()
+            allServers.addAll(servers)
+            listOutcomes = outcomes
+            listAgeMs = cacheAge
+            this.saverBlocked = saverBlocked
+            loadingView.visibility = View.GONE
+            listView.visibility = View.VISIBLE
+            applyFilter()
+            if (servers.isEmpty() && outcomes.isNotEmpty()) {
+                Toast.makeText(
+                    this,
+                    "No free servers could be loaded: " + PhormiVpnSourcePolicy.sourceReport(outcomes),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
-        return list
     }
 }

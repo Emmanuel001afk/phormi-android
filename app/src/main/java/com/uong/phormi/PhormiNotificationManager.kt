@@ -27,7 +27,12 @@ object PhormiNotificationManager {
             NotificationChannel(CHANNEL_DOWNLOADS, "Downloads", NotificationManager.IMPORTANCE_LOW),
             NotificationChannel(CHANNEL_WEBSITES, "Website notifications", NotificationManager.IMPORTANCE_DEFAULT),
             NotificationChannel(CHANNEL_BROWSER, "Browser", NotificationManager.IMPORTANCE_DEFAULT),
-            NotificationChannel(CHANNEL_AI, "AI", NotificationManager.IMPORTANCE_DEFAULT)
+            NotificationChannel(CHANNEL_AI, "AI", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(
+                PhormiVpnNotification.CHANNEL_ID,
+                "VPN status",
+                NotificationManager.IMPORTANCE_LOW
+            )
         ))
     }
 

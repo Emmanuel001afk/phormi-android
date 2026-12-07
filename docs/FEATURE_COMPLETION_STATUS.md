@@ -148,7 +148,7 @@ Reported issues and what changed:
 | Keyboard floats above a gap | Docked IME inset no longer collapses to 0 on gesture navigation; window reaches the physical edge with a 24dp pill clearance. |
 | LAN transfer server could not open | `PhormiNetworkPolicy` allows loopback/LAN/`.local` HTTP, asks before public HTTP, and `network_security_config` permits the browser to make the request. |
 | Data saver wanted | Cache-first, no autoplay, and image requests **refused before download** (`blockNetworkImage` is inert from API 30), stated honestly with no compression proxy. Refresh bypasses the cache; a mode change reloads once and says so. |
-| VPN "can it live in the browser?" | Documented: engine needs `VpnService` + a server. `OpenVpnController` API path kept, engine validator exposed, one-tap reconnect added. |
+| VPN "can it live in the browser?" | Documented: a tunnel needs `VpnService` + a server, so Phormi drives OpenVPN for Android instead of owning one. Connection state is **derived from evidence** - the OS `TRANSPORT_VPN` check and the engine's own status callback - never from a stored flag; an unanswered request expires; a bind that delivers no interface fails instead of hanging; the server list names who runs each exit node and how long they keep logs. `tools/audit_vpn.py` guards all of it. See `docs/NETWORKS_DATA_VPN.md`. |
 
 Validation: all audit scripts pass locally, including the new chrome-order, refresh,
 LAN-policy, rotation-reflow and grace-window guardrails. JVM/emulator runs are CI-only

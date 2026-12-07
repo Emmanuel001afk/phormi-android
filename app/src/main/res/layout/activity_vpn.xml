@@ -55,7 +55,7 @@
         android:paddingEnd="12dp"
         android:paddingTop="8dp"
         android:paddingBottom="4dp"
-        android:text="Off — pick a free public server"
+        android:text="Checking what this device is doing…"
         android:textColor="@color/phormi_secondary"
         android:textSize="12sp" />
 
@@ -94,6 +94,19 @@
             android:focusable="true" />
     </LinearLayout>
 
+    <!-- The saved server, with what its own profile says about transport. Kept apart from
+         the connection state above: a selection is not a tunnel. -->
+    <TextView
+        android:id="@+id/vpn_selection"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="6dp"
+        android:text="No server selected yet."
+        android:textColor="@color/phormi_secondary"
+        android:textSize="12sp" />
+
     <EditText
         android:id="@+id/vpn_search"
         android:layout_width="match_parent"
@@ -122,11 +135,23 @@
         android:gravity="center"
         android:paddingStart="10dp"
         android:paddingEnd="10dp"
-        android:text="Embedded engine check"
+        android:text="VPN diagnostics"
         android:textColor="@color/phormi_accent"
         android:textSize="12sp"
         android:clickable="true"
         android:focusable="true" />
+
+    <!-- Where the list came from, how old it is, and which source failed. "All sources empty
+         or offline" was the only thing a failure ever said. -->
+    <TextView
+        android:id="@+id/vpn_list_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="4dp"
+        android:textColor="@color/phormi_secondary"
+        android:textSize="11sp" />
 
     <TextView
         android:id="@+id/vpn_loading"

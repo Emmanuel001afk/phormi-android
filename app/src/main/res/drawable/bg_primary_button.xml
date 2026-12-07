@@ -1,5 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/phormi_accent" />
-    <corners android:radius="24dp" />
-</shape>
+<!--
+  The disabled state is the point. A VPN screen whose Connect button stayed full colour while
+  ignoring taps was the visible half of a claim Phormi could not support; a button that cannot
+  be tapped has to say so before it is tapped.
+-->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="false">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/phormi_primary_disabled" />
+            <corners android:radius="24dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/phormi_accent" />
+            <corners android:radius="24dp" />
+        </shape>
+    </item>
+</selector>

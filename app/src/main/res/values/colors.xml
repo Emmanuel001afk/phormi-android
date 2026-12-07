@@ -16,6 +16,9 @@
     <color name="phormi_on_coral">#192653</color>
     <color name="phormi_coral_text">#B4471F</color>
     <color name="phormi_border">#E4D9C3</color>
+    <!-- A button that cannot be tapped must not look like one that can. -->
+    <color name="phormi_primary_disabled">#C3CBE8</color>
+    <color name="phormi_secondary_disabled">#EDE5D3</color>
     <color name="phormi_success">#1B7F4D</color>
     <color name="phormi_warning">#B7791F</color>
     <color name="phormi_danger">#C0392B</color>
