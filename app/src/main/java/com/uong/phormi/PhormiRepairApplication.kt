@@ -23,6 +23,10 @@ class PhormiRepairApplication : Application() {
         // preference files and decoding the default language's word list and the learned-word tables
         // now, off the main thread, means a cold keyboard show does not start with disk reads.
         if (!ghostProcess) {
+            // The VPN outlives its screen: the tunnel, the engine and the shade entry all do, so
+            // the evidence is watched for as long as the process lives. The ghost process runs no
+            // VPN screen and has no business holding a network callback.
+            PhormiVpnMonitor.start(this)
             PhormiKeyboardPreferences.warm(this)
             Thread({
                 runCatching { PhormiKeyboardDictionary.warm(this, java.util.Locale.getDefault()); PhormiKeyboardTextEngine.warm(this) }

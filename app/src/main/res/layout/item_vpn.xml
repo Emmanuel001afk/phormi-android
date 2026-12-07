@@ -7,7 +7,7 @@
     android:paddingEnd="14dp"
     android:paddingTop="12dp"
     android:paddingBottom="12dp"
-    android:background="@color/phormi_background">
+    android:background="@drawable/bg_vpn_item">
 
     <TextView
         android:id="@+id/vpn_item_title"
@@ -23,6 +23,18 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="3dp"
+        android:textColor="@color/phormi_secondary"
+        android:textSize="11sp" />
+
+    <!-- Who runs this exit node, and what they say about logs. A privacy tool that hides
+         both is not doing its job, and the feed publishes both. -->
+    <TextView
+        android:id="@+id/vpn_item_privacy"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:maxLines="2"
+        android:ellipsize="end"
         android:textColor="@color/phormi_secondary"
         android:textSize="11sp" />
 </LinearLayout>

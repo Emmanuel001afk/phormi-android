@@ -82,6 +82,22 @@ class MenuActivity : AppCompatActivity() {
             isEnabled = enabled
             alpha = if (enabled) 1f else 0.45f
         }
+        // The VPN rows summarise what the monitor derived from evidence, so neither row invites a
+        // tap that cannot do its job. One says whether a tunnel is up; the other says whether
+        // there is a saved server to reconnect to, which is the question that used to be answered
+        // by a flag a failed attempt could leave set forever.
+        val vpnFacts = PhormiVpnMonitor.facts(this)
+        val vpnLabel = PhormiVpnMonitor.savedLabel(this)
+        findViewById<TextView>(R.id.menu_vpn)?.apply {
+            val state = PhormiVpnStatePolicy.menuLabel(PhormiVpnStatePolicy.verdict(vpnFacts, vpnLabel))
+            text = "\u21C4  VPN \u00B7 $state"
+            contentDescription = "VPN: $state. Open the VPN screen for the evidence behind this."
+        }
+        findViewById<TextView>(R.id.menu_vpn_quick)?.apply {
+            val hint = PhormiVpnStatePolicy.reconnectHint(vpnLabel, vpnFacts)
+            text = "\u26A1  Reconnect \u00B7 $hint"
+            contentDescription = "Reconnect the last VPN server: $hint. The VPN screen explains in full."
+        }
         wire(R.id.menu_browser_settings) { startActivity(Intent(this, PhormiBrowserSettingsActivity::class.java)) }
         wire(R.id.menu_home) { finishWith(ACTION_HOME) }
         wire(R.id.menu_back) { finishWith(ACTION_BACK) }
