@@ -13,9 +13,12 @@ class PhormiBrowserChromeTest {
         splitLocked: Boolean = false,
         downloads: Int = 0,
         environment: String? = null,
-        environmentSupported: Boolean = false
+        environmentSupported: Boolean = false,
+        group: String? = null,
+        groupMembers: Int = 0
     ) = PhormiBrowserChrome.State(
-        onHome, wide, blank, bottom, fullscreen, splitLocked, downloads, environment, environmentSupported
+        onHome, wide, blank, bottom, fullscreen, splitLocked, downloads, environment, environmentSupported,
+        group, groupMembers
     )
 
     @Test fun `phone top bar keeps Chrome order and a permanent refresh`() {
@@ -137,6 +140,50 @@ class PhormiBrowserChromeTest {
 
     @Test fun `a ghost tab badges as ghost`() {
         assertTrue(PhormiBrowserChrome.resolve(state(environment = "Ghost", environmentSupported = true)).environmentBadge)
+    }
+
+    // --- the group badge and the row both identities share -------------------------
+
+    @Test fun `a grouped tab badges on a phone, where the tab strip does not exist`() {
+        // A grouped tab and an ungrouped tab were pixel-identical in the browser: the only
+        // thing that behaved differently was a three-finger swipe.
+        val phone = PhormiBrowserChrome.resolve(state(group = "Research", groupMembers = 3))
+        assertTrue(phone.groupBadge)
+        assertFalse(phone.tabStrip)
+        assertTrue(PhormiBrowserChrome.resolve(state(wide = true, group = "Research", groupMembers = 3)).groupBadge)
+    }
+
+    @Test fun `a tab in no group does not badge`() {
+        assertFalse(PhormiBrowserChrome.resolve(state()).groupBadge)
+        assertFalse(PhormiBrowserChrome.resolve(state(group = null, groupMembers = 2)).groupBadge)
+        assertFalse(PhormiBrowserChrome.resolve(state(group = "   ", groupMembers = 2)).groupBadge)
+    }
+
+    @Test fun `the group badge hides with the address field`() {
+        assertFalse(PhormiBrowserChrome.resolve(state(onHome = true, group = "Research", groupMembers = 2)).groupBadge)
+        assertFalse(PhormiBrowserChrome.resolve(state(fullscreen = true, group = "Research", groupMembers = 2)).groupBadge)
+        assertFalse(PhormiBrowserChrome.resolve(state(splitLocked = true, group = "Research", groupMembers = 2)).groupBadge)
+    }
+
+    @Test fun `the identity row exists only while one identity has something to say`() {
+        // Both badges are hidden in their ordinary case, so the row they share disappears
+        // and the browser looks exactly as it did before either feature existed.
+        assertFalse(PhormiBrowserChrome.resolve(state()).identityRow)
+        assertTrue(PhormiBrowserChrome.resolve(state(environment = "Work", environmentSupported = true)).identityRow)
+        assertTrue(PhormiBrowserChrome.resolve(state(group = "Research", groupMembers = 1)).identityRow)
+        assertTrue(
+            PhormiBrowserChrome.resolve(
+                state(environment = "Work", environmentSupported = true, group = "Research", groupMembers = 1)
+            ).identityRow
+        )
+        assertFalse(PhormiBrowserChrome.resolve(state(onHome = true, group = "Research", groupMembers = 1)).identityRow)
+    }
+
+    @Test fun `the group badge agrees with the policy that writes its text`() {
+        val badge = PhormiTabGroupPolicy.badge("Research", 2)
+        val visibility = PhormiBrowserChrome.resolve(state(group = "Research", groupMembers = 2))
+        assertEquals(badge.visible, visibility.groupBadge)
+        assertEquals("▦ Research", badge.text)
     }
 
     @Test fun `the badge agrees with the policy that writes its text`() {

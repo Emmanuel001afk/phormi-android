@@ -10,14 +10,21 @@ import java.util.Locale
  * what people already know how to use:
  *
  * ```
- * ‹ ›   [ 🔒 example.com        ◎ Work ]   ↻   ⋮
+ * ‹ ›   [ 🔒 example.com ]   ↻   [2]   ⋮
+ *       ◎ Work   ▦ Research
  *  Tabs · Overview · Close · New tab            (from the menu)
  * ```
  *
- * - Back, Forward, the address field, Refresh and Menu are always in one row.
- * - The address field ends with the environment badge when the active tab is not
- *   browsing as Default, so the identity in use is visible on a phone, where the
- *   tab strip is not shown at all.
+ * - Back, Forward, the address field, Refresh, the tab count and Menu are always in
+ *   one row.
+ * - The identity row sits under it and says who this tab is: the environment it
+ *   browses as and the group it belongs to. Both are on a phone-visible surface
+ *   because the tab strip is wide-screen only, and both are hidden in their ordinary
+ *   case - Default, and no group - so the row disappears entirely and the browser
+ *   looks exactly as it did before either feature existed.
+ * - The identities are not inside the address field. On a 360dp phone the top row's
+ *   fixed buttons take 244dp, which leaves the field about 112dp: a pill in there
+ *   competes with the URL for the one space the URL needs.
  * - Refresh is permanent: it turns into Stop while a page loads and reloads when it
  *   is idle. It is never hidden just because the screen is narrow.
  * - Refresh shows "empty chrome" instead of a reload arrow on a blank new tab.
@@ -36,7 +43,11 @@ object PhormiBrowserChrome {
         val activeDownloads: Int = 0,
         /** Environment the active tab is really using; null when there is no tab. */
         val environment: String? = null,
-        val environmentSupported: Boolean = false
+        val environmentSupported: Boolean = false,
+        /** Group the active tab belongs to; null when it belongs to none. */
+        val group: String? = null,
+        /** How many open tabs that group holds, so the badge can say "3 tabs". */
+        val groupMembers: Int = 0
     )
 
     data class Visibility(
@@ -52,7 +63,10 @@ object PhormiBrowserChrome {
         val topForward: Boolean,
         val topAi: Boolean,
         val topDownloads: Boolean,
-        val environmentBadge: Boolean
+        val environmentBadge: Boolean,
+        val groupBadge: Boolean,
+        /** The row both identities live on; gone when neither has anything to say. */
+        val identityRow: Boolean
     )
 
     fun resolve(state: State): Visibility {
@@ -64,6 +78,14 @@ object PhormiBrowserChrome {
         val navInTop = chrome && !state.bottomEnabled
         // The refresh control is permanent chrome. On a blank tab it is inert.
         val reloadable = browsing && !state.blankPage
+        // Both identities are hidden in their ordinary case - Default, and no group -
+        // so the row they share disappears entirely and the browser looks exactly as it
+        // did before either feature existed. They sit on a row of their own rather than
+        // inside the address field: the tab strip is wide-screen only, so a phone needs
+        // a surface that is always there, and on a 360dp phone the top row's fixed
+        // buttons leave the field about 112dp, which the URL needs more than a pill does.
+        val environment = PhormiEnvironmentPolicy.badge(state.environment, state.environmentSupported)
+        val group = PhormiTabGroupPolicy.badge(state.group, state.groupMembers)
         return Visibility(
             top = chrome,
             bottom = bottom,
@@ -79,11 +101,9 @@ object PhormiBrowserChrome {
             // not remove them (it only owns Back/Forward on phones).
             topAi = browsing && state.wide,
             topDownloads = browsing && state.wide && state.activeDownloads > 0,
-            // Inside the address field, so it survives on a phone: the tab strip is
-            // wide-screen only. Hidden for Default, which is where nearly every tab
-            // lives - a permanent "Default" pill is noise the user learns to ignore,
-            // and the moment it changes to a real name is the moment it matters.
-            environmentBadge = browsing && PhormiEnvironmentPolicy.badge(state.environment, state.environmentSupported).visible
+            environmentBadge = browsing && environment.visible,
+            groupBadge = browsing && group.visible,
+            identityRow = browsing && (environment.visible || group.visible)
         )
     }
 

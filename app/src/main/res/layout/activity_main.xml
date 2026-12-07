@@ -90,30 +90,6 @@
                 android:paddingStart="2dp"
                 android:paddingEnd="2dp" />
 
-            <!--
-              Which identity the active tab is browsing as. It sits at the end of the
-              address field because that is chrome a phone always shows: the tab strip
-              is wide-screen only, so a colour on a tab chip would be invisible exactly
-              where the mistake (posting from the wrong account) happens. Hidden for the
-              default environment; tapping it moves this tab to another environment.
-            -->
-            <TextView
-                android:id="@+id/environment_badge"
-                android:clickable="true"
-                android:focusable="true"
-                android:layout_width="wrap_content"
-                android:layout_height="26dp"
-                android:layout_marginEnd="4dp"
-                android:maxWidth="104dp"
-                android:gravity="center"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:singleLine="true"
-                android:ellipsize="end"
-                android:textSize="11sp"
-                android:textColor="@color/phormi_accent"
-                android:background="@drawable/bg_environment_badge"
-                android:visibility="gone" />
         </LinearLayout>
 
         <TextView
@@ -233,6 +209,64 @@
             android:focusable="true"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Ask Phormi AI" />
+    </LinearLayout>
+
+    <!--
+      Who this tab is, said out loud: the environment it browses as and the group it
+      belongs to. Both sit on their own row under the top toolbar rather than inside the
+      address field. A 360dp phone spends 244dp on the top row's fixed buttons, leaving
+      the address field about 112dp - a pill inside it squeezed the URL away, and the URL
+      is what that field is for. As a sibling row each pill gets the width its name needs,
+      and the row itself is gone when both badges are hidden, so a tab in the default
+      environment and no group shows exactly the browser it always showed.
+    -->
+    <LinearLayout
+        android:id="@+id/identity_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/environment_badge"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="Browsing environment"
+            android:layout_width="wrap_content"
+            android:layout_height="24dp"
+            android:layout_marginEnd="6dp"
+            android:maxWidth="160dp"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:textSize="11sp"
+            android:textColor="@color/phormi_accent"
+            android:background="@drawable/bg_environment_badge"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/group_badge"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="Tab group"
+            android:layout_width="wrap_content"
+            android:layout_height="24dp"
+            android:maxWidth="160dp"
+            android:gravity="center"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:textSize="11sp"
+            android:textColor="@color/phormi_secondary"
+            android:background="@drawable/bg_group_badge"
+            android:visibility="gone" />
     </LinearLayout>
 
     <ProgressBar android:id="@+id/page_progress" style="?android:attr/progressBarStyleHorizontal"

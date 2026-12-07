@@ -39,7 +39,7 @@ class TabOverviewSmokeTest {
             .putString("tab_ids", JSONArray(listOf(11, 12, 13, 14)).toString())
             .putString("tab_profiles", JSONArray(listOf("Default", "Default", "Default", "Default")).toString())
             .putInt("active_index", 0).putString("tab_view_mode", "vertical").commit()
-        val group = TabGroupManager(context).create("Work")
+        val group = TabGroupManager(context).create("Work")!!
         TabGroupManager(context).assignTab(group.id, 14)
     }
 
@@ -160,8 +160,8 @@ class TabOverviewSmokeTest {
 
     @Test fun groupManagerPersistsColorOrderMembershipAndPrunesClosedTabs() {
         val manager = TabGroupManager(context)
-        val work = manager.create("Work", 2)
-        val read = manager.create("Reading", 4)
+        val work = manager.create("Work", 2)!!
+        val read = manager.create("Reading", 4)!!
         manager.assignTabs(work.id, listOf(11, 12))
         manager.assignTabs(read.id, listOf(12, 13))
         assertEquals(listOf(11), manager.groupForId(work.id)!!.tabIds)
@@ -178,9 +178,55 @@ class TabOverviewSmokeTest {
         assertEquals(listOf("Reading", "Work"), saved.map { it.name })
         assertEquals(5, saved.first { it.id == work.id }.color)
         assertTrue(saved.first { it.id == work.id }.collapsed)
+        // Pruning drops the closed ids, and a group whose last tab closed is retired:
+        // an empty group is a filter that matches nothing and a badge nobody can reach.
         manager.prune(listOf(14))
         assertEquals(listOf(14), manager.groupForId(work.id)!!.tabIds)
-        assertTrue(manager.groupForId(read.id)!!.tabIds.isEmpty())
+        assertNull(manager.groupForId(read.id))
+        assertEquals(listOf("Work"), manager.list().map { it.name })
+        // A group that has never held a tab is not a husk - it is waiting for its first
+        // member, which is the normal way to build a group.
+        val fresh = manager.create("Someday")!!
+        manager.prune(listOf(14))
+        assertEquals(listOf("Work", "Someday"), manager.list().map { it.name })
+        assertTrue(manager.groupForId(fresh.id)!!.tabIds.isEmpty())
+        // A name that cannot be used is refused with the reason, not silently rewritten
+        // into a second indistinguishable group.
+        assertNull(manager.create("Work"))
+        assertEquals("A group named Work already exists.", PhormiTabGroupPolicy.nameProblem("work", manager.list().map { it.name }))
+        assertEquals("Enter a name for the group.", PhormiTabGroupPolicy.nameProblem("   ", emptyList()))
+    }
+
+    @Test fun browserNamesTheGroupOfTheTabItIsShowing() {
+        prefs.edit()
+            .putString("tab_urls", JSONArray(listOf("https://github.com/", "https://example.com/")).toString())
+            .putString("tab_titles", JSONArray(listOf("GitHub", "Example")).toString())
+            .putString("tab_ids", JSONArray(listOf(21, 22)).toString())
+            .putString("tab_profiles", JSONArray(listOf("Default", "Default")).toString())
+            .putInt("active_index", 0).putString("tab_view_mode", "vertical").commit()
+        val manager = TabGroupManager(context)
+        manager.assignTab(manager.create("Research", 3)!!.id, 21)
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                // The browser says which group the open tab is in, on a surface a phone
+                // actually shows: the tab strip is wide-screen only, so a grouped tab and
+                // an ungrouped tab used to be pixel-identical here.
+                val row = activity.findViewById<View>(R.id.identity_row)
+                val badge = activity.findViewById<TextView>(R.id.group_badge)
+                assertEquals(View.VISIBLE, row.visibility)
+                assertEquals(View.VISIBLE, badge.visibility)
+                assertTrue(badge.text.toString().endsWith("Research"))
+                assertTrue(badge.contentDescription.toString().contains("1 tab"))
+                assertTrue(badge.hasOnClickListeners())
+                // The identity row is a sibling of the top toolbar, not a pill inside the
+                // address field: on a 360dp phone the fixed buttons leave the field about
+                // 112dp, and the URL needs that width more than a badge does.
+                val field = activity.findViewById<View>(R.id.url_toolbar)
+                assertTrue((0 until (field as android.view.ViewGroup).childCount)
+                    .none { field.getChildAt(it).id == R.id.group_badge })
+            }
+        }
     }
 
     @Test fun typedUrlSurvivesImmediateSnapshotAndHomeClearsTheAddress() {

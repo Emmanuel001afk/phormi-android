@@ -16,6 +16,7 @@ import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -149,6 +150,22 @@ class MainActivity : AppCompatActivity() {
     private var fullscreenOwner: Int = -1
     private var contextMenuUrl: String? = null
     private var contextMenuIsImage: Boolean = false
+    /**
+     * The tab the context menu was opened on.
+     *
+     * "Open in new tab" has to know which page it came from to put the new tab in that
+     * page's group; without this the menu only ever produced ungrouped tabs.
+     */
+    private var contextMenuTabId: Int = -1
+    /**
+     * The groups, read once whenever membership changes.
+     *
+     * The strip's rings, the group badge and the three-finger swipe all need the same
+     * picture. The swipe used to build a TabGroupManager per tab inside the touch
+     * handler and re-parse the stored groups each time, so the gesture did more work the
+     * more tabs were open.
+     */
+    private var groupSnapshot = TabGroupManager.Snapshot()
     private var pendingLockedNavigationUrl: String? = null
     private var pendingLockedScopeType: String = PhormiSiteLockManager.SCOPE_TAB
     private var pendingLockedScopeId: String = ""
@@ -297,6 +314,11 @@ class MainActivity : AppCompatActivity() {
             applyBrowserChromeAppearance()
             scheduleTabBudget()
             tabs.forEach { it.webView?.let(::applyLiveWebSettings) }
+            // Groups can be edited on their own screen or in the overview, and neither
+            // reports back here, so the browser re-reads them every time it comes to the
+            // front: a badge or a chip ring that outlives the group it names is a lie
+            // about the tab the user is looking at.
+            refreshGroupLabels()
             updateHomeChromeVisibility()
             // A download left claiming to be active by a dead process is a progress bar
             // that never moves. Hand it back to the service before anything counts it.
@@ -743,8 +765,12 @@ class MainActivity : AppCompatActivity() {
         urlBar = findViewById(R.id.url_bar)
         configureOmnibox()
         findViewById<View>(R.id.btn_site_info).setOnClickListener { showSiteInfo() }
-        // The badge says which identity the open page is using; tapping it changes it.
+        // The identity row says who the open page is: the environment it browses as and
+        // the group it belongs to. Tapping either acts on this tab, because that is what
+        // it is describing.
         findViewById<View>(R.id.environment_badge).setOnClickListener { showEnvironmentSwitcher() }
+        findViewById<View>(R.id.group_badge).setOnClickListener { showGroupActions() }
+        refreshGroupLabels()
         startPageContainer = findViewById(R.id.start_page_container)
         startPageSearch = findViewById(R.id.start_page_search)
         tabCountView = findViewById(R.id.tab_count)
@@ -1798,6 +1824,7 @@ class MainActivity : AppCompatActivity() {
         // A blank active tab (or every tab cleared) is the "empty chrome" state: the
         // refresh control reads as empty and the address field truly is empty.
         val activeUrl = tabs.firstOrNull { it.id == activeTabId }?.currentUrl ?: activeWebView()?.url
+        val activeGroup = groupSnapshot.labelByTab[activeTabId]
         return PhormiBrowserChrome.State(
             onHome = onHome,
             wide = wide,
@@ -1807,7 +1834,9 @@ class MainActivity : AppCompatActivity() {
             splitLocked = splitChromeLocked,
             activeDownloads = activeDownloads,
             environment = activeEnvironmentName(),
-            environmentSupported = isMultiProfileSupported()
+            environmentSupported = isMultiProfileSupported(),
+            group = activeGroup?.name,
+            groupMembers = liveGroupMembers(activeGroup)
         )
     }
 
@@ -1832,6 +1861,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.btn_top_downloads)?.visibility = if (visibility.topDownloads) View.VISIBLE else View.GONE
         updateDownloadBadge()
         updateEnvironmentBadge(visibility)
+        updateGroupBadge(visibility)
+        findViewById<View>(R.id.identity_row)?.visibility = if (visibility.identityRow) View.VISIBLE else View.GONE
         // `visibility.stop` is true exactly when there is a real page to reload:
         // pulling is pointless on the start page and while a load is already running.
         swipeRefresh?.isEnabled = !state.onHome && visibility.stop
@@ -2498,7 +2529,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun activeWebView(): WebView? = tabs.find { it.id == activeTabId }?.webView
 
-    private fun createNewTab(url: String, requestedProfile: String? = null, forceGhost: Boolean = false, requestedId: Int? = null, requestedCreatedAt: Long? = null, restoredStateBase64: String? = null, activate: Boolean = true, deferLoad: Boolean = false) {
+    private fun createNewTab(url: String, requestedProfile: String? = null, forceGhost: Boolean = false, requestedId: Int? = null, requestedCreatedAt: Long? = null, restoredStateBase64: String? = null, activate: Boolean = true, deferLoad: Boolean = false, inheritGroupFrom: Int? = null) {
         val ghostRequested = forceGhost || prefs.getBoolean("ghost_next_tab", false)
         if (ghostRequested) { prefs.edit().putBoolean("ghost_next_tab", false).apply(); createGhostTab(url); return }
         val id = requestedId?.takeIf { it > 0 } ?: nextTabId++
@@ -2511,7 +2542,18 @@ class MainActivity : AppCompatActivity() {
             profileName = if (isMultiProfileSupported()) requested else DEFAULT_PROFILE_NAME,
             deferredUrl = url, savedState = restoredStateBase64, lastKnownUrl = url)
         tabs.add(tab); tabStripContainer.addView(chip)
-        refreshTabIdentity(tab)
+        // A tab born from a page joins the group of the page it came from, which is how a
+        // group grows instead of only ever shrinking. An explicit New tab names no opener
+        // and stays out of every group.
+        val inheritedGroup = PhormiTabGroupPolicy.inheritedGroup(inheritGroupFrom, groupSnapshot.groupIdByTab, tab.isGhost)
+        if (inheritedGroup != null) {
+            TabGroupManager(this).assignTab(inheritedGroup, id)
+            // Reads the groups back once, which rings the new chip and every other tab
+            // that shares the group, and refreshes the badge if this tab is the active one.
+            refreshGroupLabels()
+        } else {
+            refreshTabIdentity(tab)
+        }
         chip.setOnClickListener { switchToTab(id) }
         chip.findViewById<TextView>(R.id.tab_chip_close).setOnClickListener { closeTab(id) }
         if (activate) switchToTab(id) else if (!deferLoad) {
@@ -2536,7 +2578,27 @@ class MainActivity : AppCompatActivity() {
         // Chrome tab strip does.
         tab.chipView.findViewById<TextView>(R.id.tab_chip_title)?.text =
             PhormiBrowserChrome.tabLabel(tab.title, tab.currentUrl)
-        tab.chipView.contentDescription = "${tab.title}, ${PhormiTabOverview.address(tab.currentUrl)}"
+        val label = groupSnapshot.labelByTab[tab.id]
+        val chip = PhormiTabGroupPolicy.chip(label?.name, label?.colorIndex ?: 0)
+        applyChipRing(tab.chipView, chip.tintIndex)
+        // The ring is the visible half; this is the half a screen reader gets.
+        tab.chipView.contentDescription =
+            "${tab.title}, ${PhormiTabOverview.address(tab.currentUrl)}${chip.spokenSuffix}"
+    }
+
+    /**
+     * Rings a tab chip in its group's colour.
+     *
+     * A chip is 30dp tall and already carries an icon, a title and a close button, so
+     * there is no room for a group name in it - but a shared colour is enough to see
+     * which chips belong together, and it is the same colour the group's tabs wear in
+     * the overview and its badge wears in the identity row. Ungrouped chips keep the
+     * plain border, which is what makes the ring mean something.
+     */
+    private fun applyChipRing(chip: View, colorIndex: Int?) {
+        val ring = chip.background?.mutate() as? GradientDrawable ?: return
+        val width = (2 * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        ring.setStroke(width, if (colorIndex == null) PhormiUiColors.border(this) else PhormiUiColors.groupColor(this, colorIndex))
     }
 
     /** Recreate an evicted renderer on demand; dormant tabs contain metadata only. */
@@ -2805,7 +2867,10 @@ class MainActivity : AppCompatActivity() {
         }
         updateTabCount()
         saveTabs()
+        // Dropping the closed tab can empty its group, which retires it: a group with no
+        // tabs left is a filter that matches nothing and a badge that cannot be reached.
         TabGroupManager(this).prune(tabs.map { it.id })
+        refreshGroupLabels()
     }
 
     private fun saveTabs() {
@@ -2891,6 +2956,186 @@ class MainActivity : AppCompatActivity() {
         badge.text = decision.text
         badge.contentDescription = if (shown) decision.description else null
         badge.visibility = if (shown) View.VISIBLE else View.GONE
+    }
+
+    /** How many *open* tabs a group holds, so a badge cannot count tabs that are gone. */
+    private fun liveGroupMembers(label: TabGroupManager.TabGroupLabel?): Int {
+        val groupId = label?.groupId ?: return 0
+        return groupSnapshot.tabIdsByGroup[groupId]?.count { id -> tabs.any { it.id == id } } ?: 0
+    }
+
+    /**
+     * Reads the groups once and refreshes every surface that shows one.
+     *
+     * Called wherever membership changes - a tab created inside a group, assigned,
+     * removed, closed, a group created, deleted or emptied - so no surface can go stale
+     * and claim a tab is in a group it has left.
+     */
+    private fun refreshGroupLabels() {
+        groupSnapshot = TabGroupManager(this).snapshot()
+        tabs.forEach { refreshTabIdentity(it) }
+    }
+
+    /**
+     * Names the group the *active tab* belongs to, next to the environment it browses as.
+     *
+     * Before this, a grouped tab and an ungrouped tab were pixel-identical in the
+     * browser: the only thing that behaved differently was a three-finger swipe. Hidden
+     * when the tab is in no group, which is the ordinary case.
+     */
+    private fun updateGroupBadge(visibility: PhormiBrowserChrome.Visibility) {
+        val badge = findViewById<TextView>(R.id.group_badge) ?: return
+        val label = groupSnapshot.labelByTab[activeTabId]
+        val decision = PhormiTabGroupPolicy.badge(label?.name, liveGroupMembers(label))
+        val shown = visibility.groupBadge && decision.visible
+        badge.text = decision.text
+        badge.contentDescription = if (shown) decision.description else null
+        badge.visibility = if (shown) View.VISIBLE else View.GONE
+        // One colour per group, the same one the strip's rings and the overview's bands
+        // use, so the badge reads as the group it names rather than as decoration.
+        val tint = if (shown && label != null) PhormiUiColors.groupColor(this, label.colorIndex) else PhormiUiColors.secondary(this)
+        badge.setTextColor(tint)
+        (badge.background?.mutate() as? GradientDrawable)?.setStroke(
+            (resources.displayMetrics.density).toInt().coerceAtLeast(1), tint
+        )
+    }
+
+    /**
+     * Tapping the group badge acts on this tab, because that is what it is describing.
+     *
+     * The colours, the task note, the member picker and the order stay on the group
+     * screen, which already does them properly; this links to it instead of growing a
+     * second, weaker copy of it inside the browser.
+     */
+    private fun showGroupActions() {
+        val tab = tabs.firstOrNull { it.id == activeTabId }
+        if (tab == null) {
+            Toast.makeText(this, "Open a tab to group it.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (tab.isGhost) {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Ghost tab")
+                .setMessage("A Ghost tab is forgotten when it closes, so it stays out of every group.")
+                .setNegativeButton("Close", null)
+                .setPositiveButton("Manage groups") { _, _ -> openGroupScreen() }
+                .show()
+            return
+        }
+        val label = groupSnapshot.labelByTab[tab.id]
+        val actions = PhormiTabGroupPolicy.actions(label?.name, liveGroupMembers(label))
+        val note = label?.let { TabGroupManager(this).groupForId(it.groupId)?.taskNote?.trim().orEmpty() }.orEmpty()
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(if (label == null) "Tab groups" else "${label.name} group")
+            .setMessage(
+                if (label == null) "This tab is in no group. Groups keep a task's tabs together: the three-finger swipe cycles them, the overview collects them and a site lock can cover the whole group."
+                else if (note.isEmpty()) "This tab is one of ${liveGroupMembers(label)} in ${label.name}."
+                else "This tab is one of ${liveGroupMembers(label)} in ${label.name}. $note"
+            )
+            .setItems(actions.map { it.label }.toTypedArray()) { _, which -> runGroupAction(actions[which].id, tab.id, label?.groupId) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun runGroupAction(action: String, tabId: Int, groupId: String?) {
+        when (action) {
+            PhormiTabGroupPolicy.ACTION_ADD_TAB, PhormiTabGroupPolicy.ACTION_MOVE_TAB -> showGroupChooserForTab(tabId)
+            PhormiTabGroupPolicy.ACTION_REMOVE_TAB -> {
+                TabGroupManager(this).unassignTab(tabId)
+                refreshGroupLabels(); updateHomeChromeVisibility()
+                Toast.makeText(this, "Removed from its group. The tab stays open.", Toast.LENGTH_SHORT).show()
+            }
+            PhormiTabGroupPolicy.ACTION_CLOSE_GROUP -> if (groupId != null) confirmCloseGroup(groupId)
+            PhormiTabGroupPolicy.ACTION_MANAGE -> openGroupScreen()
+        }
+    }
+
+    private fun openGroupScreen() {
+        startActivity(Intent(this, TabGroupsActivity::class.java))
+    }
+
+    /**
+     * Counts the tabs before it closes them.
+     *
+     * Closing a group from a badge tap is destructive and the group screen already asks
+     * first; a dialog that names what is about to go is the difference between a shortcut
+     * and a trap. The group itself is retired with its last tab.
+     */
+    private fun confirmCloseGroup(groupId: String) {
+        val group = TabGroupManager(this).groupForId(groupId) ?: return
+        val live = group.tabIds.filter { id -> tabs.any { it.id == id } }.distinct()
+        if (live.isEmpty()) {
+            Toast.makeText(this, "${group.name} has no open tabs.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val count = PhormiTabOverview.countLabel(live.size)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Close all tabs in ${group.name}?")
+            .setMessage("$count will be closed. The group goes with them.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Close $count") { _, _ -> closeGroupById(groupId) }
+            .show()
+    }
+
+    /**
+     * Picks the group this tab joins.
+     *
+     * The same choices the overview offers, in the browser, so putting the open tab into
+     * a group does not mean leaving the page to find the overview first.
+     */
+    private fun showGroupChooserForTab(tabId: Int) {
+        val manager = TabGroupManager(this)
+        val groups = manager.list()
+        if (groups.isEmpty()) {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("No groups yet")
+                .setMessage("Create one and this tab will be its first member.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Create a group") { _, _ -> promptNewGroupFor(tabId) }
+                .show()
+            return
+        }
+        val current = groupSnapshot.labelByTab[tabId]?.groupId
+        val labels = groups.map { if (it.id == current) "\u2713  ${it.name}" else it.name }.toMutableList()
+        labels.add("+  Create a group")
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Move this tab to a group")
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which == groups.size) promptNewGroupFor(tabId)
+                else {
+                    manager.assignTab(groups[which].id, tabId)
+                    refreshGroupLabels(); updateHomeChromeVisibility()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun promptNewGroupFor(tabId: Int) {
+        val density = resources.displayMetrics.density
+        val input = EditText(this).apply {
+            hint = "Group name"; setSingleLine()
+            setPadding((4 * density).toInt(), (12 * density).toInt(), (4 * density).toInt(), (12 * density).toInt())
+        }
+        val box = LinearLayout(this).apply {
+            setPadding((20 * density).toInt(), 0, (20 * density).toInt(), 0)
+            addView(input, LinearLayout.LayoutParams(-1, -2))
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("New group").setView(box)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Create and add") { _, _ ->
+                val manager = TabGroupManager(this)
+                val group = manager.create(input.text.toString())
+                if (group == null) {
+                    // A blank or duplicated name is refused with the reason instead of
+                    // being silently rewritten into a second "New group".
+                    val reason = PhormiTabGroupPolicy.nameProblem(input.text.toString(), manager.list().map { it.name })
+                    Toast.makeText(this, reason ?: "That name cannot be used.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                manager.assignTab(group.id, tabId)
+                refreshGroupLabels(); updateHomeChromeVisibility()
+            }.show()
     }
 
     /**
@@ -3359,10 +3604,16 @@ class MainActivity : AppCompatActivity() {
         menu: ContextMenu, v: View, menuInfo: ContextMenu.ContextMenuInfo?
     ) {
         super.onCreateContextMenu(menu, v, menuInfo)
+        // Cleared before the WebView check, so a menu that belongs to something else
+        // cannot reuse the tab the previous menu was opened on.
+        contextMenuTabId = -1
         if (v !is WebView) return
         val result = v.hitTestResult
         contextMenuUrl = null
         contextMenuIsImage = false
+        // Remember the page the menu belongs to: "Open in new tab" puts the new tab in
+        // that page's group, and a menu that did not know its own tab could not.
+        contextMenuTabId = tabs.firstOrNull { it.webView === v }?.id ?: -1
         when (result.type) {
             WebView.HitTestResult.SRC_ANCHOR_TYPE,
             WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
@@ -3397,11 +3648,11 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
             MENU_OPEN_NEW_TAB -> {
-                createNewTab(url)
+                createNewTab(url, inheritGroupFrom = contextMenuTabId)
                 return true
             }
             MENU_OPEN_BACKGROUND_TAB -> {
-                createNewTab(url, activate = false)
+                createNewTab(url, activate = false, inheritGroupFrom = contextMenuTabId)
                 Toast.makeText(this, "Opened in a background tab", Toast.LENGTH_SHORT).show()
                 return true
             }
@@ -4205,7 +4456,13 @@ class MainActivity : AppCompatActivity() {
                 // Popup/new-window requests become normal Phormi tabs. In split view,
                 // the new tab replaces the requesting pane rather than being created
                 // invisibly in the normal host or stealing the other pane.
-                createNewTab(NEW_TAB_URL, requestedProfile = tabs.firstOrNull { it.id == sourceTabId }?.profileName)
+                createNewTab(
+                    NEW_TAB_URL,
+                    requestedProfile = tabs.firstOrNull { it.id == sourceTabId }?.profileName,
+                    // A page that opens a window is doing more of the same task, so the
+                    // new tab joins the group the requesting page is in.
+                    inheritGroupFrom = sourceTabId
+                )
                 val newTab = tabs.lastOrNull() ?: return false
                 resumeDeferredTab(newTab)
                 val newWebView = newTab.webView ?: return false
@@ -4657,21 +4914,31 @@ class MainActivity : AppCompatActivity() {
                     val groupId = data.getStringExtra("group_id").orEmpty()
                     val tabId = data.getIntExtra("tab_id", -1)
                     if (groupId.isNotBlank() && tabId > 0) {
-                        TabGroupManager(this).assignTab(groupId, tabId, tabs.find { it.id == tabId }?.currentUrl.orEmpty())
+                        TabGroupManager(this).assignTab(groupId, tabId)
+                        refreshGroupLabels(); updateHomeChromeVisibility()
                     }
                 }
                 "unassign_group" -> {
                     val tabId = data.getIntExtra("tab_id", -1)
-                    if (tabId > 0) TabGroupManager(this).unassignTab(tabId)
+                    if (tabId > 0) {
+                        TabGroupManager(this).unassignTab(tabId)
+                        refreshGroupLabels(); updateHomeChromeVisibility()
+                    }
                 }
                 "assign_group_many" -> {
                     val groupId = data.getStringExtra("group_id").orEmpty()
                     val ids = (data.getIntArrayExtra("tab_ids") ?: intArrayOf()).filter { id -> tabs.any { it.id == id } }
-                    if (groupId.isNotBlank() && ids.isNotEmpty()) TabGroupManager(this).assignTabs(groupId, ids)
+                    if (groupId.isNotBlank() && ids.isNotEmpty()) {
+                        TabGroupManager(this).assignTabs(groupId, ids)
+                        refreshGroupLabels(); updateHomeChromeVisibility()
+                    }
                 }
                 "unassign_group_many" -> {
                     val ids = (data.getIntArrayExtra("tab_ids") ?: intArrayOf()).filter { id -> tabs.any { it.id == id } }
-                    if (ids.isNotEmpty()) TabGroupManager(this).unassignTabs(ids)
+                    if (ids.isNotEmpty()) {
+                        TabGroupManager(this).unassignTabs(ids)
+                        refreshGroupLabels(); updateHomeChromeVisibility()
+                    }
                 }
                 "open_group" -> openGroupById(data.getStringExtra("group_id").orEmpty())
                 "close_group" -> closeGroupById(data.getStringExtra("group_id").orEmpty())
@@ -4696,6 +4963,8 @@ class MainActivity : AppCompatActivity() {
         val group = TabGroupManager(this).groupForId(groupId) ?: return
         group.tabIds.filter { id -> tabs.any { it.id == id } }.distinct().forEach { id -> closeTab(id) }
         TabGroupManager(this).prune(tabs.map { it.id })
+        // The group is empty now, so pruning retires it; every surface has to agree.
+        refreshGroupLabels(); updateHomeChromeVisibility()
     }
 
     fun openAiFromBottom(view: View) {
@@ -4840,20 +5109,19 @@ class MainActivity : AppCompatActivity() {
             android.view.MotionEvent.ACTION_MOVE -> {
                 if (threeFingerTracking && ev.pointerCount >= 3) {
                     val dx = ev.getX(0) - threeFingerStartX
-                    if (kotlin.math.abs(dx) >= 120f && customView == null) {
-                        val activeIndex = tabs.indexOfFirst { it.id == activeTabId }
-                        if (activeIndex >= 0) {
-                            val groupManager = TabGroupManager(this)
-                            val activeGroup = groupManager.groupForTab(activeTabId)
-                            val pool = if (activeGroup != null) {
-                                tabs.filter { groupManager.groupForTab(it.id)?.id == activeGroup.id }
-                            } else {
-                                tabs
-                            }
-                            val current = pool.indexOfFirst { it.id == activeTabId }
-                            val target = if (dx < 0) current + 1 else current - 1
-                            pool.getOrNull(target)?.let { switchToTab(it.id) }
-                        }
+                    if (kotlin.math.abs(dx) >= PhormiTabGroupPolicy.SWIPE_THRESHOLD_PX && customView == null) {
+                        // Swipe left walks forward through the group, swipe right walks
+                        // back, and both wrap: stopping dead at the last member read as a
+                        // broken gesture rather than a finished one. The groups come from
+                        // the snapshot the browser already holds, so the gesture no longer
+                        // re-parses the stored groups once per tab while a finger moves.
+                        val target = PhormiTabGroupPolicy.swipeTarget(
+                            tabs.map { it.id },
+                            groupSnapshot.groupIdByTab,
+                            activeTabId,
+                            forward = dx < 0
+                        )
+                        if (target != null) switchToTab(target)
                         threeFingerTracking = false
                     }
                 }
@@ -4905,7 +5173,7 @@ class MainActivity : AppCompatActivity() {
         val labels = anchors.map { "${it.label}\n${it.url}" }.toTypedArray()
         AlertDialog.Builder(this).setTitle("Object Anchors").setItems(labels) { _, which ->
             val anchor = anchors[which]
-            createNewTab(anchor.url, anchor.profileName)
+            createNewTab(anchor.url, anchor.profileName, inheritGroupFrom = activeTabId)
             val anchorWebView = activeWebView()
             anchorWebView?.postDelayed({
                 fun retry(remaining: Int) {
@@ -4931,7 +5199,8 @@ class MainActivity : AppCompatActivity() {
         val source = tabs.find { it.id == activeTabId } ?: return
         val currentUrl = source.currentUrl.takeIf { it.startsWith("http") } ?: return
         val originalId = source.id
-        createNewTab(currentUrl, source.profileName, forceGhost = false)
+        // The same page in a second pane is the same task, so it stays in the group.
+        createNewTab(currentUrl, source.profileName, forceGhost = false, inheritGroupFrom = source.id)
         val duplicateId = activeTabId
         if (duplicateId == originalId || tabs.none { it.id == duplicateId }) return
         splitTopTabId = originalId
@@ -5491,7 +5760,7 @@ class MainActivity : AppCompatActivity() {
                     .put("profile", tabs.find { it.id == activeTabId }?.profileName ?: DEFAULT_PROFILE_NAME)
                 "open_url" -> {
                     val url = command.optString("url").trim()
-                    if (url.startsWith("http")) { createNewTab(url); JSONObject().put("ok", true) }
+                    if (url.startsWith("http")) { createNewTab(url, inheritGroupFrom = activeTabId); JSONObject().put("ok", true) }
                     else JSONObject().put("ok", false).put("error", "bad_url")
                 }
                 "new_tab" -> { createNewTab(NEW_TAB_URL); JSONObject().put("ok", true) }

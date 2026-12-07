@@ -25,15 +25,24 @@ installed WebView provider either has or does not. Phormi asks
 
 | Surface | What it says |
 | --- | --- |
-| Address bar, at the end of the field | `◎ Work` while the active tab is not in `Default`. Tap to move this tab. |
+| Identity row, under the address bar | `◎ Work` while the active tab is not in `Default`. Tap to move this tab. |
 | Browsing environments screen | One row per environment: open tab count, when it was last used, and `new tabs use this` on the selected one. |
 | Tab overview | Each card names its environment in **every** layout, including the default list, and search matches it. |
 | Menu | `◎  Browsing environments` opens the screen above. |
 
-The badge lives in the address bar rather than on a tab chip on purpose. The tab
-strip is wide-screen chrome: on a phone it is not shown at all, so a colour on a
-chip would be invisible exactly where the mistake happens - acting on a page that
-is already open under an identity the user did not mean.
+The badge lives on the **identity row** under the address bar rather than on a tab
+chip on purpose. The tab strip is wide-screen chrome: on a phone it is not shown at
+all, so a colour on a chip would be invisible exactly where the mistake happens -
+acting on a page that is already open under an identity the user did not mean.
+
+It does not live inside the address field either, which is where the first version
+of it sat. A 360dp phone spends 244dp of the top row on fixed buttons - back,
+forward, refresh, the tab count and the menu - leaving the address field about
+112dp. A pill in there took width from the one thing that field is for, and the tab
+group's badge, which shares the row, would have taken what was left. As a sibling
+row each identity gets the width its name needs and the URL keeps its field. The row
+is `gone` while both badges are hidden, so a tab in `Default` and in no group shows
+exactly the browser it showed before either feature existed.
 
 The overview's list is the default layout, and it used to drop its status line
 entirely to stay compact - so a tab's environment was invisible there by default, and
@@ -163,7 +172,9 @@ Kotlin with no Android imports, so all of it is pinned by
 or to the stored tab session: it lists, creates, applies, dates, counts and deletes.
 `TabEnvironmentActivity` and the browser chrome only render what those two decide.
 
-`tools/audit_environment.py` guards the shape: one list implementation, the badge in
-the address bar and gated on the active tab, a delete that counts before it confirms,
+`tools/audit_environment.py` guards the shape: one list implementation, the badge on
+the identity row (a sibling of the top toolbar, never inside the address field it
+would squeeze and never inside the wide-screen-only tab strip) and gated on the
+active tab, a delete that counts before it confirms,
 the launcher going through the shared address policy, the keys named in one place,
 and no `text =` assignment inside an `EditText` initializer.
