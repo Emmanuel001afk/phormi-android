@@ -69,8 +69,50 @@ if not (ROOT / "app/src/androidTest/java/com/uong/phormi/TabOverviewSmokeTest.kt
 for workflow in (".github/workflows/code-quality.yml", ".github/workflows/build-apk.yml"):
     if "audit_tabs.py" not in read(ROOT / workflow):
         errors.append(f"{workflow} must run audit_tabs.py")
+def slice_from(text, signature, *ends):
+    """A member's source, from its signature to the next one."""
+    if signature not in text:
+        errors.append(f"missing {signature[:52]}")
+        return ""
+    rest = text[text.index(signature):]
+    cut = len(rest)
+    for end in ends:
+        found = rest.find(end, 10)
+        if found >= 0:
+            cut = min(cut, found)
+    return rest[:cut]
+
+# A suspended tab that is refused its page keeps the page. Blanking it lost the address, the
+# title and the search, and the next save captured the empty renderer over the snapshot.
+resume_policy = read(SRC / "PhormiTabResumePolicy.kt")
+for token in ("fun afterRefusal", "fun endsTheResume", "REASON_REFUSED", "MESSAGE_REFUSED"):
+    if token not in resume_policy:
+        errors.append(f"PhormiTabResumePolicy must decide {token}")
+if "var resumingUrl: String? = null" not in main:
+    errors.append("a tab must remember the address it is being resumed on")
+if "tab.resumingUrl = target" not in main:
+    errors.append("resumeDeferredTab must mark the attempt before it requests the page")
+if "PhormiTabResumePolicy.afterRefusal(tab.resumingUrl, blockedUrl)" not in main:
+    errors.append("a blocked main-frame request must ask the policy before blanking a tab")
+if "if (!awaitingDecision) owner?.savedState = null" not in main:
+    errors.append("an empty blocked response must not drop the navigation snapshot")
+if not (ROOT / "app/src/test/java/com/uong/phormi/PhormiTabResumePolicyTest.kt").is_file():
+    errors.append("missing unit test PhormiTabResumePolicyTest.kt")
+resumed = slice_from(main, "private fun resumeDeferredTab(tab: Tab) {", "\n    /**\n     * A resume that was refused")
+if "R.string.new_tab" in resumed:
+    errors.append("a refused resume must not relabel the tab as a New tab")
+if "keepTabSuspended(tab, target, view, builtHere)" not in resumed:
+    errors.append("a refused resume must hand the tab back suspended")
+kept = slice_from(main, "private fun keepTabSuspended(", "\n    private val memoryHandler")
+for token in ("tab.deferredUrl = address", "tab.lastKnownUrl = address", "PhormiTabResumePolicy.REASON_REFUSED"):
+    if token not in kept:
+        errors.append(f"a refused resume must keep {token}")
+for forbidden in ("searchQuery = null", "lastSearchHtml = null", "savedState = null", "R.string.new_tab"):
+    if forbidden in kept:
+        errors.append(f"a refused resume must not destroy {forbidden}")
+
 if errors:
     print("PHORMI TABS AUDIT: FAIL")
     for error in errors: print(" -", error)
     sys.exit(1)
-print("PHORMI TABS AUDIT: PASS (sections, distinct layouts, real groups, durable URL/title identity, compact chrome, phone Home)")
+print("PHORMI TABS AUDIT: PASS (sections, distinct layouts, real groups, durable URL/title identity, a refused resume keeps its page, compact chrome, phone Home)")

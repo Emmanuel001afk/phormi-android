@@ -41,6 +41,23 @@ object PhormiDownloadEngine {
     private const val PREFS = "phormi_downloads_v2"
     private const val KEY_ITEMS = "items"
     private val lock = Any()
+
+    /**
+     * The parsed download list, and the exact preferences string it was parsed from.
+     *
+     * Guarded by [lock]. A read hands back this list instead of parsing the history again; the
+     * source string is compared by identity, because that instance only changes when the key is
+     * written, and comparing a history-sized blob by value would cost roughly what parsing it
+     * costs. Between writes the in-memory list is the live one and may be ahead of disk - see
+     * [PhormiDownloadProgressPolicy] and [flush].
+     */
+    private var cachedRecords: List<Record>? = null
+    private var cachedSource: String? = null
+
+    /** When the snapshot was last written, and whether the in-memory list is ahead of it. Both guarded by [lock]. */
+    private var lastSnapshotAt = 0L
+    private var snapshotBehind = false
+
     private val webRequestHeaders = ConcurrentHashMap<String, Map<String, String>>()
     /** Credentials are deliberately memory-only and disappear when the process exits. */
     private val runtimeHeaders = ConcurrentHashMap<String, Map<String, String>>()
@@ -97,21 +114,42 @@ object PhormiDownloadEngine {
         runtimeHeaders.remove(id)
     }
 
-    fun enqueue(context: Context, webView: WebView?, url: String, contentDisposition: String?, mimeType: String?, userAgentOverride: String? = null, contentLength: Long = -1L) {
-        if (url.isBlank()) return
+    /**
+     * Queue a download and report what became of the request.
+     *
+     * Every path out of this function is spoken aloud by the caller: an address the network
+     * policy refuses and a file that is already on its way used to return silently, which
+     * the browser then announced as "Download queued".
+     */
+    fun enqueue(
+        context: Context,
+        webView: WebView?,
+        url: String,
+        contentDisposition: String?,
+        mimeType: String?,
+        userAgentOverride: String? = null,
+        contentLength: Long = -1L
+    ): PhormiDownloadQueuePolicy.Outcome {
+        if (url.isBlank()) return PhormiDownloadQueuePolicy.Outcome.NotQueued("Cannot download this link")
         if (url.startsWith("blob:", true) || url.startsWith("data:", true)) {
-            // Keep the existing, working blob/data implementation in MainActivity intact.
-            invokeExistingStartDownload(context, url, contentDisposition, mimeType)
-            return
+            // blob: and data: have no HTTP transport. MainActivity's own saver keeps them and
+            // reports for itself, so there is nothing left for the caller to say.
+            return if (handToLocalDownload(context, url, contentDisposition, mimeType)) {
+                PhormiDownloadQueuePolicy.Outcome.Delegated
+            } else {
+                PhormiDownloadQueuePolicy.Outcome.NotQueued("Cannot download this link")
+            }
         }
-        if (!PhormiDownloadRequestPolicy.isHttpUrl(url)) return
+        if (!PhormiDownloadRequestPolicy.isHttpUrl(url)) {
+            return PhormiDownloadQueuePolicy.Outcome.NotQueued("Cannot download this link safely")
+        }
         val browserPrefs = context.getSharedPreferences(PhormiBrowserPreferences.STORE, Context.MODE_PRIVATE)
         val cleartextReach = PhormiDownloadRequestPolicy.addressReach(
             url,
             browserPrefs.getStringSet(PhormiNetworkPolicy.KEY_CLEARTEXT_HOSTS, emptySet()).orEmpty(),
             browserPrefs.getBoolean(PhormiNetworkPolicy.KEY_ALLOW_LAN_HTTP, true)
         )
-        if (!cleartextReach.allowed) return
+        if (!cleartextReach.allowed) return PhormiDownloadQueuePolicy.Outcome.Refused(cleartextReach.reason)
         val userAgent = userAgentOverride?.takeIf { it.isNotBlank() }
             ?: webView?.settings?.userAgentString?.takeIf { it.isNotBlank() }
             ?: WebSettings.getDefaultUserAgent(context)
@@ -151,11 +189,32 @@ object PhormiDownloadEngine {
                 normalizeSourceUrl(it.sourceUrl) == sourceKey &&
                     it.state in setOf(State.QUEUED, State.RUNNING, State.PAUSED)
             }
-            if (existingActive != null) return
+            if (existingActive != null) {
+                return PhormiDownloadQueuePolicy.Outcome.AlreadyDownloading(existingActive.title)
+            }
             save(context, record)
             runtimeHeaders[id] = requestHeaders
         }
         start(context, ACTION_ENQUEUE, id)
+        return PhormiDownloadQueuePolicy.Outcome.Queued
+    }
+
+    /**
+     * Hand stranded records back to the transfer service, and report how many that was.
+     *
+     * Android does not always restart a sticky foreground service after the process dies,
+     * and a record left claiming an active transfer would otherwise sit on the Downloads
+     * screen as a progress bar that never moves while the browser badge keeps counting it.
+     * Resume is a Range request against the partial file, so re-attaching costs no
+     * re-downloaded bytes. Called from a foreground screen only: starting a foreground
+     * service is refused from the background on Android 12+, and [start] would then have to
+     * mark the record failed.
+     */
+    fun reconcileInterrupted(context: Context): Int {
+        val serviceLive = PhormiDownloadService.isLive
+        val stranded = records(context).filter { PhormiDownloadResumePolicy.isStranded(it.state.name, serviceLive) }
+        stranded.forEach { start(context, ACTION_ENQUEUE, it.id) }
+        return stranded.size
     }
 
     fun items(context: Context): List<Item> = records(context).map {
@@ -261,21 +320,35 @@ object PhormiDownloadEngine {
         }
     }
 
-    private fun invokeExistingStartDownload(context: Context, url: String, cd: String?, mime: String?) {
-        val activity = context as? MainActivity ?: return
-        runCatching {
-            val method = MainActivity::class.java.getDeclaredMethod(
-                "startDownload", String::class.java, String::class.java, String::class.java
-            )
-            method.isAccessible = true
-            method.invoke(activity, url, cd, mime)
-        }
+    /**
+     * Hand a blob:/data: download to the browser's own saver.
+     *
+     * This used to reach `startDownload` by reflection on a three-argument signature. That
+     * signature does not exist: the function takes six parameters with defaults, which
+     * Kotlin compiles to one full-arity method plus a synthetic bridge, so the lookup threw
+     * and `runCatching` swallowed it - the branch reported nothing and saved nothing.
+     */
+    private fun handToLocalDownload(context: Context, url: String, cd: String?, mime: String?): Boolean {
+        val activity = context as? MainActivity ?: return false
+        return runCatching { activity.startLocalDownload(url, cd, mime) }.isSuccess
     }
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun records(context: Context): List<Record> = synchronized(lock) {
-        val array = runCatching { JSONArray(prefs(context).getString(KEY_ITEMS, "[]") ?: "[]") }.getOrElse { JSONArray() }
+    private fun records(context: Context): List<Record> = synchronized(lock) { loadLocked(context) }
+
+    /**
+     * The download list, parsed at most once per stored snapshot. Callers hold [lock].
+     *
+     * Only this engine writes the key, so the cached list stays the live one until something
+     * writes it again - including the progress reports that are waiting for the heartbeat in
+     * [PhormiDownloadProgressPolicy].
+     */
+    private fun loadLocked(context: Context): List<Record> {
+        val stored = prefs(context).getString(KEY_ITEMS, "[]") ?: "[]"
+        val cached = cachedRecords
+        if (cached != null && stored === cachedSource) return cached
+        val array = runCatching { JSONArray(stored) }.getOrElse { JSONArray() }
         val out = mutableListOf<Record>()
         var hadPersistedSecrets = false
         for (i in 0 until array.length()) {
@@ -304,22 +377,70 @@ object PhormiDownloadEngine {
             )
         }
         val result = out.filter { it.id.isNotBlank() }
-        if (hadPersistedSecrets) write(context, result)
-        result
+        return if (hadPersistedSecrets) {
+            // A credential an older build persisted is stripped on the way in and the cleaned
+            // list goes straight back to disk. That write is never throttled.
+            writeLocked(context, result)
+            result
+        } else {
+            cachedRecords = result
+            cachedSource = stored
+            result
+        }
     }
 
-    internal fun save(context: Context, record: Record) = synchronized(lock) {
-        val list = records(context).toMutableList()
-        val index = list.indexOfFirst { it.id == record.id }
-        if (index >= 0) list[index] = record else list += record
-        write(context, list)
+    /** Add or replace one row, durably. */
+    internal fun save(context: Context, record: Record) {
+        store(context, record, PhormiDownloadProgressPolicy.Change.OUTCOME)
     }
 
     internal fun remove(context: Context, id: String) = synchronized(lock) {
-        write(context, records(context).filterNot { it.id == id })
+        writeLocked(context, loadLocked(context).filterNot { it.id == id })
     }
 
-    private fun write(context: Context, list: List<Record>) {
+    /**
+     * Put the snapshot on disk if the in-memory list is ahead of it.
+     *
+     * Progress reports wait for the heartbeat on purpose, so the moments that are about to stop
+     * watching - the transfer service going away - flush first. A killed process is not covered
+     * and does not need to be: resume reads the length of the partial file, not this snapshot.
+     */
+    internal fun flush(context: Context) {
+        synchronized(lock) {
+            if (!snapshotBehind) return
+            val list = cachedRecords ?: return
+            writeLocked(context, list)
+        }
+    }
+
+    /**
+     * Replace one row in the in-memory list, then write the snapshot only if this is a change
+     * disk cannot wait for.
+     */
+    private fun store(context: Context, record: Record, change: PhormiDownloadProgressPolicy.Change) {
+        synchronized(lock) {
+            val list = loadLocked(context).toMutableList()
+            val index = list.indexOfFirst { it.id == record.id }
+            if (index >= 0) list[index] = record else list += record
+            cachedRecords = list
+            val now = System.currentTimeMillis()
+            if (PhormiDownloadProgressPolicy.mustWriteNow(change, lastSnapshotAt, now)) {
+                writeLocked(context, list)
+            } else {
+                snapshotBehind = true
+            }
+        }
+    }
+
+    /**
+     * Serialize [list] into the preferences snapshot. Callers hold [lock], and this is the only
+     * place the key is written.
+     *
+     * `apply()` keeps the disk part off this thread; the serialized string becomes the cache's
+     * source immediately, because that is the instance a later read gets back. Any write re-arms
+     * the progress heartbeat, since it carries the latest progress with it.
+     */
+    private fun writeLocked(context: Context, list: List<Record>) {
         val array = JSONArray()
         list.forEach { r ->
             val headers = JSONObject()
@@ -340,31 +461,67 @@ object PhormiDownloadEngine {
                 .put("etag", r.etag ?: "")
                 .put("lastModified", r.lastModified ?: ""))
         }
-        prefs(context).edit().putString(KEY_ITEMS, array.toString()).apply()
+        val snapshot = array.toString()
+        prefs(context).edit().putString(KEY_ITEMS, snapshot).apply()
+        cachedRecords = list
+        cachedSource = snapshot
+        lastSnapshotAt = System.currentTimeMillis()
+        snapshotBehind = false
     }
 
     internal fun updateState(context: Context, id: String, state: State, error: String? = null) {
-        val current = record(context, id) ?: return
-        save(context, current.copy(state = state, error = error))
+        mutate(context, id, PhormiDownloadProgressPolicy.Change.OUTCOME) { current ->
+            current.copy(state = state, error = error)
+        }
         if (state == State.COMPLETED || state == State.CANCELLED) forgetRuntimeHeaders(id)
     }
 
+    /**
+     * Report the bytes moved so far.
+     *
+     * This is display state: the Downloads screen, the browser badge and the transfer
+     * notification all read the in-memory list, so the numbers still move on every tick, while
+     * disk sees them on the heartbeat in [PhormiDownloadProgressPolicy] instead of on every tick.
+     */
     internal fun updateProgress(context: Context, id: String, downloaded: Long, total: Long) {
-        val current = record(context, id) ?: return
-        save(context, current.copy(downloaded = downloaded, total = total, error = null))
+        mutate(context, id, PhormiDownloadProgressPolicy.Change.PROGRESS) { current ->
+            current.copy(downloaded = downloaded, total = total, error = null)
+        }
     }
 
     internal fun updateUri(context: Context, id: String, uri: String, total: Long) {
-        val current = record(context, id) ?: return
-        save(context, current.copy(localUri = uri, total = total))
+        mutate(context, id, PhormiDownloadProgressPolicy.Change.OUTCOME) { current ->
+            current.copy(localUri = uri, total = total)
+        }
     }
+
     internal fun updateValidators(context: Context, id: String, etag: String?, lastModified: String?) {
-        val current = record(context, id) ?: return
         if (etag.isNullOrBlank() && lastModified.isNullOrBlank()) return
-        save(context, current.copy(
-            etag = etag?.takeIf { it.isNotBlank() } ?: current.etag,
-            lastModified = lastModified?.takeIf { it.isNotBlank() } ?: current.lastModified
-        ))
+        mutate(context, id, PhormiDownloadProgressPolicy.Change.OUTCOME) { current ->
+            current.copy(
+                etag = etag?.takeIf { it.isNotBlank() } ?: current.etag,
+                lastModified = lastModified?.takeIf { it.isNotBlank() } ?: current.lastModified
+            )
+        }
+    }
+
+    /**
+     * Change one row under a single lock acquisition.
+     *
+     * The old shape read the row and then saved it, which took the lock twice and parsed the
+     * whole history twice for every progress tick - while the UI thread waits on that same lock
+     * for the badge and for the Downloads screen's poll.
+     */
+    private fun mutate(
+        context: Context,
+        id: String,
+        change: PhormiDownloadProgressPolicy.Change,
+        transform: (Record) -> Record
+    ) {
+        synchronized(lock) {
+            val current = loadLocked(context).firstOrNull { it.id == id } ?: return
+            store(context, transform(current), change)
+        }
     }
 
 
@@ -428,6 +585,12 @@ class PhormiDownloadService : Service() {
             service.handleControl(action, id)
             return true
         }
+
+        /**
+         * Whether a transfer worker can exist in this process. Read-only: unlike [dispatch]
+         * it performs nothing, so a caller can ask before deciding to hand work over.
+         */
+        val isLive: Boolean get() = live != null
     }
 
     private val executor = Executors.newCachedThreadPool()
@@ -576,6 +739,16 @@ class PhormiDownloadService : Service() {
                 if (activeCalls[id]?.isCanceled() == true && cancelSignals[id] == Control.NONE) {
                     continue
                 }
+                // Not every I/O failure is a dropped connection. A full disk, an unwritable
+                // Downloads folder and a redirect loop cannot be waited out: retrying them
+                // every three seconds keeps a foreground service alive for a transfer that
+                // is already over, and tells the user the network is the problem.
+                val permanent = PhormiDownloadFailurePolicy.classify(network)
+                if (permanent != null) {
+                    PhormiDownloadEngine.updateState(this, id, PhormiDownloadEngine.State.FAILED, permanent.reason)
+                    PhormiNotificationManager.post(this, PhormiNotificationManager.CHANNEL_DOWNLOADS, 6000 + id.hashCode(), "Download failed", permanent.reason, Intent(this, DownloadsActivity::class.java))
+                    return
+                }
                 // A broken mobile/Wi-Fi connection is not a permanent failure. Keep the row in
                 // a waiting state and retry quietly until the user pauses or cancels it.
                 attempts = 0
@@ -678,7 +851,7 @@ class PhormiDownloadService : Service() {
                     output.use { out ->
                         val buffer = ByteArray(64 * 1024)
                         var downloaded = actualStart
-                        var lastPersist = System.currentTimeMillis()
+                        var lastReport = System.currentTimeMillis()
                         while (true) {
                             when (cancelSignals[record.id]) {
                                 Control.CANCEL -> throw CancelException()
@@ -691,8 +864,8 @@ class PhormiDownloadService : Service() {
                             out.write(buffer, 0, read)
                             downloaded += read
                             val now = System.currentTimeMillis()
-                            if (now - lastPersist >= 350L) {
-                                lastPersist = now
+                            if (now - lastReport >= PhormiDownloadProgressPolicy.TICK_MS) {
+                                lastReport = now
                                 PhormiDownloadEngine.updateProgress(this, record.id, downloaded, total)
                                 refreshNotification()
                             }
@@ -784,7 +957,14 @@ class PhormiDownloadService : Service() {
         }
         val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         if (!dir.exists()) dir.mkdirs()
-        return File(dir, record.title).toURI().toString()
+        // From Android 10 the name goes to MediaStore, which resolves a collision itself.
+        // Here the engine writes into the public folder directly, so a name that is already
+        // taken would truncate a file the user did not ask to replace.
+        val name = PhormiDownloadNamingPolicy.uniqueFileName(
+            record.title,
+            PhormiDownloadNamingPolicy.takenAmong(dir.list()?.toList().orEmpty())
+        ) ?: return null
+        return File(dir, name).toURI().toString()
     }
 
     private fun openOutput(uriString: String, append: Boolean): java.io.OutputStream {
@@ -879,6 +1059,9 @@ class PhormiDownloadService : Service() {
     private fun maybeStop() {
         val active = PhormiDownloadEngine.items(this).any { it.state == PhormiDownloadEngine.State.RUNNING || it.state == PhormiDownloadEngine.State.QUEUED }
         if (!active) {
+            // Nothing is transferring any more, so the snapshot should not be left behind the
+            // in-memory list when the service goes away.
+            PhormiDownloadEngine.flush(this)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -899,6 +1082,8 @@ class PhormiDownloadService : Service() {
 
     override fun onDestroy() {
         if (live === this) live = null
+        // The last progress reports may still be waiting for the heartbeat.
+        PhormiDownloadEngine.flush(this)
         executor.shutdownNow()
         super.onDestroy()
     }

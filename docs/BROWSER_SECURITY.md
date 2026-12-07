@@ -11,6 +11,11 @@ consent before the transfer is queued. A public HTTP host is remembered only aft
 explicitly chooses Continue. Private-network addresses remain available; the local-network
 setting only controls their label in site information.
 
+Cancelling the warning costs a suspended tab nothing but the page it was asking for: it
+stays suspended with its address, title, search and navigation snapshot, and tapping it
+asks again (`PhormiTabResumePolicy`). Only a navigation with no page behind it - an address
+typed into a live tab - becomes a New tab.
+
 ## Browser Lock PIN
 
 New local PINs must be 8–64 ASCII digits. Phormi stores a random-salted

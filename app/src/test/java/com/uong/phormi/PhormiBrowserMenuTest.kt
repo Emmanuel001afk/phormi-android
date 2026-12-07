@@ -57,8 +57,9 @@ class PhormiBrowserMenuTest {
         loading: Boolean = false,
         desktopSite: Boolean = false,
         canGoForward: Boolean = false,
-        page: String = "example.com"
-    ) = PhormiBrowserMenu.State(blankPage, loading, desktopSite, canGoForward, page)
+        page: String = "example.com",
+        canToggleDesktop: Boolean = true
+    ) = PhormiBrowserMenu.State(blankPage, loading, desktopSite, canGoForward, page, canToggleDesktop)
 
     /** The quick sheet: five page actions, a short list, and the door into the catalogue. */
     @Test fun `quick sheet leads with the page actions`() {
@@ -139,6 +140,22 @@ class PhormiBrowserMenuTest {
         for (name in listOf("OPEN_TAB_OVERVIEW", "OPEN_HISTORY", "OPEN_DOWNLOADS", "OPEN_FULL_MENU"))
             assertTrue("the browser must route PhormiBrowserMenu.$name", "PhormiBrowserMenu.$name ->" in main)
         assertTrue("the catalogue door must open MenuActivity", "openFullMenu()" in main)
+    }
+
+    @Test fun `desktop row is inert when there is no website to switch`() {
+        val live = PhormiBrowserMenu.items(state()).first { it.id == "desktop" }
+        assertTrue("a real page can switch layout", live.enabled)
+        assertNull(live.hint)
+        assertTrue("the row states this page's own mode", live.label.endsWith("Off"))
+        assertTrue(PhormiBrowserMenu.items(state(desktopSite = true)).first { it.id == "desktop" }.label.endsWith("On"))
+        val blank = PhormiBrowserMenu.items(
+            state(blankPage = true, desktopSite = true, canToggleDesktop = false)
+        ).first { it.id == "desktop" }
+        assertFalse("no page, no switch", blank.enabled)
+        assertFalse("the global default must not be shown as this page's state", blank.label.contains("\u00b7"))
+        assertNotNull("TalkBack must hear why the row is inert", blank.hint)
+        // Only that one row gives up: New tab, Ghost mode and the catalogue still work.
+        assertEquals(1, PhormiBrowserMenu.items(state(canToggleDesktop = false)).count { !it.enabled })
     }
 
     @Test fun `settings copy is derived from the sheet, not written by hand`() {

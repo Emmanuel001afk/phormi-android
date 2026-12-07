@@ -116,7 +116,9 @@ class PhormiBrowserSettingsActivity : AppCompatActivity() {
                     .apply()
             }
         })
-        description(content, "The Desktop site menu item switches the current website between desktop and mobile. Changing this default clears per-site choices and reloads open websites when you return to the browser.")
+        description(content, "The Desktop site menu item switches the current website between desktop and mobile. A desktop page is laid out at its full desktop width and scaled to fit the screen, so Website text size above is what makes it comfortable to read. Changing this default clears per-site choices and reloads open websites when you return to the browser.")
+        button(content, siteChoicesLabel()) { showSiteChoices() }
+        description(content, "A website you switched with the Desktop site menu item keeps that layout until you let it follow the default again.")
 
         section(content, "Tabs and sessions")
         button(content, "Live page budget · ${PhormiBrowserPreferences.liveTabBudget(this)}") {
@@ -156,6 +158,58 @@ class PhormiBrowserSettingsActivity : AppCompatActivity() {
         setTextColor(PhormiUiColors.secondary(this@PhormiBrowserSettingsActivity))
         setPadding(dp(4), dp(6), dp(4), dp(8))
         root.addView(this)
+    }
+
+    /**
+     * The websites that keep their own layout. The toggle in the browser menu writes these
+     * sets; this screen is where they can be seen and undone, because a choice that outlives
+     * the tab it was made in should not be invisible.
+     */
+    private fun siteChoices(): List<PhormiDesktopMode.SiteException> = PhormiDesktopMode.siteExceptions(
+        prefs.getStringSet(PhormiDesktopMode.KEY_DESKTOP_HOSTS, emptySet()).orEmpty(),
+        prefs.getStringSet(PhormiDesktopMode.KEY_MOBILE_HOSTS, emptySet()).orEmpty()
+    )
+
+    private fun siteChoicesLabel(): String {
+        val count = siteChoices().size
+        return if (count == 0) "Per-site choices · None" else "Per-site choices · $count"
+    }
+
+    /** Store both sets and let open tabs re-resolve when the browser is resumed. */
+    private fun writeSiteChoices(desktop: Set<String>, mobile: Set<String>) {
+        prefs.edit()
+            .putStringSet(PhormiDesktopMode.KEY_DESKTOP_HOSTS, desktop)
+            .putStringSet(PhormiDesktopMode.KEY_MOBILE_HOSTS, mobile)
+            .putBoolean(PhormiDesktopMode.KEY_POLICY_DIRTY, true)
+            .apply()
+        recreate()
+    }
+
+    private fun showSiteChoices() {
+        val choices = siteChoices()
+        val builder = AlertDialog.Builder(this).setTitle("Per-site choices")
+        if (choices.isEmpty()) {
+            builder.setMessage("No website is excepted yet. Switch one with the Desktop site item in the browser menu and it will be listed here.")
+                .setPositiveButton("OK", null)
+        } else {
+            builder.setMessage("These websites keep their own layout instead of the default above. Tap one to let it follow the default again.")
+                .setItems(choices.map {
+                    "${it.host} · ${if (it.desktop) "Desktop site" else "Mobile site"}"
+                }.toTypedArray()) { _, index ->
+                    val host = choices[index].host
+                    val (desktop, mobile) = PhormiDesktopMode.removeHost(
+                        host,
+                        prefs.getStringSet(PhormiDesktopMode.KEY_DESKTOP_HOSTS, emptySet()).orEmpty(),
+                        prefs.getStringSet(PhormiDesktopMode.KEY_MOBILE_HOSTS, emptySet()).orEmpty()
+                    )
+                    android.widget.Toast.makeText(
+                        this, "$host follows the default again", android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    writeSiteChoices(desktop, mobile)
+                }
+                .setNegativeButton("Clear all") { _, _ -> writeSiteChoices(emptySet(), emptySet()) }
+        }
+        builder.show()
     }
 
     private fun button(root: LinearLayout, label: String, action: () -> Unit) {

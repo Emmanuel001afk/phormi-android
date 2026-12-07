@@ -51,6 +51,31 @@ device access, private tabs, local search results, playing media, unsaved edits)
 Discarding still snapshots navigation state and scroll position, and restoring puts
 both back.
 
+## A refused page is not a closed tab
+
+Bringing a suspended tab back needs a renderer and a page request, and either can be
+refused: the user cancels the cleartext warning, the network policy will not route the
+address, or a site lock stays locked. A refusal used to blank the tab. The address became
+`about:blank`, the title became `New Tab`, the search and its rendered results were
+dropped, and because the tab then looked live and empty the next save captured that
+emptiness over the navigation snapshot - so the page was lost twice over, and asking again
+was impossible because there was no address left to ask about.
+
+`PhormiTabResumePolicy` owns the two decisions now. `afterRefusal(resumingAddress,
+refusedAddress)` keeps the tab suspended on its address when a resume was in progress, and
+blanks a tab only for a navigation that was never a resume - an address typed into a live
+tab has no page behind it, so that behaviour is unchanged. `endsTheResume` decides when a
+page start ends the attempt: a blocked main-frame request is answered with an empty local
+response and WebView reports a start for it, so that start neither ends the resume nor
+drops the snapshot the page would come back from.
+
+A tab left suspended this way keeps its address, title, search and snapshot, gives up the
+renderer built for the page that never arrived (a dormant tab holds metadata only), reads
+`Suspended: this address was not opened` in the tab list and diagnostics, and tells the
+user "Address not opened. Tab kept suspended." Tapping the tab asks again.
+`tools/audit_tabs.py` guards the shape: a refused resume must not relabel a tab as a New
+tab, and must not touch its search or its snapshot.
+
 ## Browser chrome
 
 - One top layer, **48dp** high, ordered like Chrome:
@@ -72,5 +97,7 @@ python3 tools/audit_project.py
 gradle testDebugUnitTest
 gradle connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.TabOverviewSmokeTest
 ```
+
+JVM checks cover what a refused resume leaves behind, how the two addresses are matched, and which page starts do and do not end a resume (`PhormiTabResumePolicyTest`).
 
 Device checks cover ordered sections, stale-title repair, filtered bulk selection, distinct layout persistence, immediate URL snapshots, phone Home visibility and compact toolbar height.

@@ -35,13 +35,50 @@ object PhormiDesktopMode {
         return globalDesktop
     }
 
+    /** One website that keeps its own layout instead of following the global default. */
+    data class SiteException(val host: String, val desktop: Boolean)
+
+    /** How a stored host is compared: case-folded, `www.` dropped, no stray spaces. */
+    private fun normalizeStoredHost(host: String): String =
+        host.trim().lowercase(Locale.US).removePrefix("www.")
+
+    /**
+     * The stored per-site choices as display rows, sorted by host.
+     *
+     * Normalized exactly the way [resolve] reads them, and a host that somehow ended up in
+     * both sets is listed once, as mobile - the list has to show what the browser will
+     * actually do, not merely what the preferences happen to contain.
+     */
+    fun siteExceptions(desktopHosts: Set<String>, mobileHosts: Set<String>): List<SiteException> {
+        val off = mobileHosts.map { normalizeStoredHost(it) }.filter { it.isNotBlank() }.toSet()
+        val on = desktopHosts.map { normalizeStoredHost(it) }
+            .filter { it.isNotBlank() && it !in off }.toSet()
+        return (on.map { SiteException(it, true) } + off.map { SiteException(it, false) })
+            .sortedBy { it.host }
+    }
+
+    /**
+     * Drop a host's exception so it follows the global default again, returning the two
+     * sets as they should be stored. Direction does not matter: an exception is an
+     * exception whichever way it leans.
+     */
+    fun removeHost(
+        host: String,
+        desktopHosts: Set<String>,
+        mobileHosts: Set<String>
+    ): Pair<Set<String>, Set<String>> {
+        val normalized = normalizeStoredHost(host)
+        return desktopHosts.filterNot { normalizeStoredHost(it) == normalized }.toSet() to
+            mobileHosts.filterNot { normalizeStoredHost(it) == normalized }.toSet()
+    }
+
     fun toggleHost(
         host: String,
         enabled: Boolean,
         desktopHosts: Set<String>,
         mobileHosts: Set<String>
     ): Pair<Set<String>, Set<String>> {
-        val normalized = host.lowercase(Locale.US).removePrefix("www.")
+        val normalized = normalizeStoredHost(host)
         val on = desktopHosts.toMutableSet()
         val off = mobileHosts.toMutableSet()
         if (enabled) {
@@ -63,30 +100,119 @@ object PhormiDesktopMode {
         )
     }
 
+    /**
+     * Whether "Desktop site" can act on this page at all: a real website, not a blank tab,
+     * not a local page, and not Phormi Search's own renderer (which is mobile-first by
+     * design). The menu row and the toggle share this, so the row can never offer a switch
+     * that the toggle is about to refuse.
+     */
+    fun canToggle(url: String?, localHost: String? = null): Boolean {
+        if (url.isNullOrBlank()) return false
+        if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) return false
+        val host = normalizeHost(url) ?: return false
+        return localHost == null || host != localHost
+    }
+
     fun menuLabel(enabled: Boolean): String =
         if (enabled) "▣  Desktop site · On" else "▣  Desktop site · Off"
 
     /**
-     * Late viewport reconciliation for desktop pages. The primary layout switch is
-     * still applied before navigation; this only repairs pages whose own viewport
-     * meta tag would otherwise force a mobile CSS width after the document loads.
+     * The layout width a desktop page is given: the same 980px fallback Chrome uses.
      *
-     * The viewport must never be wider than the screen. A 1280px layout viewport
-     * scaled down to a 412px phone makes text unreadable and pushes edge controls
-     * off-screen - the "desktop mode hides parts of the page" complaint. Rendering
-     * at the real width keeps Chrome's behaviour: text stays legible, pinch zoom
-     * and the zoom controls remain available, and nothing is clipped.
+     * Chrome's "Request desktop site" switches the author's viewport meta off entirely
+     * (`prefs.viewport_meta_enabled = !is_request_android_desktop_site`), so the page falls
+     * back to the `min-width: 980px` in Chromium's own viewportAndroid.css and overview
+     * scaling fits that to the screen. Chromium did this because of exactly the complaint a
+     * phone-wide viewport causes: "from the user point of view it's just very frustrating
+     * when you click Request Desktop Site and the page reloads to exactly the same thing".
+     * A responsive site asking for `width=device-width` keeps its phone layout whatever the
+     * user agent says, so the desktop user agent and client hints buy nothing on their own.
+     *
+     * WebView exposes no switch for the viewport meta, so the same result is reached from a
+     * document-start script: the author tag is replaced, and a MutationObserver keeps it
+     * replaced for pages that write their own viewport after load.
      */
-    fun viewportScript(): String = """
+    const val DESKTOP_LAYOUT_WIDTH = 980
+
+    /**
+     * Force the desktop layout width, and never let a page forbid zooming out of it.
+     *
+     * Readability is the browser's job, not the viewport's: overview scaling fits the 980px
+     * layout to the screen, the user's text zoom still applies on top of it, and zoom stays
+     * available (Chrome's "force enable zoom") even on pages that ask for a locked viewport.
+     * Runs at document start where WebView supports it, and again after load where it does
+     * not, so both paths end in the same layout.
+     *
+     * @param localHost a host Phormi renders itself, which stays mobile-first whatever the
+     *   global default says. The script is installed once per WebView and outlives any
+     *   single navigation, so it checks the page it is looking at instead of assuming.
+     */
+    fun desktopViewportScript(localHost: String? = null): String {
+        val skipLocal = if (localHost.isNullOrBlank()) "" else
+            "if ((location.hostname || '').toLowerCase() === '${localHost.lowercase(Locale.US)}') return;"
+        return """
         (function(){
-          var dpr = window.devicePixelRatio || 1;
-          var width = Math.round((window.screen.width || 980) / dpr);
-          var content = 'width=' + width + ', initial-scale=1';
-          var m = document.querySelector('meta[name="viewport"]');
-          if (!m) { m = document.createElement('meta'); m.name = 'viewport'; document.head && document.head.appendChild(m); }
-          if (m) m.setAttribute('content', content);
+          $skipLocal
+          var content = 'width=$DESKTOP_LAYOUT_WIDTH, user-scalable=yes, maximum-scale=5';
+          function isViewport(node) {
+            return !!node && node.nodeName === 'META' &&
+              (node.getAttribute('name') || '').toLowerCase() === 'viewport';
+          }
+          function force(node) {
+            if (isViewport(node) && node.getAttribute('content') !== content) {
+              node.setAttribute('content', content);
+            }
+          }
+          function apply() {
+            var meta = document.querySelector ? document.querySelector('meta[name="viewport"]') : null;
+            if (!meta) {
+              var host = document.head || document.documentElement;
+              if (!host) return;
+              meta = document.createElement('meta');
+              meta.setAttribute('name', 'viewport');
+              host.appendChild(meta);
+            }
+            force(meta);
+          }
+          apply();
+          try {
+            var Observer = window.MutationObserver;
+            if (Observer) {
+              new Observer(function(records) {
+                for (var i = 0; i < records.length; i++) {
+                  force(records[i].target);
+                  var added = records[i].addedNodes;
+                  for (var j = 0; added && j < added.length; j++) force(added[j]);
+                }
+              }).observe(document, {
+                childList: true, subtree: true, attributes: true,
+                attributeFilter: ['content', 'name']
+              });
+            }
+          } catch (e) {}
         })();
-    """.trimIndent()
+        """.trimIndent()
+    }
+
+    /**
+     * The `platformVersion` client hint for a desktop session: the device's own kernel
+     * version, shaped the way Chrome on Linux reports it.
+     *
+     * An empty string is a tell. A site that reads `navigator.userAgentData` would see
+     * platform "Linux" with no version next to a desktop user agent, a combination no real
+     * desktop Chrome produces, and device-detection libraries treat that as a spoofed
+     * mobile browser and hand back the phone experience. The kernel version is the honest
+     * value here: it is a Linux kernel, and it is the one this device is running.
+     */
+    fun platformVersion(osVersion: String?): String {
+        val parts = osVersion.orEmpty().split(Regex("[^0-9]+")).filter { it.isNotEmpty() }.take(3)
+        return when (parts.size) {
+            0 -> ""
+            1 -> parts[0] + ".0.0"
+            2 -> parts[0] + "." + parts[1] + ".0"
+            else -> parts[0] + "." + parts[1] + "." + parts[2]
+        }
+    }
 
     /**
      * A rotation fires onConfigurationChanged(orientation|screenSize); the WebView

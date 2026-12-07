@@ -29,7 +29,9 @@ object PhormiBrowserMenu {
         val desktopSite: Boolean,
         val canGoForward: Boolean,
         /** Compact page label for the sheet's header ("example.com", or "New tab"). */
-        val pageLabel: String
+        val pageLabel: String,
+        /** False on a blank tab or a local page, where "Desktop site" has nothing to act on. */
+        val canToggleDesktop: Boolean = true
     )
 
     /** A round button in the page-action row across the top of the sheet. */
@@ -40,7 +42,15 @@ object PhormiBrowserMenu {
      * runs through the same dispatcher the full catalogue uses — or one of the `OPEN_*`
      * screens below.
      */
-    data class Item(val id: String, val label: String, val action: String)
+    data class Item(
+        val id: String,
+        val label: String,
+        val action: String,
+        /** A row that cannot act on this page is dimmed and inert rather than a dead tap. */
+        val enabled: Boolean = true,
+        /** What TalkBack says when the row is inert, so "why not?" is answered out loud. */
+        val hint: String? = null
+    )
 
     /** Actions that open a screen of their own instead of running through the dispatcher. */
     const val OPEN_TAB_OVERVIEW = "open_tab_overview"
@@ -104,15 +114,22 @@ object PhormiBrowserMenu {
         Item("share", "↗  Share page", "share"),
         Item("find", "⌕  Find in page", "find"),
         // The catalogue's own label, so the sheet and the full menu never disagree about
-        // whether desktop mode is on for this page.
-        Item("desktop", PhormiDesktopMode.menuLabel(state.desktopSite), "desktop_mode"),
+        // whether desktop mode is on for this page. On a blank tab there is no page state to
+        // show, so the row drops the "· On/Off" suffix and says why it is inert instead of
+        // reporting the global default as if it belonged to this page.
+        if (state.canToggleDesktop) Item("desktop", PhormiDesktopMode.menuLabel(state.desktopSite), "desktop_mode")
+        else Item(
+            "desktop", "▣  Desktop site", "desktop_mode", enabled = false,
+            hint = "Desktop site. Open a website first, then switch it between desktop and mobile."
+        ),
         Item("pdf", "▤  Print / save PDF", "save_pdf"),
         Item("theme", "◐  Theme & wallpaper", "theme"),
         Item("more", "☰  All browser tools", OPEN_FULL_MENU)
     )
 
     private val summaryState = State(
-        blankPage = false, loading = false, desktopSite = false, canGoForward = false, pageLabel = ""
+        blankPage = false, loading = false, desktopSite = false, canGoForward = false,
+        pageLabel = "", canToggleDesktop = true
     )
 
     /**

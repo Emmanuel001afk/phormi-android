@@ -54,27 +54,117 @@ class PhormiDesktopModeTest {
     }
 
     @Test
+    fun `desktop site can only be toggled on a real website`() {
+        assertTrue(PhormiDesktopMode.canToggle("https://example.com/news"))
+        assertTrue(PhormiDesktopMode.canToggle("http://example.com"))
+        assertFalse("a blank tab has no layout to switch", PhormiDesktopMode.canToggle("about:blank"))
+        assertFalse(PhormiDesktopMode.canToggle(""))
+        assertFalse(PhormiDesktopMode.canToggle(null))
+        assertFalse("a local file is not a website", PhormiDesktopMode.canToggle("file:///sdcard/page.html"))
+        assertFalse("Phormi Search renders its own mobile-first page",
+            PhormiDesktopMode.canToggle("https://phormi.local/search?q=lagos", "phormi.local"))
+        assertTrue(PhormiDesktopMode.canToggle("https://example.com", "phormi.local"))
+    }
+
+    @Test
+    fun `per-site choices are listed the way the browser reads them`() {
+        val rows = PhormiDesktopMode.siteExceptions(
+            setOf("GitHub.com", "www.example.com"), setOf("news.site")
+        )
+        assertEquals(listOf("example.com", "github.com", "news.site"), rows.map { it.host })
+        assertEquals(listOf(true, true, false), rows.map { it.desktop })
+        // A host in both sets is one row, and it is the mobile one - the list has to show
+        // what resolve() will do, not what the preferences happen to contain.
+        val both = PhormiDesktopMode.siteExceptions(setOf("dup.com"), setOf("DUP.com"))
+        assertEquals(1, both.size)
+        assertFalse(both[0].desktop)
+        assertTrue(PhormiDesktopMode.siteExceptions(emptySet(), emptySet()).isEmpty())
+        assertTrue("blank stored hosts are not choices",
+            PhormiDesktopMode.siteExceptions(setOf("  ", "www."), emptySet()).isEmpty())
+    }
+
+    @Test
+    fun `removing a per-site choice drops it whichever way it leaned`() {
+        val (on, off) = PhormiDesktopMode.removeHost(
+            "www.github.com", setOf("github.com", "keep.com"), setOf("news.site")
+        )
+        assertEquals(setOf("keep.com"), on)
+        assertEquals(setOf("news.site"), off)
+        val cleared = PhormiDesktopMode.removeHost("news.site", emptySet(), setOf("NEWS.site"))
+        assertTrue(cleared.first.isEmpty() && cleared.second.isEmpty())
+        // and the host really does follow the default again, in both directions
+        assertFalse(PhormiDesktopMode.resolve("https://github.com/x", false, on, off))
+        assertTrue(PhormiDesktopMode.resolve("https://github.com/x", true, on, off))
+    }
+
+    @Test
     fun `menu label reflects current state`() {
         assertEquals("▣  Desktop site · On", PhormiDesktopMode.menuLabel(true))
         assertEquals("▣  Desktop site · Off", PhormiDesktopMode.menuLabel(false))
     }
 
     @Test
-    fun `viewport reconciliation script is idempotent and local`() {
-        val script = PhormiDesktopMode.viewportScript()
-        assertTrue(script.contains("window.screen.width"))
-        assertTrue(script.contains("meta[name=\"viewport\"]"))
-        assertFalse(script.contains("http://"))
-        assertFalse(script.contains("https://"))
+    fun `desktop pages are laid out at Chrome's desktop width`() {
+        // This is the part that makes the toggle visible. A responsive site keeps its phone
+        // layout while it believes the viewport is a phone's, whatever user agent it was sent,
+        // so the desktop layout width has to be forced: Chromium switches the author's
+        // viewport meta off and the page falls back to its own 980px layout. WebView has no
+        // such switch, so the same width is set from a document-start script instead.
+        assertEquals(980, PhormiDesktopMode.DESKTOP_LAYOUT_WIDTH)
+        val script = PhormiDesktopMode.desktopViewportScript()
+        assertTrue(script.contains("width=${PhormiDesktopMode.DESKTOP_LAYOUT_WIDTH}"))
+        assertFalse("never the phone's own width", script.contains("screen.width"))
+        assertFalse("a 1280px slab was unreadable on a 412px phone", script.contains("width=1280"))
     }
 
     @Test
-    fun `desktop viewport is the real screen width, never a fixed slab`() {
-        // A fixed 1280px viewport scaled into a 412px phone made text unreadable and
-        // pushed edge controls off-screen. The width must come from the device.
-        val script = PhormiDesktopMode.viewportScript()
-        assertTrue(script.contains("initial-scale=1"))
-        assertFalse("no fixed-width slab", script.contains("width=1280"))
+    fun `the desktop viewport keeps zooming available`() {
+        // Overview scaling fits the wide layout to the screen, which makes text small; the
+        // user has to be able to zoom in even on a page that asks for a locked viewport.
+        val script = PhormiDesktopMode.desktopViewportScript()
+        assertTrue(script.contains("user-scalable=yes"))
+        assertTrue(script.contains("maximum-scale=5"))
+        assertFalse(script.contains("user-scalable=no"))
+        assertFalse("the fit-to-screen scale is left to overview mode",
+            script.contains("initial-scale"))
+    }
+
+    @Test
+    fun `the desktop viewport survives a page that rewrites its own`() {
+        val script = PhormiDesktopMode.desktopViewportScript()
+        assertTrue(script.contains("MutationObserver"))
+        assertTrue("a page with no viewport tag gets the desktop one",
+            script.contains("createElement"))
+        assertFalse("local only: never fetches anything", script.contains("http://"))
+        assertFalse("local only: never fetches anything", script.contains("https://"))
+    }
+
+    @Test
+    fun `Phormi's own pages stay mobile-first even with the script installed`() {
+        // The script lives on the WebView, not on one navigation, so it checks the page it
+        // is looking at: the local search renderer must never be laid out at desktop width.
+        val guarded = PhormiDesktopMode.desktopViewportScript("phormi.local")
+        assertTrue(guarded.contains("location.hostname"))
+        assertTrue(guarded.contains("phormi.local"))
+        assertTrue("a website is still widened",
+            guarded.contains("width=${PhormiDesktopMode.DESKTOP_LAYOUT_WIDTH}"))
+        assertFalse("nothing to skip when no local host is given",
+            PhormiDesktopMode.desktopViewportScript().contains("location.hostname"))
+    }
+
+    @Test
+    fun `platform version is reported honestly for a desktop session`() {
+        // An empty platformVersion next to platform "Linux" is a combination no real desktop
+        // Chrome produces, and device-detection libraries read it as a spoofed phone and
+        // hand back the mobile experience anyway. The kernel version is the honest value.
+        // A real Android kernel version: the first three numeric groups, as Chrome on
+        // Linux reports them. "android13" in the string is a vendor tag, not a version.
+        assertEquals("5.15.104", PhormiDesktopMode.platformVersion("5.15.104-android13-8-00001-g0"))
+        assertEquals("4.14.186", PhormiDesktopMode.platformVersion("4.14.186-perf+"))
+        assertEquals("6.1.0", PhormiDesktopMode.platformVersion("6.1"))
+        assertEquals("6.0.0", PhormiDesktopMode.platformVersion("6"))
+        assertEquals("", PhormiDesktopMode.platformVersion(null))
+        assertEquals("", PhormiDesktopMode.platformVersion(""))
     }
 
     @Test

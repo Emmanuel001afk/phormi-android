@@ -99,7 +99,14 @@ class MainActivity : AppCompatActivity() {
         var lastKnownUrl: String = NEW_TAB_URL,
         var documentEpoch: Long = 0,
         var hasDeviceAccess: Boolean = false,
-        var discardReason: String? = null
+        var discardReason: String? = null,
+        /**
+         * The address a suspended tab is being brought back to, for the length of the attempt.
+         *
+         * A resume needs a renderer and a page request, and either can be refused, so the tab
+         * holds its address here until a page really arrives - see [PhormiTabResumePolicy].
+         */
+        var resumingUrl: String? = null
     ) {
         val currentUrl: String get() = PhormiTabOverview.navigationUrl(deferredUrl, lastKnownUrl, webView?.url)
     }
@@ -241,6 +248,13 @@ class MainActivity : AppCompatActivity() {
      */
     private val imageBlockHandlers =
         java.util.WeakHashMap<WebView, androidx.webkit.ScriptHandler>()
+    /**
+     * Document-start scripts that hold a desktop page at the 980px layout width. Kept per
+     * WebView so switching a site back to mobile removes its script instead of leaving the
+     * desktop width behind.
+     */
+    private val desktopViewportHandlers =
+        java.util.WeakHashMap<WebView, androidx.webkit.ScriptHandler>()
     /** One reload per gesture: set when a hold fires, cleared when the fingers lift. */
     private var holdFired = false
     /** Screen position of the finger that started the current gesture. */
@@ -283,6 +297,9 @@ class MainActivity : AppCompatActivity() {
             scheduleTabBudget()
             tabs.forEach { it.webView?.let(::applyLiveWebSettings) }
             updateHomeChromeVisibility()
+            // A download left claiming to be active by a dead process is a progress bar
+            // that never moves. Hand it back to the service before anything counts it.
+            if (PhormiDownloadEngine.reconcileInterrupted(this) > 0) cachedDownloadCountAt = 0L
             downloadBadgeHandler.removeCallbacks(downloadBadgePoll)
             downloadBadgeHandler.post(downloadBadgePoll)
             applyKeepScreenOn(prefs.getBoolean(KEY_KEEP_SCREEN_ON, false))
@@ -668,11 +685,45 @@ class MainActivity : AppCompatActivity() {
     /** Re-run layout at the new width without a navigation. */
     private fun reflowWebView(webView: WebView) {
         runCatching { webView.evaluateJavascript(PhormiDesktopMode.reflowScript(), null) }
-        // The desktop viewport is width-aware, so it is re-applied at the new width.
+        reapplyDesktopViewport(webView)
+    }
+
+    /**
+     * Force the desktop layout width after load.
+     *
+     * This is the fallback path only. Where WebView supports a document-start script the
+     * width is already held for the whole life of the document - including a rotation and
+     * including pages that rewrite their own viewport later - so re-running it here would
+     * only re-layout a page that is already correct.
+     */
+    private fun reapplyDesktopViewport(webView: WebView) {
+        if (desktopViewportHandlers.containsKey(webView)) return
         val url = webView.url.orEmpty()
-        if (url.startsWith("http", true) && isDesktopModeFor(url)) {
-            runCatching { webView.evaluateJavascript(PhormiDesktopMode.viewportScript(), null) }
+        if (!url.startsWith("http", true)) return
+        if (desktopHost(url) == PhormiSearchHistory.HOST || !isDesktopModeFor(url)) return
+        runCatching {
+            webView.evaluateJavascript(
+                PhormiDesktopMode.desktopViewportScript(PhormiSearchHistory.HOST), null
+            )
         }
+    }
+
+    /** Install the desktop layout script once per WebView, before the document is parsed. */
+    private fun registerDesktopViewport(webView: WebView) {
+        if (desktopViewportHandlers.containsKey(webView)) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        runCatching {
+            desktopViewportHandlers[webView] = WebViewCompat.addDocumentStartJavaScript(
+                webView, PhormiDesktopMode.desktopViewportScript(PhormiSearchHistory.HOST),
+                setOf("*")
+            )
+        }
+    }
+
+    /** Undo it, so a page switched back to mobile really gets its own viewport again. */
+    private fun unregisterDesktopViewport(webView: WebView) {
+        val handler = desktopViewportHandlers.remove(webView) ?: return
+        runCatching { handler.remove() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1706,6 +1757,7 @@ class MainActivity : AppCompatActivity() {
             tab.lastSearchHtml = null
             tab.lastKnownUrl = NEW_TAB_URL
             tab.deferredUrl = null
+            tab.resumingUrl = null
             tab.savedState = null
             tab.title = getString(R.string.new_tab)
             refreshTabIdentity(tab)
@@ -2047,18 +2099,38 @@ class MainActivity : AppCompatActivity() {
 
     private fun restoreCancelledHttpNavigation(webView: WebView, blockedUrl: String) {
         val tab = tabs.firstOrNull { it.webView === webView } ?: return
-        if (tab.lastKnownUrl.equals(blockedUrl, ignoreCase = true)) {
-            tab.deferredUrl = null
-            tab.savedState = null
-            tab.lastKnownUrl = NEW_TAB_URL
-            tab.title = getString(R.string.new_tab)
-            tab.searchQuery = null
-            tab.lastSearchHtml = null
-            refreshTabIdentity(tab)
-            if (tab.id == activeTabId) updateStartPageVisibility()
-            saveTabs()
+        when (val refusal = PhormiTabResumePolicy.afterRefusal(tab.resumingUrl, blockedUrl)) {
+            is PhormiTabResumePolicy.Refusal.KeepSuspended ->
+                // The tab was suspended when this resume began, and a suspended tab holds
+                // metadata only: the renderer built for a page that never arrived goes too.
+                keepTabSuspended(tab, refusal.address, webView, builtHere = true)
+            // A navigation that was never a resume has no page behind it, so the tab becomes
+            // a New tab - what the browser has always done here.
+            PhormiTabResumePolicy.Refusal.NewTab ->
+                if (tab.lastKnownUrl.equals(blockedUrl, ignoreCase = true)) {
+                    tab.deferredUrl = null
+                    tab.savedState = null
+                    tab.lastKnownUrl = NEW_TAB_URL
+                    tab.title = getString(R.string.new_tab)
+                    tab.searchQuery = null
+                    tab.lastSearchHtml = null
+                    refreshTabIdentity(tab)
+                    if (tab.id == activeTabId) updateStartPageVisibility()
+                    saveTabs()
+                }
         }
         if (webView === activeWebView()) syncOmnibox()
+    }
+
+    /**
+     * Whether this address is held as cleartext, which is the same test `shouldInterceptRequest`
+     * uses to answer a main-frame request with an empty local response while the user decides.
+     * A page start for such an address is not a page.
+     */
+    private fun awaitingCleartextDecision(url: String?): Boolean {
+        val target = url?.trim().orEmpty()
+        if (target.isBlank()) return false
+        return PhormiNetworkPolicy.isCleartext(target) && !networkReach(target).allowed
     }
 
     private fun networkReach(url: String): PhormiNetworkPolicy.Reach = PhormiNetworkPolicy.reach(
@@ -2465,6 +2537,7 @@ class MainActivity : AppCompatActivity() {
     private fun resumeDeferredTab(tab: Tab) {
         if (tab.webView != null && tab.deferredUrl == null) return
         val target = tab.deferredUrl ?: NEW_TAB_URL
+        val builtHere = tab.webView == null
         val view = tab.webView ?: WebView(this).also { created ->
             if (tab.profileName != DEFAULT_PROFILE_NAME && !PhormiEnvironmentManager.apply(created, tab.profileName)) {
                 created.destroy()
@@ -2486,19 +2559,55 @@ class MainActivity : AppCompatActivity() {
             }
         }
         tab.deferredUrl = null; tab.discardReason = null; tab.lastKnownUrl = target
+        // Set before the page request and before the snapshot restore: a restored page is
+        // requested again by WebView, and that request can be blocked too.
+        tab.resumingUrl = target
         applyDesktopMode(view, isDesktopModeFor(target))
         val restored = tab.savedState?.let { restoreWebViewState(view, it) } == true
         if (!restored && target != NEW_TAB_URL) navigateTopLevel(view, target) {
-            tab.deferredUrl = null
-            tab.lastKnownUrl = NEW_TAB_URL
-            tab.title = getString(R.string.new_tab)
-            tab.searchQuery = null
-            tab.lastSearchHtml = null
-            refreshTabIdentity(tab)
-            if (tab.id == activeTabId) updateStartPageVisibility()
-            saveTabs()
+            keepTabSuspended(tab, target, view, builtHere)
         }
         refreshTabIdentity(tab)
+    }
+
+    /**
+     * A resume that was refused - the user cancelled the cleartext warning, or the network
+     * policy will not route the address - leaves the tab suspended with everything it had.
+     *
+     * Blanking it instead was the old behaviour and it cost the page twice over: the address
+     * and title became a New tab's, the search and its rendered results were dropped, and
+     * because the tab then looked live and empty the next save captured that emptiness over the
+     * navigation snapshot. Refusing a page is not closing a tab, and asking again needs an
+     * address to ask about.
+     *
+     * @param builtHere whether this attempt created the renderer. A dormant tab holds metadata
+     *   only, so a renderer built for a page that never arrived is taken down again.
+     */
+    private fun keepTabSuspended(tab: Tab, address: String, view: WebView?, builtHere: Boolean) {
+        tab.resumingUrl = null
+        tab.deferredUrl = address
+        tab.lastKnownUrl = address
+        tab.discardReason = PhormiTabResumePolicy.REASON_REFUSED
+        if (builtHere && view != null && tab.webView === view) {
+            // The teardown the memory budget uses: detach ownership before stop/destroy.
+            tab.webView = null
+            (view.parent as? ViewGroup)?.removeView(view)
+            unregisterForContextMenu(view)
+            if (pendingCacheRestoreFor?.get() === view) pendingCacheRestoreFor = null
+            imageBlockHandlers.remove(view)
+            desktopViewportHandlers.remove(view)
+            view.stopLoading(); view.destroy()
+        }
+        refreshTabIdentity(tab)
+        if (tab.id == activeTabId) {
+            updateStartPageVisibility()
+            updateNavButtons()
+            updateFavoriteButton()
+            updateRefreshButton()
+            syncOmnibox()
+        }
+        Toast.makeText(this, PhormiTabResumePolicy.MESSAGE_REFUSED, Toast.LENGTH_LONG).show()
+        saveTabs()
     }
 
     private val memoryHandler = Handler(Looper.getMainLooper())
@@ -2540,12 +2649,14 @@ class MainActivity : AppCompatActivity() {
                 val snapshot = saveWebViewState(view)
                 if (snapshot == null && target != NEW_TAB_URL) { tab.discardReason = "Protected: navigation snapshot unavailable"; return }
                 tab.savedState = snapshot; tab.savedScrollY = view.scrollY; tab.deferredUrl = target
+                tab.resumingUrl = null
                 sitePermissions.cancel(view)
                 tab.webView = null // Detach ownership before callbacks from stop/destroy.
                 (view.parent as? ViewGroup)?.removeView(view)
                 unregisterForContextMenu(view)
                 if (pendingCacheRestoreFor?.get() === view) pendingCacheRestoreFor = null
                 imageBlockHandlers.remove(view)
+                desktopViewportHandlers.remove(view)
                 view.stopLoading(); view.destroy()
                 tab.discardReason = "Suspended to release page memory"
                 saveTabs()
@@ -3015,6 +3126,15 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    /**
+     * Entry point for the download engine, which has no HTTP transport for blob: or data:
+     * and hands those back here. Internal rather than reached by reflection: the reflective
+     * lookup used a three-argument signature that this function's defaults never produced.
+     */
+    internal fun startLocalDownload(url: String, contentDisposition: String?, mimeType: String?) {
+        startDownload(url, contentDisposition, mimeType)
+    }
+
     private fun startDownload(
         url: String,
         contentDisposition: String?,
@@ -3049,7 +3169,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val queueDownload = {
-            PhormiDownloadEngine.enqueue(
+            val outcome = PhormiDownloadEngine.enqueue(
                 context = this,
                 webView = webView,
                 url = url,
@@ -3059,7 +3179,13 @@ class MainActivity : AppCompatActivity() {
                 contentLength = contentLength
             )
             updateDownloadBadge()
-            Toast.makeText(this, "Download queued · tap ↓ to follow progress", Toast.LENGTH_LONG).show()
+            // Say what actually happened. A refused address or a file already on its way
+            // used to be announced as "Download queued", which reads as a download that
+            // never arrives. Written as a statement, not a trailing `?.let`: a safe call
+            // would make this lambda Function0<Unit?> and requestLoadUrl takes
+            // Function0<Unit>.
+            val message = PhormiDownloadQueuePolicy.message(outcome)
+            if (message != null) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         }
         // Public HTTP downloads use the same explicit consent as HTTP page loads.
         requestLoadUrl(webView, url, onAllowed = queueDownload)
@@ -3588,6 +3714,9 @@ class MainActivity : AppCompatActivity() {
                 true
             )
         }
+        // Resolved once, outside the settings block: the same answer decides the user
+        // agent, the layout algorithm and whether the desktop layout script is installed.
+        val desktop = isDesktopModeFor(webView.url.orEmpty())
         webView.settings.apply {
             javaScriptEnabled = prefs.getBoolean("security_javascript", true)
             domStorageEnabled = true
@@ -3607,23 +3736,22 @@ class MainActivity : AppCompatActivity() {
             }
             // Let sites that use target="_blank" behave like a real browser tab.
             setSupportMultipleWindows(true)
-            loadWithOverviewMode = true
-            useWideViewPort = true
             setAllowFileAccess(false)
             setAllowContentAccess(true)
             builtInZoomControls = true
             displayZoomControls = false
-            val desktop = isDesktopModeFor(webView.url.orEmpty())
             userAgentString = desktopUserAgent(desktop)
-            // Mobile pages keep their device-width viewport. Desktop pages get a
-            // wide layout viewport and overview scaling so the full desktop page
-            // fits the screen instead of requiring immediate horizontal scrolling.
+            // Wide viewport plus overview scaling for every page: a desktop layout fits the
+            // screen instead of needing immediate horizontal scrolling, and a mobile page's
+            // own device-width viewport is unaffected by it. applyDesktopMode() keeps the
+            // same pair, so the two paths cannot drift apart.
             useWideViewPort = true
             loadWithOverviewMode = true
             layoutAlgorithm = if (desktop) WebSettings.LayoutAlgorithm.NORMAL
             else WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
             applyDesktopUserAgentMetadata(this, desktop)
         }
+        if (desktop) registerDesktopViewport(webView)
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
@@ -3820,7 +3948,14 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 val owner = tabs.firstOrNull { it.webView === view }
                 if (owner?.deferredUrl != null) return
-                owner?.savedState = null
+                // A blocked main-frame request is answered with an empty local response, so that
+                // start is not a page: it must neither end the resume in progress nor drop the
+                // snapshot that is the way back to the page.
+                val awaitingDecision = awaitingCleartextDecision(url)
+                if (owner != null &&
+                    PhormiTabResumePolicy.endsTheResume(owner.resumingUrl, awaitingDecision)
+                ) owner.resumingUrl = null
+                if (!awaitingDecision) owner?.savedState = null
                 if (!url.isNullOrBlank()) owner?.let { started ->
                     started.lastKnownUrl = url
                     if (started.searchQuery == null) started.title = PhormiTabOverview.displayTitle(null, url)
@@ -3960,10 +4095,7 @@ class MainActivity : AppCompatActivity() {
                         HistoryActivity.record(this@MainActivity, t, u)
                     }
 
-                if (view != null && url.orEmpty().startsWith("http", true) &&
-                    desktopHost(url.orEmpty()) != "phormi.local" && isDesktopModeFor(url.orEmpty())) {
-                    view.evaluateJavascript(PhormiDesktopMode.viewportScript(), null)
-                }
+                if (view != null) reapplyDesktopViewport(view)
                 // A provider may finish while the initial local search navigation is still
                 // committing. If the served document is older than the latest render, reload
                 // the same history entry once instead of pushing a new one.
@@ -4312,7 +4444,10 @@ class MainActivity : AppCompatActivity() {
             loading = (page?.progress ?: 100) in 1..99,
             desktopSite = isDesktopModeFor(url),
             canGoForward = page?.canGoForward() == true,
-            pageLabel = PhormiBrowserChrome.tabLabel(page?.title, url)
+            pageLabel = PhormiBrowserChrome.tabLabel(page?.title, url),
+            // The same predicate the toggle itself uses, so the row never offers a switch
+            // that tapping it would refuse.
+            canToggleDesktop = PhormiDesktopMode.canToggle(url, PhormiSearchHistory.HOST)
         )
         val pageActions = PhormiBrowserMenu.pageActions(state)
         val items = PhormiBrowserMenu.items(state)
@@ -4394,7 +4529,10 @@ class MainActivity : AppCompatActivity() {
                     else PhormiUiColors.text(this@MainActivity))
                 // The same row dressing the catalogue uses, so both menus read as one product.
                 background = ContextCompat.getDrawable(this@MainActivity, R.drawable.bg_menu_item)
-                contentDescription = item.label.replaceFirst(Regex("^\\S+\\s+"), "")
+                // An inert row still answers "why not?" when TalkBack reads it.
+                contentDescription = item.hint ?: item.label.replaceFirst(Regex("^\\S+\\s+"), "")
+                isEnabled = item.enabled
+                alpha = if (item.enabled) 1f else 0.45f
                 isClickable = true
                 isFocusable = true
                 setOnClickListener { menuPopup?.dismiss(); runMenuAction(item.action) }
@@ -5116,7 +5254,7 @@ class MainActivity : AppCompatActivity() {
             val builder = androidx.webkit.UserAgentMetadata.Builder()
                 .setMobile(!enabled)
                 .setPlatform(if (enabled) "Linux" else "Android")
-                .setPlatformVersion("")
+                .setPlatformVersion(PhormiDesktopMode.platformVersion(System.getProperty("os.version")))
                 .setArchitecture(if (enabled) "x86" else "")
                 .setBitness(if (enabled) 64 else androidx.webkit.UserAgentMetadata.BITNESS_DEFAULT)
                 .setModel("")
@@ -5156,6 +5294,9 @@ class MainActivity : AppCompatActivity() {
         else WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
         webView.setInitialScale(0)
         applyDesktopUserAgentMetadata(settings, enabled)
+        // The layout follows the mode: a desktop page is held at the desktop width from
+        // document start, a mobile page keeps the viewport it asked for.
+        if (enabled) registerDesktopViewport(webView) else unregisterDesktopViewport(webView)
     }
 
     private fun addCurrentSiteToHomeScreen() {
@@ -5288,8 +5429,9 @@ class MainActivity : AppCompatActivity() {
         val view = activeWebView() ?: return
         val currentUrl = view.url.orEmpty()
         val host = desktopHost(currentUrl)
-        if (host == null || host == PhormiSearchHistory.HOST ||
-            (!currentUrl.startsWith("https://") && !currentUrl.startsWith("http://"))) {
+        // One predicate, shared with the menu row that offers this action: a blank tab, a
+        // local page and Phormi Search's own renderer have no desktop/mobile choice to make.
+        if (host == null || !PhormiDesktopMode.canToggle(currentUrl, PhormiSearchHistory.HOST)) {
             Toast.makeText(this, "Open a website first, then use Desktop site.", Toast.LENGTH_SHORT).show()
             return
         }

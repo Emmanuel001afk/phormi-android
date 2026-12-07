@@ -56,6 +56,26 @@ class PhormiDownloadResumePolicyTest {
         )
     }
 
+    @Test fun `a record left active by a dead process is stranded`() {
+        // Android does not always restart the sticky transfer service after the process
+        // dies. A record still claiming QUEUED/RUNNING then has no worker behind it, and
+        // would sit on the Downloads screen as a progress bar that never moves while the
+        // browser badge keeps counting a download that is not happening.
+        assertTrue(PhormiDownloadResumePolicy.isStranded("RUNNING", serviceLive = false))
+        assertTrue(PhormiDownloadResumePolicy.isStranded("QUEUED", serviceLive = false))
+        assertFalse("a live service owns the queue and its states are the truth",
+            PhormiDownloadResumePolicy.isStranded("RUNNING", serviceLive = true))
+        assertFalse(PhormiDownloadResumePolicy.isStranded("QUEUED", serviceLive = true))
+        assertFalse("a paused download waits for the user, not for a worker",
+            PhormiDownloadResumePolicy.isStranded("PAUSED", serviceLive = false))
+        listOf("COMPLETED", "FAILED", "CANCELLED").forEach {
+            assertFalse("$it is not a promise of a transfer",
+                PhormiDownloadResumePolicy.isStranded(it, serviceLive = false))
+        }
+        assertFalse("an unreadable state is not a promise of a transfer",
+            PhormiDownloadResumePolicy.isStranded("", serviceLive = false))
+    }
+
     @Test fun `matching partial ranges continue and fresh 206 must begin at zero`() {
         assertEquals(
             PhormiDownloadResumePolicy.ResponseAction.ACCEPT,

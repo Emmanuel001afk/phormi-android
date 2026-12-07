@@ -36,4 +36,24 @@ internal object PhormiDownloadResumePolicy {
 
     fun mayRestart(restartsAlreadyUsed: Int): Boolean =
         restartsAlreadyUsed < MAX_CLEAN_RESTARTS
+
+    /** The persisted states that promise a worker is transferring this record right now. */
+    private val ACTIVE_STATES = setOf("QUEUED", "RUNNING")
+
+    /**
+     * A record is stranded when it claims to be active but no transfer service exists to
+     * perform it.
+     *
+     * The service re-attaches persisted QUEUED/RUNNING records when Android recreates it,
+     * but Android does not always recreate it: a force-stop or a swipe-away usually does
+     * not. Left alone, a stranded record keeps the browser badge counting a download that
+     * is not happening and shows a progress bar on the Downloads screen that never moves.
+     * A paused, failed, cancelled or completed record is not a promise of a transfer, so it
+     * is never stranded - a paused download waits for the user, not for a worker.
+     *
+     * @param state persisted state name
+     * @param serviceLive whether the transfer service owns the queue in this process
+     */
+    fun isStranded(state: String, serviceLive: Boolean): Boolean =
+        !serviceLive && state in ACTIVE_STATES
 }
