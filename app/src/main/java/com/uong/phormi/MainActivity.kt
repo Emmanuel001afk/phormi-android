@@ -99,7 +99,14 @@ class MainActivity : AppCompatActivity() {
         var lastKnownUrl: String = NEW_TAB_URL,
         var documentEpoch: Long = 0,
         var hasDeviceAccess: Boolean = false,
-        var discardReason: String? = null
+        var discardReason: String? = null,
+        /**
+         * The address a suspended tab is being brought back to, for the length of the attempt.
+         *
+         * A resume needs a renderer and a page request, and either can be refused, so the tab
+         * holds its address here until a page really arrives - see [PhormiTabResumePolicy].
+         */
+        var resumingUrl: String? = null
     ) {
         val currentUrl: String get() = PhormiTabOverview.navigationUrl(deferredUrl, lastKnownUrl, webView?.url)
     }
@@ -1750,6 +1757,7 @@ class MainActivity : AppCompatActivity() {
             tab.lastSearchHtml = null
             tab.lastKnownUrl = NEW_TAB_URL
             tab.deferredUrl = null
+            tab.resumingUrl = null
             tab.savedState = null
             tab.title = getString(R.string.new_tab)
             refreshTabIdentity(tab)
@@ -2091,18 +2099,38 @@ class MainActivity : AppCompatActivity() {
 
     private fun restoreCancelledHttpNavigation(webView: WebView, blockedUrl: String) {
         val tab = tabs.firstOrNull { it.webView === webView } ?: return
-        if (tab.lastKnownUrl.equals(blockedUrl, ignoreCase = true)) {
-            tab.deferredUrl = null
-            tab.savedState = null
-            tab.lastKnownUrl = NEW_TAB_URL
-            tab.title = getString(R.string.new_tab)
-            tab.searchQuery = null
-            tab.lastSearchHtml = null
-            refreshTabIdentity(tab)
-            if (tab.id == activeTabId) updateStartPageVisibility()
-            saveTabs()
+        when (val refusal = PhormiTabResumePolicy.afterRefusal(tab.resumingUrl, blockedUrl)) {
+            is PhormiTabResumePolicy.Refusal.KeepSuspended ->
+                // The tab was suspended when this resume began, and a suspended tab holds
+                // metadata only: the renderer built for a page that never arrived goes too.
+                keepTabSuspended(tab, refusal.address, webView, builtHere = true)
+            // A navigation that was never a resume has no page behind it, so the tab becomes
+            // a New tab - what the browser has always done here.
+            PhormiTabResumePolicy.Refusal.NewTab ->
+                if (tab.lastKnownUrl.equals(blockedUrl, ignoreCase = true)) {
+                    tab.deferredUrl = null
+                    tab.savedState = null
+                    tab.lastKnownUrl = NEW_TAB_URL
+                    tab.title = getString(R.string.new_tab)
+                    tab.searchQuery = null
+                    tab.lastSearchHtml = null
+                    refreshTabIdentity(tab)
+                    if (tab.id == activeTabId) updateStartPageVisibility()
+                    saveTabs()
+                }
         }
         if (webView === activeWebView()) syncOmnibox()
+    }
+
+    /**
+     * Whether this address is held as cleartext, which is the same test `shouldInterceptRequest`
+     * uses to answer a main-frame request with an empty local response while the user decides.
+     * A page start for such an address is not a page.
+     */
+    private fun awaitingCleartextDecision(url: String?): Boolean {
+        val target = url?.trim().orEmpty()
+        if (target.isBlank()) return false
+        return PhormiNetworkPolicy.isCleartext(target) && !networkReach(target).allowed
     }
 
     private fun networkReach(url: String): PhormiNetworkPolicy.Reach = PhormiNetworkPolicy.reach(
@@ -2509,6 +2537,7 @@ class MainActivity : AppCompatActivity() {
     private fun resumeDeferredTab(tab: Tab) {
         if (tab.webView != null && tab.deferredUrl == null) return
         val target = tab.deferredUrl ?: NEW_TAB_URL
+        val builtHere = tab.webView == null
         val view = tab.webView ?: WebView(this).also { created ->
             if (tab.profileName != DEFAULT_PROFILE_NAME && !PhormiEnvironmentManager.apply(created, tab.profileName)) {
                 created.destroy()
@@ -2530,19 +2559,55 @@ class MainActivity : AppCompatActivity() {
             }
         }
         tab.deferredUrl = null; tab.discardReason = null; tab.lastKnownUrl = target
+        // Set before the page request and before the snapshot restore: a restored page is
+        // requested again by WebView, and that request can be blocked too.
+        tab.resumingUrl = target
         applyDesktopMode(view, isDesktopModeFor(target))
         val restored = tab.savedState?.let { restoreWebViewState(view, it) } == true
         if (!restored && target != NEW_TAB_URL) navigateTopLevel(view, target) {
-            tab.deferredUrl = null
-            tab.lastKnownUrl = NEW_TAB_URL
-            tab.title = getString(R.string.new_tab)
-            tab.searchQuery = null
-            tab.lastSearchHtml = null
-            refreshTabIdentity(tab)
-            if (tab.id == activeTabId) updateStartPageVisibility()
-            saveTabs()
+            keepTabSuspended(tab, target, view, builtHere)
         }
         refreshTabIdentity(tab)
+    }
+
+    /**
+     * A resume that was refused - the user cancelled the cleartext warning, or the network
+     * policy will not route the address - leaves the tab suspended with everything it had.
+     *
+     * Blanking it instead was the old behaviour and it cost the page twice over: the address
+     * and title became a New tab's, the search and its rendered results were dropped, and
+     * because the tab then looked live and empty the next save captured that emptiness over the
+     * navigation snapshot. Refusing a page is not closing a tab, and asking again needs an
+     * address to ask about.
+     *
+     * @param builtHere whether this attempt created the renderer. A dormant tab holds metadata
+     *   only, so a renderer built for a page that never arrived is taken down again.
+     */
+    private fun keepTabSuspended(tab: Tab, address: String, view: WebView?, builtHere: Boolean) {
+        tab.resumingUrl = null
+        tab.deferredUrl = address
+        tab.lastKnownUrl = address
+        tab.discardReason = PhormiTabResumePolicy.REASON_REFUSED
+        if (builtHere && view != null && tab.webView === view) {
+            // The teardown the memory budget uses: detach ownership before stop/destroy.
+            tab.webView = null
+            (view.parent as? ViewGroup)?.removeView(view)
+            unregisterForContextMenu(view)
+            if (pendingCacheRestoreFor?.get() === view) pendingCacheRestoreFor = null
+            imageBlockHandlers.remove(view)
+            desktopViewportHandlers.remove(view)
+            view.stopLoading(); view.destroy()
+        }
+        refreshTabIdentity(tab)
+        if (tab.id == activeTabId) {
+            updateStartPageVisibility()
+            updateNavButtons()
+            updateFavoriteButton()
+            updateRefreshButton()
+            syncOmnibox()
+        }
+        Toast.makeText(this, PhormiTabResumePolicy.MESSAGE_REFUSED, Toast.LENGTH_LONG).show()
+        saveTabs()
     }
 
     private val memoryHandler = Handler(Looper.getMainLooper())
@@ -2584,6 +2649,7 @@ class MainActivity : AppCompatActivity() {
                 val snapshot = saveWebViewState(view)
                 if (snapshot == null && target != NEW_TAB_URL) { tab.discardReason = "Protected: navigation snapshot unavailable"; return }
                 tab.savedState = snapshot; tab.savedScrollY = view.scrollY; tab.deferredUrl = target
+                tab.resumingUrl = null
                 sitePermissions.cancel(view)
                 tab.webView = null // Detach ownership before callbacks from stop/destroy.
                 (view.parent as? ViewGroup)?.removeView(view)
@@ -3882,7 +3948,14 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 val owner = tabs.firstOrNull { it.webView === view }
                 if (owner?.deferredUrl != null) return
-                owner?.savedState = null
+                // A blocked main-frame request is answered with an empty local response, so that
+                // start is not a page: it must neither end the resume in progress nor drop the
+                // snapshot that is the way back to the page.
+                val awaitingDecision = awaitingCleartextDecision(url)
+                if (owner != null &&
+                    PhormiTabResumePolicy.endsTheResume(owner.resumingUrl, awaitingDecision)
+                ) owner.resumingUrl = null
+                if (!awaitingDecision) owner?.savedState = null
                 if (!url.isNullOrBlank()) owner?.let { started ->
                     started.lastKnownUrl = url
                     if (started.searchQuery == null) started.title = PhormiTabOverview.displayTitle(null, url)
