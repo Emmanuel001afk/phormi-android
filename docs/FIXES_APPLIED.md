@@ -62,6 +62,9 @@ There is still **no Android toolchain in this workspace**: no `gradle`/`gradlew`
 - `VpnActivity` no longer keeps a duplicate, unused package list; `OpenVpnController.API_PACKAGES` is the single list.
 - Removed the plain-HTTP VPN Gate fetch. All profile sources are HTTPS.
 
+### 2.6a Disposable email *(superseded)*
+- The disposable-email lab required a self-hosted MailTub server pre-filled as `http://localhost:8080` - an address that on a phone is the phone, where nothing listens. *Superseded: it now defaults to two public providers that need no setup, the self-hosted path is behind an advanced toggle with no default address, and the response fields it read (`text`/`body`, `date`/`createdAt`) exist in neither API. See `docs/DISPOSABLE_EMAIL.md`.*
+
 ### 2.7 The Go button was invisible
 - `activity_main.xml`: `btn_go` was `layout_width="0dp"` with empty text and no weight. It is now a 40 dp **"Go"** control with a content description; the existing click listener finally has something to click.
 
