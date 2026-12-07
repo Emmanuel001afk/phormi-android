@@ -38,6 +38,10 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // The disposable-email policy parses JSON, and 33 main sources already use org.json - but on a
+    // plain JVM unit test the android.jar copy is a stub that throws "not mocked". This puts a real
+    // implementation on the *test* classpath only; the APK still uses the platform's.
+    testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

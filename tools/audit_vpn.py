@@ -29,9 +29,14 @@ def read(path):
 
 
 def code(text):
-    """Source without its comments, so a docstring quoting a retired shape is not read as code."""
+    """Source without its comments, so a docstring quoting a retired shape is not read as code.
+
+    A `//` inside a string literal is not a comment - every URL here starts with one, and stripping
+    them silently disabled the HTTPS-only checks this guard exists to make. A `//` preceded by `:`
+    is therefore kept.
+    """
     without_blocks = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
-    return re.sub(r"//[^\n]*", "", without_blocks)
+    return re.sub(r"(?<!:)//[^\n]*", "", without_blocks)
 
 
 policy = read(SRC / "PhormiVpnStatePolicy.kt")
