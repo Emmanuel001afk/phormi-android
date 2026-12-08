@@ -48,7 +48,15 @@ object PhormiBrowserChrome {
         val group: String? = null,
         /** How many open tabs that group holds, so the badge can say "3 tabs". */
         val groupMembers: Int = 0
-    )
+    ) {
+        /**
+         * Whether there is a page to act on at all.
+         *
+         * Every menu that offers a page action - the quick sheet, the catalogue, the toolbar -
+         * asks this one property, so they cannot disagree about whether one is open.
+         */
+        val hasPage: Boolean get() = !blankPage
+    }
 
     data class Visibility(
         val top: Boolean,

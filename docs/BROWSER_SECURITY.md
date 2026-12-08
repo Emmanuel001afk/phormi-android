@@ -42,3 +42,48 @@ assistant.
 `PhormiSensitiveFieldPolicyTest` covers OTP, CVV, numeric-password and ordinary-field
 cases. This is a conservative local filter, not a guarantee that arbitrary page text or
 pixels contain no sensitive data; review the page before sharing it with an AI provider.
+
+## Ghost mode
+
+Ghost mode is a **separate process** (`android:process=":ghost"`) with a **separate
+Chromium data directory** (`WebView.setDataDirectorySuffix("ghost")`, set in
+`PhormiRepairApplication` before any WebView exists) and a **separate WebView profile**
+named `PhormiGhost_<random>` that is deleted when the session ends. Every rule about what
+it may and may not do lives in `PhormiGhostPolicy`, which is plain Kotlin and covered by
+`PhormiGhostPolicyTest` on a plain JVM.
+
+**It refuses to open when it cannot be private.** All three of the API level for the data
+directory, the multi-profile feature for a separate cookie jar, and the suffix actually
+having been set for the process are required. Missing any one of them means the window
+would share storage with normal browsing, so it says why and closes — and the browser does
+not offer the button on a device that would refuse it. There is **no separate cookie jar**
+without multi-profile support, and a private window without one is a label, not a promise.
+
+**It never erases the default profile.** The fallback this replaced responded to a missing
+multi-profile feature by calling `removeAllCookies`, `WebStorage.deleteAllData` and
+`GeolocationPermissions.clearAll` — which belong to the *default* profile, so closing Ghost
+logged the user out of everything in their normal browser — and it called `clearCache`,
+which is per-application, so closing any private tab wiped the browser's cache as well.
+A private session now deletes exactly one thing: its own profile.
+
+**Nothing shared is written to keep it private.** An HTTP host the user accepts inside a
+private session is remembered for **that session only**: the shared cleartext-host
+preference is never written from the `:ghost` process, where the write would be invisible
+to the main process, could race it, and would outlive the session it came from. A
+**location decision is not remembered** at all — no `locationStore` — so a site that asks
+for a location asks again next session. Media grants stay one-shot, as they always were.
+The screen is `FLAG_SECURE`, the keyboard gets `IME_FLAG_NO_PERSONALIZED_LEARNING`, and a
+download is offered with its consequence stated: it leaves the private session.
+
+**It follows the user's choices.** The **engine the user chose** answers a typed search
+(the shared `search_provider` key, resolved through `PhormiSearchProviders.browseUrl`, so
+the omnibox and a Ghost window cannot offer different engines), as do the text size and
+the JavaScript setting. A private window is not a reason to send a query somewhere the
+user did not pick.
+
+**A window a page opens becomes a Ghost tab.** Multi-window support is enabled and
+`onCreateWindow` is implemented, so `window.open()` and `target="_blank"` — which were
+simply dropped here, killing sign-in flows that open a popup — now open a private tab in
+the same profile, exactly as they open a tab in the normal browser.
+
+`tools/audit_menu.py` guards all of it.

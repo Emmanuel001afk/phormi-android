@@ -38,6 +38,28 @@ object PhormiSearchProviders {
         PhormiSearchProvider("Swisscows", { q -> "https://swisscows.com/en/web?query=${encode(q)}" })
     )
 
+    /**
+     * Engines the browser offers that Phormi Search does not fetch.
+     *
+     * A video search is worth opening as a page but has no place in a results page that is
+     * about the web, so it stays out of [all] — which the multi-engine consent line counts
+     * and the search pipeline iterates — and lives here, where only "open this search in a
+     * browser page" can see it. Without it, one caller's engine list drifts from another's:
+     * a browser that offers YouTube in its chooser must be able to open a YouTube search.
+     */
+    private val browseOnly: Map<String, (String) -> String> = mapOf(
+        "YouTube" to { q -> "https://www.youtube.com/results?search_query=${encode(q)}" }
+    )
+
+    /**
+     * The page to open for [name], or null when no such engine is known.
+     *
+     * One rule for every surface that turns a query into a page: the browser's omnibox, and
+     * a Ghost window that has no results renderer of its own.
+     */
     fun browseUrl(name: String, query: String): String? =
-        all.firstOrNull { it.name == name }?.browseUrl?.invoke(query)
+        all.firstOrNull { it.name == name }?.browseUrl?.invoke(query) ?: browseOnly[name]?.invoke(query)
+
+    /** Every engine the browser offers, whether Phormi Search fetches it or not. */
+    val offeredNames: List<String> get() = all.map { it.name } + browseOnly.keys
 }

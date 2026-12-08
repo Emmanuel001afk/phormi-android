@@ -14,7 +14,7 @@ package com.uong.phormi
  * - it is short enough to read in one glance (five page actions plus eleven rows);
  * - it closes on an outside tap or Back, and the page stays visible behind it;
  * - everything it leaves out is one tap further in, in the full catalogue (`MenuActivity`),
- *   which still owns all 44 tools.
+ *   which still owns all 46 rows.
  *
  * Content and geometry are pure data so both are unit-testable without a device.
  */
@@ -59,6 +59,40 @@ object PhormiBrowserMenu {
     const val OPEN_FULL_MENU = "open_full_menu"
 
     val screenActions = setOf(OPEN_TAB_OVERVIEW, OPEN_HISTORY, OPEN_DOWNLOADS, OPEN_FULL_MENU)
+
+    /**
+     * Catalogue rows that act on *the page*, by their `MenuActivity.ACTION_*` value.
+     *
+     * With no page open these cannot do their job, and three of them used to do nothing at
+     * all when tapped: site lock and favorite returned without a word, and share offered a
+     * chooser for an empty string. The sheet has always dimmed its own inert rows and said
+     * why out loud; the catalogue was handed the page it was opened for and never read it.
+     * Both menus now ask this one list, so a row cannot be live in one and dead in the other.
+     */
+    val pageRows = listOf(
+        "share", "find", "save_pdf", "install_site", "site_lock", "favorite", "desktop_mode"
+    )
+
+    /** Whether a catalogue row can act: everything except [pageRows] works with no page open. */
+    fun rowEnabled(action: String, hasPage: Boolean): Boolean = hasPage || action !in pageRows
+
+    /**
+     * Why a page row is inert - the label, then what to do instead.
+     *
+     * One string serves both as the row's spoken description and as the browser's own toast
+     * when the same action arrives from somewhere a menu cannot dim, such as the toolbar's
+     * favorite button, so an explanation can never disagree with itself.
+     */
+    fun pageRowHint(action: String): String? = when (action) {
+        "share" -> "Share page. Open a website first, then share it."
+        "find" -> "Find in page. Open a website first, then search its text."
+        "save_pdf" -> "Print or save PDF. Open a page first, then save it."
+        "install_site" -> "Add to home screen. Open a website first, then add it."
+        "site_lock" -> "Site lock. Open a website first, then choose what it may keep."
+        "favorite" -> "Favorite current page. Open a website first, then favorite it."
+        "desktop_mode" -> "Desktop site. Open a website first, then switch it between desktop and mobile."
+        else -> null
+    }
 
     /** Page-action row ids, so the browser and the tests name the same five buttons. */
     const val PAGE_RELOAD = "reload"
@@ -120,7 +154,8 @@ object PhormiBrowserMenu {
         if (state.canToggleDesktop) Item("desktop", PhormiDesktopMode.menuLabel(state.desktopSite), "desktop_mode")
         else Item(
             "desktop", "▣  Desktop site", "desktop_mode", enabled = false,
-            hint = "Desktop site. Open a website first, then switch it between desktop and mobile."
+            // The same sentence the catalogue speaks for the same inert row.
+            hint = pageRowHint("desktop_mode")
         ),
         Item("pdf", "▤  Print / save PDF", "save_pdf"),
         Item("theme", "◐  Theme & wallpaper", "theme"),
