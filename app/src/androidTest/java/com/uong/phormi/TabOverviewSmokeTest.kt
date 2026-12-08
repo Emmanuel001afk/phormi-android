@@ -2,6 +2,7 @@ package com.uong.phormi
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -16,6 +17,7 @@ import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.json.JSONArray
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -32,6 +34,16 @@ class TabOverviewSmokeTest {
         context.getSharedPreferences("phormi_tab_groups", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
+    /**
+     * Hands the emulator back upright.
+     *
+     * Freezing the rotation is device-wide state, so a test that fails or assumes its way
+     * out halfway through would otherwise leave every test after it running sideways.
+     */
+    @After fun restoreRotation() {
+        runCatching { device.setOrientationNatural() }
+    }
+
     private fun seedTabs() {
         prefs.edit()
             .putString("tab_urls", JSONArray(listOf("https://github.com/", "https://example.com/", "about:blank", "https://news.example.org/")).toString())
@@ -41,6 +53,24 @@ class TabOverviewSmokeTest {
             .putInt("active_index", 0).putString("tab_view_mode", "vertical").commit()
         val group = TabGroupManager(context).create("Work")!!
         TabGroupManager(context).assignTab(group.id, 14)
+    }
+
+    /** Waits for the running overview to report a landscape configuration. */
+    private fun awaitLandscape(scenario: ActivityScenario<TabsOverviewActivity>): Boolean {
+        repeat(20) {
+            var orientation = 0
+            scenario.onActivity { orientation = it.resources.configuration.orientation }
+            if (orientation == Configuration.ORIENTATION_LANDSCAPE) return true
+            device.waitForIdle()
+            Thread.sleep(150)
+        }
+        return false
+    }
+
+    private fun summaryOf(scenario: ActivityScenario<TabsOverviewActivity>): String {
+        var text = ""
+        scenario.onActivity { text = it.findViewById<TextView>(R.id.selection_summary).text.toString() }
+        return text
     }
 
     private fun clickResource(resourceName: String) {
@@ -253,6 +283,39 @@ class TabOverviewSmokeTest {
                 assertTrue(activity.findViewById<View>(R.id.top_toolbar).layoutParams.height <= (48 * density).toInt())
                 assertEquals(View.GONE, activity.findViewById<View>(R.id.bottom_toolbar).visibility)
             }
+        }
+    }
+
+    @Test fun overviewSurvivesRotationWithItsSelection() {
+        seedTabs()
+        ActivityScenario.launch(TabsOverviewActivity::class.java).use { scenario ->
+            device.waitForIdle()
+            var before: TabsOverviewActivity? = null
+            scenario.onActivity { before = it }
+            // A multi-selection is the expensive thing on this screen: it lives in a plain
+            // field, so a rebuild starts it again from nothing and the user has to tap
+            // every card a second time.
+            clickResource("btn_select_tabs")
+            clickResource("btn_select_all_tabs")
+            val chosen = summaryOf(scenario)
+            assertNotEquals("0 selected", chosen)
+            assertTrue(chosen.endsWith("selected"))
+
+            device.setOrientationLeft()
+            // An assertion, not an assumption: a test that assumes its way out reports as
+            // skipped, and a green run that proved nothing is worse than a red one.
+            assertTrue("the overview never reported a landscape configuration", awaitLandscape(scenario))
+            device.waitForIdle()
+
+            scenario.onActivity { activity ->
+                assertSame("rotation rebuilt the overview instead of re-laying it out", before, activity)
+                // The cards are still rendered, at the geometry the new width asks for.
+                val rendered = activity.findViewById<ViewGroup>(R.id.tabs_vertical).childCount +
+                    activity.findViewById<ViewGroup>(R.id.tabs_grid).childCount +
+                    activity.findViewById<ViewGroup>(R.id.tabs_horizontal).childCount
+                assertTrue("rotation emptied the tab list", rendered > 0)
+            }
+            assertEquals(chosen, summaryOf(scenario))
         }
     }
 }

@@ -11,6 +11,7 @@ parser.add_argument('--strict', action='store_true')
 args = parser.parse_args()
 failures = 0
 tests = 0
+skipped = 0
 for path in Path('app/build/outputs/androidTest-results').rglob('*.xml'):
     try:
         root = ET.parse(path).getroot()
@@ -20,7 +21,14 @@ for path in Path('app/build/outputs/androidTest-results').rglob('*.xml'):
     for suite in suites:
         tests += int(suite.get('tests', 0) or 0)
         failures += int(suite.get('failures', 0) or 0) + int(suite.get('errors', 0) or 0)
+        skipped += int(suite.get('skipped', 0) or 0)
     for case in root.iter('testcase'):
+        # A test that assumed its way out ran no assertions. It is not a failure, but it is
+        # not coverage either, and a green run that quietly proved nothing is worse than a
+        # red one - so it is reported where the summary can be seen.
+        if case.find('skipped') is not None:
+            print(f"::warning title=Skipped device test::{case.get('classname')}.{case.get('name')}: "
+                  f"{' '.join((case.find('skipped').get('message') or '').split())[:200] or 'assumption failed'}")
         for tag in ('failure', 'error'):
             failure = case.find(tag)
             if failure is None:
@@ -38,7 +46,7 @@ if text:
         print('::notice title=Device test log::' + line[:1000])
 else:
     print('::error title=Device test log::/tmp/phormi-device-tests.log was not created')
-print(f"::notice title=Device test summary::{tests} tests, {failures} failures/errors")
+print(f"::notice title=Device test summary::{tests} tests, {failures} failures/errors, {skipped} skipped")
 build_failed = 'BUILD FAILED' in text or ('BUILD SUCCESSFUL' not in text and 'GRADLE_RESULT=0' not in text)
 if args.strict and (failures or tests == 0 or build_failed):
     sys.exit(1)

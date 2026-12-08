@@ -700,6 +700,19 @@ class MainActivity : AppCompatActivity() {
             // reload it. State, form values and media playback survive the rotation.
             tabs.forEach { tab -> tab.webView?.let(::reflowWebView) }
         }
+        // The two split panes are sized in absolute pixels measured from the container, so
+        // a rotation that shrinks it - portrait to landscape is the common case - leaves
+        // the top pane taller than the space that is left and pushes the bottom pane off
+        // the screen. Re-take the ratio once the container has its new height.
+        if (splitMode && ::splitContainer.isInitialized) splitContainer.post { applySplitRatio() }
+        // The start page's quick-access grid is chunked by a column count read from the
+        // screen width in pixels, so it keeps the old orientation's chunking until it is
+        // rebuilt: eight tiles across a portrait phone, or six across a landscape tablet.
+        if (::prefs.isInitialized && ::startPageContainer.isInitialized &&
+            startPageContainer.visibility == View.VISIBLE
+        ) {
+            loadQuickAccessRows()
+        }
         updateRefreshButton()
         syncOmnibox()
         if (::prefs.isInitialized) applyRefreshGestureLook()
@@ -1224,11 +1237,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val all = personal.take(18) + QuickSite("Add", "", "+", false)
-        val columns = when {
-            resources.displayMetrics.widthPixels >= 900 -> 8
-            resources.displayMetrics.widthPixels >= 600 -> 7
-            else -> 6
-        }
+        val columns = PhormiBrowserChrome.quickAccessColumns(resources.displayMetrics.widthPixels)
 
         all.chunked(columns).forEach { batch ->
             val row = LinearLayout(this).apply {

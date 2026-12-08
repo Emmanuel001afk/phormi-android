@@ -158,6 +158,22 @@ object PhormiBrowserChrome {
         else cleaned.ifBlank { "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" }
     }
 
+    /**
+     * How many quick-access tiles fit on a row of the start page.
+     *
+     * A rule rather than a magic number inline in the loader, because the start page is
+     * rebuilt on rotation and the count it rebuilds to has to come from the *new* width:
+     * chunked for portrait and left alone, the grid keeps eight tiles across a landscape
+     * tablet or squeezes six into a portrait phone that has room for more.
+     *
+     * The thresholds are raw pixels, matching the tiles' fixed pixel geometry.
+     */
+    fun quickAccessColumns(widthPixels: Int): Int = when {
+        widthPixels >= 900 -> 8
+        widthPixels >= 600 -> 7
+        else -> 6
+    }
+
     fun bottomSummary(): String = "Back · Forward"
 
     fun topSummary(): String = "Back · Forward · Address · Refresh · Tabs · Menu"
