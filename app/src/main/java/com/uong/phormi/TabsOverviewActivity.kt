@@ -119,6 +119,16 @@ class TabsOverviewActivity : AppCompatActivity() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // The grid's column count and the carousel's card width are read from the screen
+        // width, so a rotation has to re-render rather than keep the old geometry. The
+        // search text, the layout choice and the multi-selection survive it now, because
+        // the screen declares the change instead of being destroyed and rebuilt - which
+        // used to empty the selection and re-read every tab from storage.
+        applyFilter()
+    }
+
     private fun returnAction(intent: Intent) { setResult(RESULT_OK, intent); finish() }
 
     private fun applyFilter() {

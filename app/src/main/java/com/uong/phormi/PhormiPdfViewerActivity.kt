@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 class PhormiPdfViewerActivity : AppCompatActivity() {
     private var descriptor: ParcelFileDescriptor? = null
     private var renderer: PdfRenderer? = null
+    private var scrollView: android.widget.ScrollView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,6 +50,7 @@ class PhormiPdfViewerActivity : AppCompatActivity() {
             isFillViewport = true
             setBackgroundColor(PhormiUiColors.surfaceSoft(this@PhormiPdfViewerActivity))
         }
+        scrollView = scroll
         val pages = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -88,6 +90,7 @@ class PhormiPdfViewerActivity : AppCompatActivity() {
                     page.close()
                 }
             }
+            restoreReadingPosition(savedInstanceState)
         }.onFailure {
             val openedExternally = PhormiFileOpener.openExternal(this, uri, "application/pdf")
             if (openedExternally) {
@@ -105,11 +108,48 @@ class PhormiPdfViewerActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Puts the reader back on the page they were reading.
+     *
+     * Pages are rendered to bitmaps the width of the screen, so a rotation has to
+     * re-render the document - which is the right thing: a landscape page should use the
+     * landscape width. But the old scroll offset in pixels means nothing at the new width,
+     * and dropping the reader back on page one every time they turned the phone is why
+     * this screen is allowed to be recreated while the others are not. Stored and restored
+     * as a fraction of the document height instead.
+     */
+    private fun restoreReadingPosition(state: Bundle?) {
+        val fraction = state?.getFloat(KEY_READING_POSITION, 0f) ?: 0f
+        val scroll = scrollView ?: return
+        if (fraction <= 0f) return
+        // After layout: the page heights are only known once the images are measured.
+        scroll.post {
+            val range = (scroll.getChildAt(0)?.height ?: 0) - scroll.height
+            if (range > 0) scroll.scrollTo(0, (range * fraction).toInt().coerceIn(0, range))
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        val scroll = scrollView
+        val child = scroll?.getChildAt(0)
+        if (scroll != null && child != null) {
+            val range = child.height - scroll.height
+            if (range > 0) outState.putFloat(KEY_READING_POSITION, scroll.scrollY.toFloat() / range)
+        }
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onDestroy() {
+        scrollView = null
         renderer?.close()
         renderer = null
         descriptor?.close()
         descriptor = null
         super.onDestroy()
+    }
+
+    private companion object {
+        /** How far through the document the reader was, as a fraction of its height. */
+        const val KEY_READING_POSITION = "pdf_reading_position"
     }
 }

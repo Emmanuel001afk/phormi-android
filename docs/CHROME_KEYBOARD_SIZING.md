@@ -62,13 +62,67 @@ height.
 
 ## Rotation and fullscreen video
 
-- `MainActivity` is `fullUser`: the browser follows the phone's rotation setting.
-- On rotation the activity receives `onConfigurationChanged` and **reflows** each page
-  (`PhormiDesktopMode.reflowScript()`): a resize event, no reload, so form values,
-  scroll state and video playback survive.
-- Entering HTML5 fullscreen (a movie player) switches to `full_sensor`, so turning the
-  phone gives landscape and turning it back gives portrait — like Chrome. Leaving
-  fullscreen returns to `fullUser`; it no longer restores a stale `unspecified` value.
+Nothing in Phormi is locked to portrait. Every screen either declares `fullUser` — it
+follows the phone's own rotation setting — or declares nothing at all and follows the
+sensor, and a page that asks to go landscape is obeyed rather than fought. There is no
+rotate button and no force-rotate option: rotation is the device's decision, and the
+app's job is only to survive it without losing what the user was doing.
+
+**The browser.** `MainActivity` declares its configuration changes, so turning the phone
+re-lays-out the screen instead of rebuilding it. On rotation it:
+
+- **reflows** each page (`PhormiDesktopMode.reflowScript()`): a resize event, no reload,
+  so form values, scroll state and video playback survive;
+- **re-takes the split ratio** (`applySplitRatio()`). The two panes are sized in absolute
+  pixels measured from their container, so a rotation that shrinks the container —
+  portrait to landscape is the common case — would otherwise leave the top pane taller
+  than the space remaining and push the bottom pane off the screen;
+- **rebuilds the start page's quick-access grid** (`loadQuickAccessRows()`), whose row
+  length comes from `PhormiBrowserChrome.quickAccessColumns()` and the screen width in
+  pixels. Left alone it keeps the old orientation's chunking: eight tiles across a
+  portrait phone, six across a landscape tablet that has room for more;
+- **dismisses the menu popup**, which was measured and anchored for the old orientation.
+  One tap on ⋮ brings it back in the right place.
+
+Entering HTML5 fullscreen (a movie player) switches to `full_sensor`, so turning the
+phone gives landscape and turning it back gives portrait — like Chrome. Leaving
+fullscreen returns to `fullUser`; it no longer restores a stale `unspecified` value.
+
+**Screens that hold something the user is doing** declare the same changes and re-layout
+instead of being destroyed: the tab overview (a rebuild used to empty the
+multi-selection and the search text), the media player (a rebuild restarted playback
+from zero and dropped picture-in-picture), the disposable mailbox (a rebuild refetched
+the inbox), the Ghost browser (a rebuild reloaded the private page), and the archive and
+code viewers. Their `onConfigurationChanged` re-renders what the new width changes —
+the overview's column count and carousel card width, the player's surface — and leaves
+the rest of the state alone.
+
+**Screens that are cheap to rebuild deliberately still are.** Settings, lists and
+history/bookmark/download screens re-read from preferences or storage in `onCreate`,
+hold nothing unsaved, and have no landscape-specific layout to lose, so a rebuild costs
+the user nothing and keeps their code honest about where state lives.
+
+**The document viewer is the one screen that re-renders on purpose.** Its pages are
+bitmaps the width of the screen, so a landscape page must be rendered at landscape
+width — keeping the old bitmaps would stretch them. It is recreated like the settings
+screens, but stores the reading position as a *fraction of the document height*
+(`PhormiPdfViewerActivity.KEY_READING_POSITION`) and scrolls back to it, because the old
+pixel offset means nothing at the new width and dropping the reader back on page one is
+what made rotation feel broken.
+
+**The menu sheet must not ask for an orientation.** `MenuActivity` is translucent
+(`Theme.Phormi.Translucent` sets `windowIsTranslucent`), and on API 26 — this app's
+`minSdk` — a translucent activity that requests an orientation throws
+`Only fullscreen opaque activities can request orientation`. It declared `fullUser`, so
+opening the menu and turning the phone either crashed the sheet or pinned the browser
+underneath it in the old orientation. A translucent window inherits its orientation from
+what is behind it, which is exactly right for a sheet over the browser.
+
+`tools/audit_chrome_keyboard.py` guards all of this: no activity may declare a portrait
+orientation, no translucent or floating theme may declare an orientation, every screen
+that overrides `onConfigurationChanged` must declare the changes in the manifest (or the
+override is dead code), the seven content screens must keep them, and rotation must
+re-take the split ratio and the quick-access grid.
 
 ## Tab memory (blank-tab regression)
 

@@ -3,6 +3,7 @@ package com.uong.phormi
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.provider.Settings
 import android.text.InputType
 import android.view.View
@@ -15,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -166,8 +168,40 @@ class ChromeKeyboardSmokeTest {
         if (!previous.isNullOrBlank() && previous != "com.uong.phormi/.PhormiKeyboardServiceV2") {
             device.executeShellCommand("ime set $previous")
         }
+        // Whatever a test did to the device rotation, hand the emulator back upright.
+        runCatching { device.setOrientationNatural() }
         device.pressHome()
         previousIme = null
+    }
+
+    /**
+     * Waits for the running browser to report a landscape configuration.
+     *
+     * Rotation is asynchronous: the sensor freeze, the window relayout and the activity's
+     * own onConfigurationChanged all land after the shell command returns.
+     */
+    private fun awaitLandscape(scenario: ActivityScenario<MainActivity>): Boolean {
+        repeat(20) {
+            var orientation = 0
+            scenario.onActivity { orientation = it.resources.configuration.orientation }
+            if (orientation == Configuration.ORIENTATION_LANDSCAPE) return true
+            device.waitForIdle()
+            Thread.sleep(150)
+        }
+        return false
+    }
+
+    /** How much of the split container's usable height the top pane occupies. */
+    private fun topPaneRatio(scenario: ActivityScenario<MainActivity>): Float {
+        var ratio = -1f
+        scenario.onActivity { activity ->
+            val container = activity.findViewById<View>(R.id.split_container)
+            val top = activity.findViewById<View>(R.id.split_top_host)
+            val divider = activity.findViewById<View>(R.id.split_divider)
+            val available = container.height - divider.height
+            if (available > 0) ratio = top.height.toFloat() / available
+        }
+        return ratio
     }
 
     private fun enableKeyboard() {
@@ -227,6 +261,84 @@ class ChromeKeyboardSmokeTest {
             assertTrue("Large keyboard must still expose letter keys", letterKeyHeight() > 0)
             assertTrue(device.hasObject(By.desc("Backspace")))
             device.takeScreenshot(java.io.File(context.getExternalFilesDir(null), "keyboard-large.png"))
+        }
+    }
+
+    @Test fun rotationRetakesTheSplitRatioInsteadOfLeavingPortraitPixels() {
+        prefs.edit()
+            .putString("tab_urls", JSONArray(listOf("https://example.com/", "https://news.example.org/")).toString())
+            .putString("tab_titles", JSONArray(listOf("Example", "News")).toString())
+            .putString("tab_ids", JSONArray(listOf(31, 32)).toString())
+            .putString("tab_profiles", JSONArray(listOf("Default", "Default")).toString())
+            .putInt("active_index", 0).putString("tab_view_mode", "vertical").commit()
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            device.waitForIdle()
+            var before: MainActivity? = null
+            scenario.onActivity { activity ->
+                before = activity
+                // Split view is the one place the browser sizes views in absolute pixels
+                // measured from its container, so it is the place a rotation can leave
+                // behind geometry that no longer fits.
+                activity.onActivityResult(
+                    MenuActivity.REQUEST_CODE,
+                    android.app.Activity.RESULT_OK,
+                    Intent().putExtra(MenuActivity.EXTRA_ACTION, MenuActivity.ACTION_SPLIT_SCREEN)
+                )
+            }
+            device.waitForIdle()
+
+            var dragX = 0
+            var dragFromY = 0
+            var dragToY = 0
+            scenario.onActivity { activity ->
+                val divider = activity.findViewById<View>(R.id.split_divider)
+                val container = activity.findViewById<View>(R.id.split_container)
+                val at = IntArray(2)
+                divider.getLocationOnScreen(at)
+                val origin = IntArray(2)
+                container.getLocationOnScreen(origin)
+                dragX = at[0] + divider.width / 2
+                dragFromY = at[1] + divider.height / 2
+                dragToY = origin[1] + (container.height * 0.3f).toInt()
+            }
+            // Never inside onActivity: injecting a drag waits for idle, and waiting for
+            // idle on the main thread while it is still laying out deadlocks.
+            device.drag(dragX, dragFromY, dragX, dragToY, 12)
+            device.waitForIdle()
+
+            // Injecting a drag onto a 10dp divider is the one part of this test the
+            // emulator may decline, so it decides whether the ratio assertion applies -
+            // but it must never decide whether the test runs at all. An assumption that
+            // trips reports as skipped and leaves a green run that proved nothing.
+            val beforeRatio = topPaneRatio(scenario)
+            val dragged = beforeRatio in 0.2f..0.45f
+
+            device.setOrientationLeft()
+            assertTrue("the browser never reported a landscape configuration", awaitLandscape(scenario))
+            device.waitForIdle()
+
+            scenario.onActivity { activity ->
+                // The browser is not portrait-locked, and it is not rebuilt to rotate: the
+                // same instance is now showing a landscape configuration.
+                assertSame("rotation rebuilt the browser instead of re-laying it out", before, activity)
+                assertEquals(ActivityInfo.SCREEN_ORIENTATION_FULL_USER, activity.requestedOrientation)
+                val container = activity.findViewById<View>(R.id.split_container)
+                val top = activity.findViewById<View>(R.id.split_top_host)
+                val bottom = activity.findViewById<View>(R.id.split_bottom_host)
+                assertTrue("the bottom pane has no height left", bottom.height > 0)
+                assertTrue("panes overflow the container", top.height + bottom.height <= container.height)
+            }
+            val afterRatio = topPaneRatio(scenario)
+            // An equal split would hide this: two panes of the same size shrink by the
+            // same amount and land back where they belong by accident. At 30/70 the pane
+            // that was already the smaller one is shaved down to nothing, which is the
+            // regression - so the test moves the divider before it turns the phone.
+            if (dragged) {
+                assertTrue("split ratio drifted from $beforeRatio to $afterRatio on rotation",
+                    kotlin.math.abs(afterRatio - beforeRatio) < 0.06f)
+            }
+            device.setOrientationNatural()
         }
     }
 }

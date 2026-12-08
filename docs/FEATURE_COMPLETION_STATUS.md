@@ -211,3 +211,35 @@ Deliberately not done: groups are not synced, do not own a browsing environment 
 keeps its own environment wherever it is grouped), and the group manager's colours, notes
 and member picker are not copied into the browser - the badge links to the screen that
 already does them properly instead of growing a weaker second copy.
+
+## Rotation pass (2026-11-29)
+
+The user asked whether the browser was stuck in portrait in some areas or all of them,
+so websites could not turn the phone landscape on request — and asked for a review and a
+fix, **not** a force-rotate feature or a rotate button. Neither was added.
+
+The review found no portrait lock anywhere: all 28 activities declare `fullUser` or
+nothing, `grep -rni portrait` over `app/src/main` returns two comments and no code, and
+the only places `setRequestedOrientation` is called are HTML5 fullscreen video (`FULL_SENSOR`
+on show, `FULL_USER` on exit) and the media player (`FULL_SENSOR`). A page asking to go
+landscape was always obeyed. What rotation *did* break was everything the app was
+holding when the phone turned:
+
+| Report / finding | Fix |
+| --- | --- |
+| Turning the phone with the menu open crashed or pinned the browser | `MenuActivity` is translucent (`Theme.Phormi.Translucent` sets `windowIsTranslucent`) and declared `screenOrientation="fullUser"`. On API 26 — this app's `minSdk` — a translucent activity requesting an orientation throws `Only fullscreen opaque activities can request orientation`, so the sheet either died or held the browser underneath it in the old orientation. The declaration is **removed**: a translucent window inherits its orientation from what is behind it, which is what a sheet over the browser wants. |
+| Split view pushed its bottom pane off the screen | The two panes are sized in **absolute pixels** measured from their container (`applySplitRatio`), and `onConfigurationChanged` never re-took them. Portrait to landscape shrinks the container, so the top pane stayed taller than the space left and the bottom pane went off the bottom. Rotation now calls `applySplitRatio()` once the container has its new height. |
+| The start page kept the old orientation's grid | `loadQuickAccessRows` read its column count from `displayMetrics.widthPixels` and only ran when the grid was built, so a phone in portrait kept eight tiles across and a landscape tablet kept six. The count is now the rule `PhormiBrowserChrome.quickAccessColumns(widthPixels)` — a policy object, so it is testable on a plain JVM — and rotation rebuilds the grid when the start page is the thing on screen. |
+| Every other screen was destroyed and rebuilt on rotation | 27 of 28 activities declared no `configChanges`, so a rotation threw the screen away and made a new one. For a screen holding work that means: the tab overview **emptied the multi-selection and the search text**, the media player **restarted playback from zero and dropped picture-in-picture**, the disposable mailbox **refetched the inbox**, the Ghost browser **reloaded the private page**, and the archive and code viewers **re-read the file**. Those six now declare `orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden` and re-layout instead; the tab overview re-renders its column count and carousel card width in `onConfigurationChanged`, which is the part of it that genuinely depends on the new width. |
+| Reading a PDF and turning the phone dropped you back on page one | The document viewer's pages are **bitmaps the width of the screen**, so a landscape page must be rendered at landscape width — this screen is recreated on purpose, and keeping the old bitmaps would only stretch them. What it lost was the reading position. It now stores it as a **fraction of the document height** (pixels mean nothing at the new width) and scrolls back to it after the re-render. |
+| Settings and list screens | Left to recreate, deliberately. They re-read from preferences or storage in `onCreate`, hold nothing unsaved, and there is no `layout-land` or width-qualified resource anywhere in `app/src/main/res` for a rebuild to lose — so a rebuild costs the user nothing and keeps the code honest about where state lives. `PhormiSecurityCenterActivity` hosts a WebView but is a transient scan whose results come from storage, and joins this group. |
+| A device test could pass while proving nothing | Both rotation tests originally used `Assume` for "did the emulator actually rotate", and an assumption that trips is reported as **skipped**, not failed — so `tools/annotate_device_failures.py --strict` would have stayed green while the rotation coverage never ran. They now **assert** it, the one genuinely optional step (whether an injected drag landed on a 10dp divider) narrows a single assertion instead of abandoning the test, the validator **reports skipped tests** as warnings and counts them in its summary, and `tools/audit_chrome_keyboard.py` fails if either device suite uses `Assume` at all. |
+| No guard existed for any of it | `tools/audit_chrome_keyboard.py` only failed on a literal `portrait` string. It now also fails when an activity declares a portrait orientation, when a translucent or floating style is paired with an orientation request, when a screen overrides `onConfigurationChanged` without declaring the change (the override would never run), when one of the seven content screens loses its declaration, when rotation stops re-taking the split ratio or the quick-access grid, and when the device coverage for either disappears. **Teeth-tested against 15 injected defects**, all caught. |
+
+New tests: `PhormiBrowserChromeTest` covers the column rule at the thresholds
+(**122 JVM tests pass** in the pure-policy harness); `ChromeKeyboardSmokeTest` moves the
+split divider, turns the emulator and asserts the same `MainActivity` instance is still
+there with its panes inside their container at the ratio the user chose;
+`TabOverviewSmokeTest` selects every tab, turns the emulator and asserts the selection
+survives with the cards still rendered. Both restore the emulator to natural orientation
+afterwards, whatever they did to it.

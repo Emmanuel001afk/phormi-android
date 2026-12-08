@@ -195,6 +195,16 @@ class PhormiBrowserChromeTest {
         assertEquals("◎ Work", badge.text)
     }
 
+    @Test fun `the start page grid is chunked by the width it is being built for`() {
+        // Rotation rebuilds the grid, and the count has to come from the new width: kept
+        // from before the rotation it leaves eight tiles across a narrow screen.
+        assertEquals(6, PhormiBrowserChrome.quickAccessColumns(480))
+        assertEquals(7, PhormiBrowserChrome.quickAccessColumns(600))
+        assertEquals(7, PhormiBrowserChrome.quickAccessColumns(899))
+        assertEquals(8, PhormiBrowserChrome.quickAccessColumns(900))
+        assertEquals(8, PhormiBrowserChrome.quickAccessColumns(2400))
+    }
+
     @Test fun `desktop user agent never reports Mobile`() {
         val ua = PhormiBrowserChrome.sanitizeDesktopUserAgent(
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36"
