@@ -9,6 +9,11 @@ object PhormiBrowserPreferences {
     const val BOTTOM_TOOLBAR = "browser_bottom_toolbar"
     const val PULL_TO_REFRESH = "pull_to_refresh"
     const val TAB_RETENTION = "tab_retention"
+    /** The engine the omnibox and a Ghost window both search with: one key, one choice. */
+    const val SEARCH_PROVIDER = "search_provider"
+    const val DEFAULT_SEARCH_PROVIDER = "Google"
+    /** Turning JavaScript off is a security choice that follows the user into a private window. */
+    const val JAVASCRIPT = "security_javascript"
 
     fun liveTabBudget(context: Context): Int {
         val memory = (context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).memoryClass
@@ -22,6 +27,12 @@ object PhormiBrowserPreferences {
     // setting; showing both permanently duplicated back/forward/AI/downloads.
     fun showBottomToolbar(context: Context): Boolean = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
         .getBoolean(BOTTOM_TOOLBAR, false)
+
+    fun searchProvider(context: Context): String = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+        .getString(SEARCH_PROVIDER, DEFAULT_SEARCH_PROVIDER) ?: DEFAULT_SEARCH_PROVIDER
+
+    fun javaScriptEnabled(context: Context): Boolean = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+        .getBoolean(JAVASCRIPT, true)
 
     // An accidental swipe on a long page should not reload and discard form state.
     fun pullToRefresh(context: Context): Boolean = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)

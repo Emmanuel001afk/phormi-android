@@ -114,7 +114,25 @@ if "overviewSurvivesRotationWithItsSelection" not in overview_smoke:
 # is reported as skipped, not failed, so `--strict` stays green while the coverage the
 # repository claims never ran. Anything genuinely optional belongs behind a condition
 # that narrows the assertion, not one that abandons the test.
-for label, source in (("ChromeKeyboardSmokeTest", chrome_smoke), ("TabOverviewSmokeTest", overview_smoke)):
+# The menu suite is guarded by tools/audit_menu.py; what belongs here is the rule every
+# device suite answers to: nothing may assume its way out of an assertion, and nothing that
+# an audit holds to a rule may be left out of the run. CI names its device classes
+# explicitly, so a new suite compiles, is never executed, and reports green while proving
+# nothing - which is the same failure a skipped assumption hides.
+menu_smoke = read(ROOT / "app/src/androidTest/java/com/uong/phormi/MenuContractSmokeTest.kt")
+workflow = read(ROOT / ".github/workflows/code-quality.yml")
+executed = re.search(r"testInstrumentationRunnerArguments\.class=([^\s>]+)", workflow)
+if not executed:
+    errors.append("code-quality.yml must name the device suites it runs")
+else:
+    for label in ("TabOverviewSmokeTest", "ChromeKeyboardSmokeTest", "MenuContractSmokeTest"):
+        if f"com.uong.phormi.{label}" not in executed.group(1).split(","):
+            errors.append(
+                f"{label} is held to a rule by an audit but CI never executes it: a suite "
+                "that does not run reports green while proving nothing"
+            )
+for label, source in (("ChromeKeyboardSmokeTest", chrome_smoke), ("TabOverviewSmokeTest", overview_smoke),
+                      ("MenuContractSmokeTest", menu_smoke)):
     if "Assume." in source or "org.junit.Assume" in source:
         errors.append(f"{label} must not use Assume: a skipped device test reports green while proving nothing")
 # Structural, not a bare token: the word "skipped" appears in the validator's summary

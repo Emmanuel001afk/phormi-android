@@ -178,7 +178,19 @@ class MainActivity : AppCompatActivity() {
         private const val NEW_TAB_URL = "about:blank"
         private const val SEARCH_URL = "https://www.google.com/search?q="
         private const val PHORMI_SEARCH = "Phormi Search"
-        private const val KEY_SEARCH_PROVIDER = "search_provider"
+
+        /**
+         * Whether Ghost mode can open and actually be private on this device.
+         *
+         * Ghost mode itself refuses and says why, but the button that offers it should not lead
+         * to a refusal when the answer was knowable before it was tapped.
+         */
+        private fun ghostModeAvailable(): Boolean = PhormiGhostPolicy.isSupported(
+            android.os.Build.VERSION.SDK_INT,
+            androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE),
+            PhormiRepairApplication.ghostStorageReady
+        )
+        private const val KEY_SEARCH_PROVIDER = PhormiBrowserPreferences.SEARCH_PROVIDER
         // The tab session file, shared with PhormiEnvironmentManager so the two can
         // never read different keys of the same prefs.
         private const val PREFS_NAME = PhormiEnvironmentManager.TABS_PREFS
@@ -1164,9 +1176,13 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.bottom_toolbar)?.setBackgroundColor(toolbar)
         val accent = if (prefs.getBoolean(KEY_DAILY_ACCENT, false)) dailyAccent() else PhormiUiColors.accent(this)
+        // Both download buttons, not just the bottom one: a colour the user chose has to reach
+        // every icon it is meant to theme, whichever chrome layer is showing. The top one was
+        // missing, so on the top toolbar it sat unthemed beside its own twins.
         listOf(R.id.btn_new_tab, R.id.btn_menu, R.id.btn_refresh,
             R.id.btn_back, R.id.btn_forward, R.id.btn_top_back, R.id.btn_top_forward,
-            R.id.btn_top_ai, R.id.btn_bottom_ai, R.id.btn_bottom_downloads).forEach { id ->
+            R.id.btn_top_ai, R.id.btn_bottom_ai, R.id.btn_top_downloads, R.id.btn_bottom_downloads)
+            .forEach { id ->
             findViewById<TextView>(id)?.setTextColor(if (id == R.id.btn_new_tab || id == R.id.btn_bottom_ai || id == R.id.btn_top_ai)
                 accent else text)
         }
@@ -1193,23 +1209,20 @@ class MainActivity : AppCompatActivity() {
         view.background = drawable
     }
 
+    /**
+     * Where a typed search goes, for the engine the user chose.
+     *
+     * The table lives in [PhormiSearchProviders] rather than here, because the omnibox is not
+     * the only surface that turns a query into a page: a Ghost window does the same thing and
+     * has no results renderer of its own. Two copies of one table is how a browser ends up
+     * searching somewhere the user did not choose. Phormi Search is the exception - it renders
+     * its own results page inside this browser - so it keeps its own destination.
+     */
     private fun searchUrlForProvider(query: String): String {
-        val encoded = URLEncoder.encode(query, "UTF-8")
-        return when (prefs.getString(KEY_SEARCH_PROVIDER, "Google")) {
-            PHORMI_SEARCH -> SEARCH_URL + encoded
-            "Bing" -> "https://www.bing.com/search?q=$encoded"
-            "DuckDuckGo" -> "https://duckduckgo.com/?q=$encoded"
-            "YouTube" -> "https://www.youtube.com/results?search_query=$encoded"
-            "Brave" -> "https://search.brave.com/search?q=$encoded"
-            "Yahoo" -> "https://search.yahoo.com/search?p=$encoded"
-            "Ecosia" -> "https://www.ecosia.org/search?q=$encoded"
-            "Mojeek" -> "https://www.mojeek.com/search?q=$encoded"
-            "Startpage" -> "https://www.startpage.com/sp/search?query=$encoded"
-            "Qwant" -> "https://www.qwant.com/?q=$encoded&t=web"
-            "Yandex" -> "https://yandex.com/search/?text=$encoded"
-            "Swisscows" -> "https://swisscows.com/en/web?query=$encoded"
-            else -> SEARCH_URL + encoded
-        }
+        val provider = prefs.getString(KEY_SEARCH_PROVIDER, PhormiBrowserPreferences.DEFAULT_SEARCH_PROVIDER)
+        if (provider == PHORMI_SEARCH) return SEARCH_URL + URLEncoder.encode(query, "UTF-8")
+        return PhormiSearchProviders.browseUrl(provider.orEmpty(), query)
+            ?: (SEARCH_URL + URLEncoder.encode(query, "UTF-8"))
     }
 
     private data class QuickSite(val name: String, val url: String, val tag: String, val removable: Boolean, val tabId: Int? = null)
@@ -2027,7 +2040,7 @@ class MainActivity : AppCompatActivity() {
     private fun saveCurrentPageAsPdf() {
         val page = activeWebView()
         if (page == null || startPageContainer.visibility == View.VISIBLE || page.url.isNullOrBlank()) {
-            Toast.makeText(this, "Open a page to save it as PDF", Toast.LENGTH_SHORT).show()
+            explainNoPage(MenuActivity.ACTION_SAVE_PDF)
             return
         }
         // Android's native print UI offers Save as PDF without copying the page or
@@ -2076,8 +2089,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateFavoriteButton() {
         val button = findViewById<TextView>(R.id.btn_favorite) ?: return
-        val url = activeWebView()?.url.orEmpty()
-        val favorite = url.startsWith("http") && PhormiFavorites.contains(this, url)
+        // The URL the chrome state reads - the tab's recorded address - rather than the live
+        // WebView's, so the toolbar icon and the menu sheet cannot disagree about the same tab.
+        val url = tabs.firstOrNull { it.id == activeTabId }?.currentUrl ?: activeWebView()?.url.orEmpty()
+        // The same blank-page rule the chrome state is built from, rather than the old
+        // "does it start with http", so the toolbar icon and the menu sheet cannot disagree
+        // about the tab the user is looking at. This runs on every chrome update, including
+        // progress ticks, so it asks the rule and not the whole state.
+        val favorite = !PhormiBrowserChrome.isBlankUrl(url) && url.startsWith("http") &&
+            PhormiFavorites.contains(this, url)
         val icon = button.compoundDrawables.getOrNull(1)?.mutate()
         if (icon != null) {
             icon.setTint(if (favorite) PhormiUiColors.accent(this) else PhormiUiColors.secondary(this))
@@ -2748,7 +2768,29 @@ class MainActivity : AppCompatActivity() {
         .put("budget", PhormiBrowserPreferences.liveTabBudget(this))
         .put("tabs", JSONArray().apply { tabs.forEach { put(JSONObject().put("id", it.id).put("live", it.webView != null).put("reason", it.discardReason.orEmpty())) } })
 
+    /**
+     * Offer a private window only on a device that can give it one.
+     *
+     * Ghost mode erases everything when it closes, so on a device whose WebView cannot keep a
+     * separate cookie jar there is no private window to offer - only a button that leads to an
+     * apology. Saying so here keeps the tap honest, and it covers all four ways in: the menu,
+     * the start page, a restored "open Ghost next" request and the page's own JavaScript bridge.
+     */
     private fun createGhostTab(url: String = NEW_TAB_URL) {
+        if (!ghostModeAvailable()) {
+            Toast.makeText(
+                this,
+                PhormiGhostPolicy.unavailableReason(
+                    android.os.Build.VERSION.SDK_INT,
+                    androidx.webkit.WebViewFeature.isFeatureSupported(
+                        androidx.webkit.WebViewFeature.MULTI_PROFILE
+                    ),
+                    PhormiRepairApplication.ghostStorageReady
+                ) ?: "Ghost mode is not available on this device.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
         val intent = Intent(this, GhostActivity::class.java)
         if (url != NEW_TAB_URL) intent.data = Uri.parse(url)
         startActivity(intent)
@@ -3980,7 +4022,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyLiveWebSettings(webView: WebView) {
         webView.settings.apply {
             textZoom = PhormiBrowserPreferences.textZoom(this@MainActivity)
-            javaScriptEnabled = prefs.getBoolean("security_javascript", true)
+            javaScriptEnabled = prefs.getBoolean(PhormiBrowserPreferences.JAVASCRIPT, true)
             mixedContentMode = if (prefs.getBoolean("security_mixed_content", false))
                 WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE else WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
@@ -4006,7 +4048,7 @@ class MainActivity : AppCompatActivity() {
         // agent, the layout algorithm and whether the desktop layout script is installed.
         val desktop = isDesktopModeFor(webView.url.orEmpty())
         webView.settings.apply {
-            javaScriptEnabled = prefs.getBoolean("security_javascript", true)
+            javaScriptEnabled = prefs.getBoolean(PhormiBrowserPreferences.JAVASCRIPT, true)
             domStorageEnabled = true
             databaseEnabled = true
             if (WebViewFeature.isFeatureSupported(WebViewFeature.COOKIE_INTERCEPT)) {
@@ -4645,6 +4687,12 @@ class MainActivity : AppCompatActivity() {
      * Both menus share this: the full catalogue (`MenuActivity`, which returns the action it
      * was given) and the quick sheet anchored to ⋮. An action therefore behaves the same
      * whichever menu offered it, and neither menu needs its own copy of the dispatch.
+     *
+     * Only actions a menu can actually emit are listed. The catalogue opens its own screens
+     * (help, security, keyboard, environments, groups, settings, notifications, default
+     * browser), so a branch here for one of those was unreachable - and an unreachable copy of
+     * a live route is how the two drift. `tools/audit_menu.py` checks both directions: every
+     * emitted action has a branch, and every branch has an emitter.
      */
     private fun handleMenuAction(action: String?, data: Intent?) {
         when (action) {
@@ -4666,7 +4714,6 @@ class MainActivity : AppCompatActivity() {
                 ).show()
                 if (!enabled) authenticateBrowserLock()
             }
-            MenuActivity.ACTION_TAB_ENVIRONMENT -> openEnvironmentScreen()
             MenuActivity.ACTION_TABS_RESULT -> data?.let(::handleTabsOverviewResult)
             MenuActivity.ACTION_HOME -> showStartPage()
             MenuActivity.ACTION_BACK -> activeWebView()?.let { navigateBack(it) }
@@ -4674,15 +4721,6 @@ class MainActivity : AppCompatActivity() {
             MenuActivity.ACTION_REFRESH -> refreshActivePage()
             MenuActivity.ACTION_SAVE_PDF -> saveCurrentPageAsPdf()
             MenuActivity.ACTION_SPLIT_SCREEN -> setSplitMode(!splitMode)
-            MenuActivity.ACTION_NOTIFICATIONS -> {
-                val intent = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                    putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
-                }
-                runCatching { startActivity(intent) }.onFailure {
-                    startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
-                }
-            }
-            MenuActivity.ACTION_SECURITY -> startActivity(Intent(this, PhormiSecurityCenterActivity::class.java))
             MenuActivity.ACTION_SITE_LOCK -> showSiteLockDialog()
             MenuActivity.ACTION_FIND -> showFindInPage()
             MenuActivity.ACTION_SHARE -> shareCurrentPage()
@@ -4692,7 +4730,6 @@ class MainActivity : AppCompatActivity() {
             MenuActivity.ACTION_DESKTOP_MODE -> toggleDesktopMode()
             MenuActivity.ACTION_INSTALL_SITE -> addCurrentSiteToHomeScreen()
             MenuActivity.ACTION_FAVORITE -> addCurrentPageToBookmarks()
-            MenuActivity.ACTION_HELP -> startActivity(Intent(this, HelpActivity::class.java))
             MenuActivity.ACTION_KEEP_SCREEN_ON -> {
                 val enabled = prefs.getBoolean(KEY_KEEP_SCREEN_ON, false)
                 prefs.edit().putBoolean(KEY_KEEP_SCREEN_ON, !enabled).apply()
@@ -4708,10 +4745,6 @@ class MainActivity : AppCompatActivity() {
             MenuActivity.ACTION_DATA_SAVER -> showDataSaverChooser()
             MenuActivity.ACTION_TAB_RETENTION -> showTabRetentionChooser()
             MenuActivity.ACTION_PULL_TO_REFRESH -> showPullToRefreshChooser()
-            MenuActivity.ACTION_SETTINGS -> startActivity(Intent(this, PhormiBrowserSettingsActivity::class.java))
-            MenuActivity.ACTION_KEYBOARD -> startActivity(Intent(this, PhormiKeyboardSettingsActivity::class.java))
-            MenuActivity.ACTION_DEFAULT_BROWSER -> PhormiDefaultBrowserController.request(this)
-            MenuActivity.ACTION_TAB_GROUPS -> startActivity(Intent(this, TabGroupsActivity::class.java))
             else -> {
                 val openUrl = data?.getStringExtra("open_url")
                 if (!openUrl.isNullOrBlank()) createNewTab(openUrl)
@@ -4854,6 +4887,21 @@ class MainActivity : AppCompatActivity() {
         popup.showAsDropDown(anchor, left - inWindow[0], 4.dp())
     }
 
+    /**
+     * Say why a page action cannot run, in the same words the menus use for the inert row.
+     *
+     * The menus dim these rows, but they are not the only way in: the toolbar's favorite
+     * button and a returned menu result can both arrive with no page open, and a tap that
+     * quietly does nothing reads as a broken browser.
+     */
+    private fun explainNoPage(action: String) {
+        Toast.makeText(
+            this,
+            PhormiBrowserMenu.pageRowHint(action) ?: "Open a website first.",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
     /** Route one quick-sheet row: three open a screen of their own, the rest run the dispatcher. */
     private fun runMenuAction(action: String) {
         when (action) {
@@ -4889,7 +4937,9 @@ class MainActivity : AppCompatActivity() {
         val menuPage = activeWebView()
         val menuUrl = menuPage?.url.orEmpty()
         startActivityForResult(Intent(this, MenuActivity::class.java).apply {
-            putExtra(MenuActivity.EXTRA_PAGE_URL, menuUrl)
+            // The same predicate the quick sheet dims its rows by, so a row is never live in
+            // one menu and a dead tap in the other.
+            putExtra(MenuActivity.EXTRA_PAGE_BLANK, currentChromeState().blankPage)
             putExtra(MenuActivity.EXTRA_DESKTOP_ENABLED, isDesktopModeFor(menuUrl))
             putExtra(MenuActivity.EXTRA_CAN_GO_BACK, menuPage?.canGoBack() == true)
             putExtra(MenuActivity.EXTRA_CAN_GO_FORWARD, menuPage?.canGoForward() == true)
@@ -5218,12 +5268,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showSiteLockDialog() {
-        val tab = tabs.firstOrNull { it.id == activeTabId } ?: return
-        val view = tab.webView ?: return
-        val url = view.url.orEmpty()
-        if (!url.startsWith("http")) return
+        val tab = tabs.firstOrNull { it.id == activeTabId }
+        val view = tab?.webView
+        val url = view?.url.orEmpty()
         val host = runCatching { Uri.parse(url).host.orEmpty() }.getOrDefault("")
-        if (host.isBlank()) return
+        if (tab == null || view == null || !url.startsWith("http") || host.isBlank()) {
+            explainNoPage(MenuActivity.ACTION_SITE_LOCK)
+            return
+        }
         val group = TabGroupManager(this).groupForTab(tab.id)
         val scopes = mutableListOf(PhormiSiteLockManager.SCOPE_TAB to "Current tab")
         if (group != null) scopes += PhormiSiteLockManager.SCOPE_GROUP to "Group: ${group.name}"
@@ -5405,7 +5457,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showFindInPage() {
-        val view = activeWebView() ?: return
+        val view = activeWebView()
+        // A find panel over a blank tab is a text field that can never match anything, and
+        // opening it told the user nothing about why.
+        if (view == null || !currentChromeState().hasPage) {
+            explainNoPage(MenuActivity.ACTION_FIND)
+            return
+        }
         val input = EditText(this).apply { hint = "Find text"; setSingleLine(true) }
         val counter = TextView(this).apply {
             text = "Enter text to search this page"
@@ -5445,7 +5503,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun shareCurrentPage() {
-        val view = activeWebView() ?: return
+        val view = activeWebView()
+        if (view == null || !currentChromeState().hasPage) {
+            explainNoPage(MenuActivity.ACTION_SHARE)
+            return
+        }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, view.url.orEmpty())
@@ -5455,9 +5517,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun addCurrentPageToBookmarks() {
-        val view = activeWebView() ?: return
-        val url = view.url.orEmpty()
-        if (!url.startsWith("http")) return
+        val view = activeWebView()
+        val url = view?.url.orEmpty()
+        if (view == null || !url.startsWith("http")) {
+            explainNoPage(MenuActivity.ACTION_FAVORITE)
+            return
+        }
         val added = PhormiFavorites.toggle(this, view.title.orEmpty(), url)
         Toast.makeText(
             this,
@@ -5609,7 +5674,7 @@ class MainActivity : AppCompatActivity() {
         val view = activeWebView() ?: return
         val pageUrl = view.url.orEmpty()
         if (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://")) {
-            Toast.makeText(this, "Open a website first.", Toast.LENGTH_SHORT).show()
+            explainNoPage(MenuActivity.ACTION_INSTALL_SITE)
             return
         }
         val titleFallback = view.title.orEmpty().ifBlank {

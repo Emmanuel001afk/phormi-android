@@ -182,6 +182,93 @@ class PhormiBrowserMenuTest {
             PhormiBrowserMenu.MIN_VISIBLE_ROWS * PhormiBrowserMenu.ROW_DP, PhormiBrowserMenu.listHeightDp(count, 40))
     }
 
+    /**
+     * The catalogue is told whether there is a page, and dresses its rows the same way the
+     * sheet dresses its own. Both menus ask one list, so a row cannot be live in one menu and
+     * a dead tap in the other - which is what happened when the catalogue was handed the page
+     * it was opened for and never read it.
+     */
+    @Test fun `page rows are one list, shared by both menus`() {
+        val rows = PhormiBrowserMenu.pageRows
+        assertEquals(listOf("share", "find", "save_pdf", "install_site", "site_lock", "favorite",
+            "desktop_mode"), rows)
+        assertEquals("a row is listed once", rows.size, rows.distinct().size)
+        rows.forEach { action ->
+            assertFalse("$action needs a page", PhormiBrowserMenu.rowEnabled(action, hasPage = false))
+            assertTrue("$action works once a page is open", PhormiBrowserMenu.rowEnabled(action, hasPage = true))
+            val hint = PhormiBrowserMenu.pageRowHint(action)
+            assertNotNull("an inert row must be able to say why", hint)
+            assertTrue("the hint explains the row it belongs to", hint!!.length > 20)
+        }
+    }
+
+    @Test fun `rows that need no page stay live on a blank tab`() {
+        // Closing a tab, opening the overview, going home and reaching the settings all work
+        // with nothing loaded; dimming them would strand the user on a blank tab.
+        for (action in listOf("close_tab", "new_tab", "home", "ghost", "tabs_result", "theme")) {
+            assertTrue("$action must not depend on a page",
+                PhormiBrowserMenu.rowEnabled(action, hasPage = false))
+            assertNull("and needs no explanation", PhormiBrowserMenu.pageRowHint(action))
+        }
+    }
+
+    @Test fun `both menus explain an inert desktop row with the same sentence`() {
+        val catalogue = PhormiBrowserMenu.pageRowHint("desktop_mode")
+        val sheet = PhormiBrowserMenu.items(
+            state(blankPage = true, desktopSite = true, canToggleDesktop = false)
+        ).first { it.id == "desktop" }.hint
+        assertEquals(catalogue, sheet)
+    }
+
+    @Test fun `the catalogue is handed the browser's own answer about the page`() {
+        val menu = source("src/main/java/com/uong/phormi/MenuActivity.kt")
+        val main = source("src/main/java/com/uong/phormi/MainActivity.kt")
+        // The retired contract: a URL extra the catalogue declared and never read, so the rows
+        // that act on a page were offered on a blank tab and three of them did nothing at all.
+        assertFalse("the dead extra is gone", "EXTRA_PAGE_URL" in menu || "EXTRA_PAGE_URL" in main)
+        assertTrue("the browser says whether there is a page",
+            "putExtra(MenuActivity.EXTRA_PAGE_BLANK, currentChromeState().blankPage)" in main)
+        assertTrue("the catalogue reads it", "getBooleanExtra(EXTRA_PAGE_BLANK" in menu)
+        val dressing = menu.substring(menu.indexOf("private fun applyPageRows(hasPage: Boolean)"))
+        PhormiBrowserMenu.pageRows.forEach { action ->
+            assertTrue("the catalogue dresses the $action row", "to ACTION_${action.uppercase()}" in dressing)
+        }
+        assertTrue("an inert row still answers when tapped", "isClickable = true" in dressing)
+    }
+
+    @Test fun `the browser explains a page action it cannot run`() {
+        val main = source("src/main/java/com/uong/phormi/MainActivity.kt")
+        assertTrue("one wording, owned by the menu policy",
+            "PhormiBrowserMenu.pageRowHint(action)" in main)
+        for (signature in listOf("private fun shareCurrentPage()",
+            "private fun addCurrentPageToBookmarks()", "private fun showSiteLockDialog()")) {
+            val start = main.indexOf(signature)
+            assertTrue("$signature must exist", start >= 0)
+            val body = main.substring(start, (start + 900).coerceAtMost(main.length))
+            assertTrue("$signature must say why it cannot act instead of doing nothing",
+                "explainNoPage(" in body)
+        }
+    }
+
+    @Test fun `every action a menu can emit is handled, and every branch has an emitter`() {
+        val menu = source("src/main/java/com/uong/phormi/MenuActivity.kt")
+        val main = source("src/main/java/com/uong/phormi/MainActivity.kt")
+        val declared = Regex("""const val (ACTION_\w+) = "([^"]+)"""").findAll(menu)
+            .associate { it.groupValues[1] to it.groupValues[2] }
+        val handled = Regex("""MenuActivity\.(ACTION_\w+)\s*->""").findAll(main)
+            .map { it.groupValues[1] }.toSet()
+        val emitted = Regex("""finishWith\((ACTION_\w+)\)""").findAll(menu)
+            .map { it.groupValues[1] }.toSet() + "ACTION_TABS_RESULT"
+        assertTrue("the catalogue still declares its actions", declared.size >= 20)
+        assertEquals("no action is declared that nothing emits", emptySet<String>(),
+            declared.keys - emitted)
+        assertEquals("no emitted action is left unhandled", emptySet<String>(), emitted - handled)
+        assertEquals("no branch handles an action that does not exist", emptySet<String>(),
+            handled - declared.keys)
+        // Each value is distinct, so two rows can never share one dispatcher branch by accident.
+        assertEquals(declared.values.size, declared.values.distinct().size)
+    }
+
     @Test fun `sheet stays on screen and right-aligned to the button`() {
         assertEquals(100, PhormiBrowserMenu.sheetLeftPx(400, 300, 8))
         assertEquals("a narrow screen clamps the sheet to the margin", 8, PhormiBrowserMenu.sheetLeftPx(200, 300, 8))

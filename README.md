@@ -78,5 +78,8 @@ use the organization's approved secret/signing process.
   screen (and what it must not do), and keyboard geometry.
 - `docs/DOWNLOADS_SECURITY.md` — download cookies, redirect handling and resume recovery.
 - `docs/FEATURE_COMPLETION_STATUS.md` — completed features and known limitations.
+- `docs/BROWSER_SECURITY.md` — cleartext navigation, the Browser Lock PIN, what browser AI
+  may not touch, and what Ghost mode may not write.
 - `tools/audit_*.py` — source-level audits; these complement but do not replace Gradle
-  tests, lint, emulator tests or release-signature verification.
+  tests, lint, emulator tests or release-signature verification. `tools/audit_menu.py`
+  guards Ghost mode's privacy promise and the contract between the two menus.

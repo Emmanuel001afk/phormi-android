@@ -58,10 +58,32 @@ class GhostActivity : Activity() {
     private lateinit var closeSelectedButton: TextView
     private var ghostProfileName: String? = null
     private val pendingHttpWarnings = mutableSetOf<String>()
+
+    /**
+     * HTTP hosts the user accepted *in this session*.
+     *
+     * Deliberately not the shared preference the normal browser writes. This activity runs in
+     * the `:ghost` process, where a SharedPreferences write is invisible to the main process
+     * and can race it, and a private session has no business leaving a permanent exception
+     * behind: the prompt comes back next session, which is what a private window should do.
+     */
+    private val sessionTrustedHosts = mutableSetOf<String>()
     private val browserPrefs by lazy {
         getSharedPreferences(PhormiBrowserPreferences.STORE, MODE_PRIVATE)
     }
-    private val sitePermissions by lazy { PhormiSitePermissions(this, isActive = { it === active() }) }
+    /**
+     * Permission prompts for this private session.
+     *
+     * Deliberately no `locationStore`: the browser's store is a shared preference file, and a
+     * private session has no business writing a permanent "always allow this site" into it -
+     * least of all from the `:ghost` process, where such a write is invisible to the main
+     * process and can race it. So a site that asks for a location is asked again next session,
+     * which is what a private window should do, and media grants stay one-shot as they already
+     * were.
+     */
+    private val sitePermissions by lazy {
+        PhormiSitePermissions(this, isActive = { it === active() }, locationStore = null)
+    }
     private var fileCallback: android.webkit.ValueCallback<Array<android.net.Uri>>? = null
     private var fullscreen: View? = null
     private var fullscreenCallback: android.webkit.WebChromeClient.CustomViewCallback? = null
@@ -82,39 +104,41 @@ class GhostActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (android.os.Build.VERSION.SDK_INT < 28 || !PhormiRepairApplication.ghostStorageReady) {
+        // Ghost mode opens only when it can actually be private. Without WebView multi-profile
+        // support there is no separate cookie jar, and the fallback this replaces responded by
+        // wiping the *default* profile's cookies, storage and geolocation grants - logging the
+        // user out of everything in their normal browser - and then browsed in a window labelled
+        // Ghost that shared storage with it. Refusing, and saying why, is the honest option.
+        val unavailable = PhormiGhostPolicy.unavailableReason(
+            android.os.Build.VERSION.SDK_INT,
+            WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE),
+            PhormiRepairApplication.ghostStorageReady
+        )
+        if (unavailable != null) {
             android.app.AlertDialog.Builder(this).setTitle("Ghost mode unavailable")
-                .setMessage("This Android version cannot provide the separate private WebView storage required by Phormi. Normal browsing is unchanged.")
+                .setMessage(unavailable)
                 .setPositiveButton("Close") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
             return
         }
         buildUi()
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            val savedProfile = savedInstanceState?.getString("ghost_profile")?.takeIf { it.isNotBlank() }
-            runCatching {
-                ProfileStore.getInstance().getAllProfileNames()
-                    .filter { it.startsWith("PhormiGhost_", ignoreCase = true) && it != savedProfile }
-                    .forEach { ProfileStore.getInstance().deleteProfile(it) }
-            }
-            ghostProfileName = savedProfile
-                ?: ("PhormiGhost_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12))
-            runCatching { ProfileStore.getInstance().getOrCreateProfile(ghostProfileName!!) }
+        val savedProfile = savedInstanceState?.getString(KEY_PROFILE)?.takeIf { it.isNotBlank() }
+        runCatching {
+            // A Ghost profile is session-only, so one still on disk belongs to a session that
+            // ended - including one the system killed before it could clean up after itself.
+            PhormiGhostPolicy.staleProfiles(ProfileStore.getInstance().getAllProfileNames(), savedProfile)
+                .forEach { ProfileStore.getInstance().deleteProfile(it) }
         }
-        val savedUrls = savedInstanceState?.getStringArrayList("ghost_urls").orEmpty()
-        val savedActive = savedInstanceState?.getInt("ghost_active", 0) ?: 0
-        if (ghostProfileName == null && savedInstanceState == null) {
-            android.webkit.WebStorage.getInstance().deleteAllData()
-            android.webkit.GeolocationPermissions.getInstance().clearAll()
-            CookieManager.getInstance().removeAllCookies {
-                if (!isFinishing && !isDestroyed) createTab(intent?.dataString?.takeIf { it.startsWith("https://") || it.startsWith("http://") } ?: "about:blank")
-            }
-            return
-        }
+        ghostProfileName = savedProfile
+            ?: PhormiGhostPolicy.newProfileName(java.util.UUID.randomUUID().toString())
+        runCatching { ProfileStore.getInstance().getOrCreateProfile(ghostProfileName!!) }
+        val savedUrls = savedInstanceState?.getStringArrayList(KEY_URLS).orEmpty()
+        val savedActive = savedInstanceState?.getInt(KEY_ACTIVE, 0) ?: 0
+        selectionMode = savedInstanceState?.getBoolean(KEY_SELECTION, false) == true
+        savedInstanceState?.getIntArray(KEY_SELECTED)?.forEach { selectedIds.add(it) }
         if (savedUrls.isEmpty()) {
-            val incoming = intent?.dataString?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-            createTab(incoming ?: "about:blank")
+            createTab(PhormiGhostPolicy.incomingUrl(intent?.dataString) ?: BLANK)
         } else {
-            savedUrls.forEach { createTab(it.ifBlank { "about:blank" }) }
+            savedUrls.forEach { createTab(it.ifBlank { BLANK }) }
             tabs.getOrNull(savedActive.coerceIn(0, tabs.lastIndex))?.let { switchTo(it.id) }
         }
     }
@@ -241,7 +265,7 @@ class GhostActivity : Activity() {
         back.setOnClickListener { active()?.let { if (it.canGoBack()) it.goBack() } }
         forward.setOnClickListener { active()?.let { if (it.canGoForward()) it.goForward() } }
         reload.setOnClickListener { active()?.reload() }
-        plus.setOnClickListener { createTab("about:blank") }
+        plus.setOnClickListener { createTab(BLANK) }
         close.setOnClickListener { finishAndClear() }
         count.setOnClickListener { showTabList() }
         url.setOnEditorActionListener { _, action, _ ->
@@ -252,7 +276,14 @@ class GhostActivity : Activity() {
         }
     }
 
-    private fun createTab(initial: String) {
+    /**
+     * Open one private tab and return it.
+     *
+     * Null means isolation failed and this session is closing. A page that opens a window
+     * needs the new tab's WebView to hand back to it, which is why this returns the tab
+     * rather than nothing.
+     */
+    private fun createTab(initial: String): GhostTab? {
         val id = nextId++
         val webView = object : WebView(this) {
             override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? {
@@ -267,23 +298,47 @@ class GhostActivity : Activity() {
                 webView.destroy()
                 Toast.makeText(this, "Ghost isolation failed. No page was opened.", Toast.LENGTH_LONG).show()
                 finish()
-                return
+                return null
             }
         }
         webView.settings.apply {
             allowFileAccess = false
-            javaScriptEnabled = true
+            // The user's choices follow them into a private window. Ignoring the text size
+            // they picked makes the page unreadable, and quietly re-enabling JavaScript they
+            // turned off is not doing what they asked.
+            javaScriptEnabled = PhormiBrowserPreferences.javaScriptEnabled(this@GhostActivity)
+            textZoom = PhormiBrowserPreferences.textZoom(this@GhostActivity)
             domStorageEnabled = true
+            // Stricter than the normal browser's own setting, on purpose: a private session has
+            // no reason to pull insecure subresources into a page.
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             useWideViewPort = true
             loadWithOverviewMode = true
+            // Without this pair onCreateWindow is never called, so a site's window.open() and
+            // its target="_blank" links were simply dropped here - sign-in flows that open a
+            // popup died silently in Ghost mode while working everywhere else in the browser.
+            setSupportMultipleWindows(true)
             if (android.os.Build.VERSION.SDK_INT >= 26) safeBrowsingEnabled = true
         }
         webView.webChromeClient = object : android.webkit.WebChromeClient() {
             override fun onReceivedTitle(view: WebView?, title: String?) {
                 val tab = tabs.firstOrNull { it.id == id } ?: return
-                tab.title = title.orEmpty().takeIf { it != "about:blank" }.orEmpty()
+                tab.title = title.orEmpty().takeIf { it != BLANK }.orEmpty()
                 refreshChipLabel(tab)
+            }
+
+            /** A window a page opens becomes a Ghost tab, in the same private profile. */
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: android.os.Message?
+            ): Boolean {
+                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                val opened = createTab(BLANK) ?: return false
+                transport.webView = opened.webView
+                resultMsg.sendToTarget()
+                return true
             }
 
             override fun onPermissionRequest(request: android.webkit.PermissionRequest) { sitePermissions.requestMedia(webView, request) }
@@ -294,7 +349,7 @@ class GhostActivity : Activity() {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
                 return try {
-                    startActivityForResult(params?.createIntent() ?: throw IllegalArgumentException(), 7042)
+                    startActivityForResult(params?.createIntent() ?: throw IllegalArgumentException(), FILE_CHOOSER_REQUEST)
                     true
                 } catch (_: Exception) { fileCallback = null; false }
             }
@@ -360,15 +415,15 @@ class GhostActivity : Activity() {
             override fun onPageStarted(view: WebView?, pageUrl: String?, favicon: android.graphics.Bitmap?) {
                 sitePermissions.cancel(webView)
                 val tab = tabs.firstOrNull { it.id == id } ?: return
-                tab.address = pageUrl.orEmpty().takeIf { it != "about:blank" }.orEmpty()
+                tab.address = pageUrl.orEmpty().takeIf { it != BLANK }.orEmpty()
                 if (id == activeId && !url.hasFocus()) showActiveAddress()
                 refreshChipLabel(tab)
             }
 
             override fun onPageFinished(view: WebView?, pageUrl: String?) {
                 val tab = tabs.firstOrNull { it.id == id } ?: return
-                tab.address = pageUrl.orEmpty().takeIf { it != "about:blank" }.orEmpty()
-                tab.title = view?.title.orEmpty().takeIf { it.isNotBlank() && it != "about:blank" }.orEmpty()
+                tab.address = pageUrl.orEmpty().takeIf { it != BLANK }.orEmpty()
+                tab.title = view?.title.orEmpty().takeIf { it.isNotBlank() && it != BLANK }.orEmpty()
                 if (id == activeId && !url.hasFocus()) showActiveAddress()
                 refreshChipLabel(tab)
                 super.onPageFinished(view, pageUrl)
@@ -413,7 +468,7 @@ class GhostActivity : Activity() {
         }
         close.setOnClickListener { closeTab(id) }
 
-        val tab = GhostTab(id, webView, chip, label, close, address = initial.takeIf { it != "about:blank" }.orEmpty())
+        val tab = GhostTab(id, webView, chip, label, close, address = initial.takeIf { it != BLANK }.orEmpty())
         tabs += tab
         strip.addView(chip, LinearLayout.LayoutParams(dp(150), dp(38)).apply {
             leftMargin = dp(3); rightMargin = dp(3)
@@ -421,17 +476,14 @@ class GhostActivity : Activity() {
         host.addView(webView, FrameLayout.LayoutParams(-1, -1))
         refreshChipLabel(tab)
         switchTo(id)
-        if (initial != "about:blank") navigateTopLevel(webView, initial)
+        if (initial != BLANK) navigateTopLevel(webView, initial)
+        return tab
     }
 
     private fun refreshChipLabel(tab: GhostTab) {
-        val hostName = runCatching { android.net.Uri.parse(tab.address).host }.getOrNull().orEmpty()
-        tab.label.text = when {
-            tab.title.isNotBlank() -> tab.title
-            hostName.isNotBlank() -> hostName
-            else -> "Ghost tab ${tab.id}"
-        }
-        tab.label.contentDescription = "${tab.label.text} — ${tab.address.ifBlank { "new tab" }}"
+        val label = PhormiGhostPolicy.tabLabel(tab.title, tab.address, tab.id)
+        tab.label.text = label
+        tab.label.contentDescription = PhormiGhostPolicy.tabDescription(label, tab.address)
     }
 
     private fun showActiveAddress() {
@@ -444,7 +496,11 @@ class GhostActivity : Activity() {
         sitePermissions.cancel()
         activeId = id
         tabs.forEach {
-            it.webView.visibility = if (it.id == id) View.VISIBLE else View.GONE
+            val shown = it.id == id
+            it.webView.visibility = if (shown) View.VISIBLE else View.GONE
+            // Hiding a WebView does not pause it: audio, video and timers carry on behind the
+            // tab the user can see, so each one is told explicitly which side it is on.
+            if (shown) it.webView.onResume() else it.webView.onPause()
         }
         // Always overwrite the omnibox. The earlier version only updated it when
         // the incoming tab had a non-null URL, so a new blank tab inherited the
@@ -459,10 +515,11 @@ class GhostActivity : Activity() {
 
     private fun refreshChips() {
         count.text = tabs.size.toString()
+        count.contentDescription = PhormiGhostPolicy.countDescription(tabs.size)
         selectionBar.visibility = if (selectionMode) View.VISIBLE else View.GONE
-        closeSelectedButton.text = "Close (${selectedIds.size})"
+        closeSelectedButton.text = PhormiGhostPolicy.closeSelectedLabel(selectedIds.size)
         closeSelectedButton.alpha = if (selectedIds.isEmpty()) 0.5f else 1f
-        selectAllButton.text = if (selectedIds.size == tabs.size && tabs.isNotEmpty()) "None" else "All"
+        selectAllButton.text = PhormiGhostPolicy.selectAllLabel(selectedIds.size, tabs.size)
         tabs.forEach { tab ->
             val selected = selectionMode && tab.id in selectedIds
             val active = tab.id == activeId
@@ -520,19 +577,29 @@ class GhostActivity : Activity() {
         sitePermissions.cancel(tab.webView)
         tab.webView.stopLoading()
         tab.webView.clearHistory()
-        tab.webView.clearCache(true)
+        // No clearCache here. WebView's cache is per-application, so clearing it from a private
+        // tab wiped the normal browser's cache as well - a private session degrading the one it
+        // is supposed to leave alone. The profile's own store goes when the profile is deleted.
+        dropHttpWarningsFor(tab.webView)
         host.removeView(tab.webView)
         tab.webView.destroy()
         strip.removeView(tab.chip)
         tabs.removeAt(index)
         selectedIds.remove(id)
         if (tabs.isEmpty()) {
-            createTab("about:blank")
+            createTab(BLANK)
         } else if (activeId == id) {
-            switchTo((tabs.getOrNull(index - 1) ?: tabs.first()).id)
+            val next = PhormiGhostPolicy.nextActiveIndex(index, tabs.size)
+            if (next >= 0) switchTo(tabs[next].id) else refreshChips()
         } else {
             refreshChips()
         }
+    }
+
+    /** Forget a closed tab's pending HTTP prompts: their key names a WebView that no longer exists. */
+    private fun dropHttpWarningsFor(webView: WebView) {
+        val prefix = "${System.identityHashCode(webView)}|"
+        pendingHttpWarnings.removeAll { it.startsWith(prefix) }
     }
 
     private fun showTabList() {
@@ -557,15 +624,15 @@ class GhostActivity : Activity() {
 
     private fun networkReach(target: String): PhormiNetworkPolicy.Reach = PhormiNetworkPolicy.reach(
         target,
-        browserPrefs.getStringSet(PhormiNetworkPolicy.KEY_CLEARTEXT_HOSTS, emptySet()).orEmpty(),
+        // What the user trusted in the normal browser, plus what they accepted in this session.
+        browserPrefs.getStringSet(PhormiNetworkPolicy.KEY_CLEARTEXT_HOSTS, emptySet()).orEmpty() +
+            sessionTrustedHosts,
         browserPrefs.getBoolean(PhormiNetworkPolicy.KEY_ALLOW_LAN_HTTP, true)
     )
 
-    private fun trustCleartextHost(target: String) {
-        val trusted = browserPrefs.getStringSet(PhormiNetworkPolicy.KEY_CLEARTEXT_HOSTS, emptySet()).orEmpty()
-        browserPrefs.edit()
-            .putStringSet(PhormiNetworkPolicy.KEY_CLEARTEXT_HOSTS, PhormiNetworkPolicy.withTrustedHost(trusted, target))
-            .apply()
+    /** Trust this host for the rest of the private session, and no longer. */
+    private fun trustForSession(target: String) {
+        sessionTrustedHosts.addAll(PhormiNetworkPolicy.withTrustedHost(emptySet(), target))
     }
 
     private fun requestLoadUrl(webView: WebView, target: String): Boolean {
@@ -588,7 +655,7 @@ class GhostActivity : Activity() {
                 .setNegativeButton("Cancel") { _, _ -> pendingHttpWarnings.remove(key) }
                 .setPositiveButton("Continue") { _, _ ->
                     pendingHttpWarnings.remove(key)
-                    trustCleartextHost(target)
+                    trustForSession(target)
                     webView.loadUrl(target)
                 }
                 .setOnCancelListener { pendingHttpWarnings.remove(key) }
@@ -605,7 +672,7 @@ class GhostActivity : Activity() {
         val scheme = runCatching { android.net.Uri.parse(target).scheme?.lowercase(java.util.Locale.ROOT) }.getOrNull().orEmpty()
         return when (scheme) {
             "http", "https" -> requestLoadUrl(webView, target)
-            "about" -> if (target.equals("about:blank", true)) { webView.loadUrl(target); true } else false
+            "about" -> if (target.equals(BLANK, true)) { webView.loadUrl(target); true } else false
             "data", "blob" -> { webView.loadUrl(target); true }
             "file", "javascript", "" -> {
                 Toast.makeText(this, "Blocked unsafe or invalid address", Toast.LENGTH_SHORT).show()
@@ -626,15 +693,39 @@ class GhostActivity : Activity() {
         val raw = url.text.toString().trim()
         val target = PhormiNavigation.resolve(raw) ?: return
         val destination = if (target.kind == PhormiNavigation.Kind.SEARCH) {
-            "https://www.google.com/search?q=" + java.net.URLEncoder.encode(target.value, "UTF-8")
+            // The engine the user chose, not a hard-coded one. A private window is the last
+            // place to send a query somewhere the user did not pick.
+            PhormiGhostPolicy.searchDestination(
+                PhormiBrowserPreferences.searchProvider(this),
+                target.value
+            )
         } else target.value
+        if (destination.isBlank()) return
         active()?.let { navigateTopLevel(it, destination) }
     }
 
+    /**
+     * Pause the visible page when Ghost is not the screen the user is on.
+     *
+     * A private tab that keeps playing audio behind another app is as much a leak of the
+     * session as a notification would be, and it is the same rule the hidden tabs follow.
+     */
+    override fun onPause() {
+        active()?.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        active()?.onResume()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putStringArrayList("ghost_urls", ArrayList(tabs.map { it.address.ifBlank { "about:blank" } }))
-        outState.putInt("ghost_active", tabs.indexOfFirst { it.id == activeId }.coerceAtLeast(0))
-        ghostProfileName?.let { outState.putString("ghost_profile", it) }
+        outState.putStringArrayList(KEY_URLS, ArrayList(tabs.map { it.address.ifBlank { BLANK } }))
+        outState.putInt(KEY_ACTIVE, tabs.indexOfFirst { it.id == activeId }.coerceAtLeast(0))
+        outState.putBoolean(KEY_SELECTION, selectionMode)
+        outState.putIntArray(KEY_SELECTED, selectedIds.toIntArray())
+        ghostProfileName?.let { outState.putString(KEY_PROFILE, it) }
         super.onSaveInstanceState(outState)
     }
 
@@ -642,11 +733,14 @@ class GhostActivity : Activity() {
         tabs.forEach {
             it.webView.stopLoading()
             it.webView.clearHistory()
-            it.webView.clearCache(true)
-            it.webView.destroy()
         }
+        // A WebView has to leave the view tree before it is destroyed, and neither view exists
+        // at all when Ghost refused to open, so both are checked rather than assumed.
+        if (::host.isInitialized) host.removeAllViews()
+        tabs.forEach { runCatching { it.webView.destroy() } }
         tabs.clear()
-        strip.removeAllViews()
+        pendingHttpWarnings.clear()
+        if (::strip.isInitialized) strip.removeAllViews()
         deleteGhostProfile()
         finish()
     }
@@ -662,16 +756,15 @@ class GhostActivity : Activity() {
         if (active()?.canGoBack() == true) active()?.goBack() else finishAndClear()
     }
 
+    /**
+     * Delete this session's private profile, which is the whole of its storage.
+     *
+     * There is nothing to delete when Ghost never opened, and the default profile's cookies,
+     * storage and geolocation grants are not this screen's to erase - that was the old
+     * fallback, and it destroyed the user's normal session to clean up a private one.
+     */
     private fun deleteGhostProfile() {
-        val name = ghostProfileName ?: run {
-            if (android.os.Build.VERSION.SDK_INT >= 28 && ::host.isInitialized) {
-                CookieManager.getInstance().removeAllCookies { CookieManager.getInstance().flush() }
-                android.webkit.WebStorage.getInstance().deleteAllData()
-                android.webkit.GeolocationPermissions.getInstance().clearAll()
-                android.webkit.WebViewDatabase.getInstance(this).clearHttpAuthUsernamePassword()
-            }
-            return
-        }
+        val name = ghostProfileName ?: return
         runCatching { ProfileStore.getInstance().deleteProfile(name) }
         ghostProfileName = null
     }
@@ -686,7 +779,7 @@ class GhostActivity : Activity() {
     }
     override fun onActivityResult(code: Int, result: Int, data: android.content.Intent?) {
         super.onActivityResult(code, result, data)
-        if (code == 7042) {
+        if (code == FILE_CHOOSER_REQUEST) {
             fileCallback?.onReceiveValue(android.webkit.WebChromeClient.FileChooserParams.parseResult(result, data))
             fileCallback = null
         }
@@ -695,9 +788,21 @@ class GhostActivity : Activity() {
         sitePermissions.cancel()
         closeFullscreen()
         fileCallback?.onReceiveValue(null); fileCallback = null
+        if (::host.isInitialized) host.removeAllViews()
         tabs.forEach { runCatching { it.webView.destroy() } }
         tabs.clear()
+        pendingHttpWarnings.clear()
         if (!isChangingConfigurations) deleteGhostProfile()
         super.onDestroy()
+    }
+
+    private companion object {
+        const val KEY_PROFILE = "ghost_profile"
+        const val KEY_URLS = "ghost_urls"
+        const val KEY_ACTIVE = "ghost_active"
+        const val KEY_SELECTION = "ghost_selection_mode"
+        const val KEY_SELECTED = "ghost_selected_ids"
+        const val BLANK = "about:blank"
+        const val FILE_CHOOSER_REQUEST = 7042
     }
 }

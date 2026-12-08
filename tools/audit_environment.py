@@ -275,7 +275,16 @@ if "openEnvironmentScreen" in main_code:
 # The dead, divergent in-browser chooser must not come back.
 if "showTabEnvironmentChooser" in "\n".join(code(read(p)) for p in SRC.rglob("*.kt")):
     errors.append("the dead in-browser environment chooser is back; the badge and the screen are the only surfaces")
-if "ACTION_TAB_ENVIRONMENT -> openEnvironmentScreen()" not in main_code:
+# The menu reaches the environments screen, and only the screen. The catalogue row opens it
+# itself, as every row that opens a screen does; there used to be a second route for it in
+# the browser's menu dispatcher, which nothing could emit and which has since been removed
+# (see tools/audit_menu.py, which pins emitters and branches in both directions).
+menu_row = re.search(
+    r"wire\(R\.id\.menu_tab_environment\)\s*\{([^}]*)\}", code(read(SRC / "MenuActivity.kt"))
+)
+if not menu_row:
+    errors.append("the catalogue must keep a tab-environment row")
+elif "TabEnvironmentActivity" not in menu_row.group(1):
     errors.append("the tab-environment menu action must open the environments screen")
 
 # --- deleting is guarded before it is confirmed ------------------------------------

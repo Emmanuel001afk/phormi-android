@@ -49,6 +49,7 @@ jobs:
           python3 tools/audit_vpn.py
           python3 tools/audit_disposable_email.py
           python3 tools/audit_environment.py
+          python3 tools/audit_menu.py
       - name: Run unit tests
         run: |
           set +e
@@ -149,7 +150,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             set +e
-            gradle connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.TabOverviewSmokeTest,com.uong.phormi.ChromeKeyboardSmokeTest > /tmp/phormi-device-tests.log 2>&1
+            gradle connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.TabOverviewSmokeTest,com.uong.phormi.ChromeKeyboardSmokeTest,com.uong.phormi.MenuContractSmokeTest > /tmp/phormi-device-tests.log 2>&1
             cat /tmp/phormi-device-tests.log
             mkdir -p /tmp/phormi-device-screenshots
             adb pull /sdcard/Android/data/com.uong.phormi/files/tab-overview-list.png /tmp/phormi-device-screenshots/ || true

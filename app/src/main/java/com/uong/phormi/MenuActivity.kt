@@ -15,38 +15,58 @@ class MenuActivity : AppCompatActivity() {
         /** Request code MainActivity uses for the browser menu result. */
         const val REQUEST_CODE = 1007
         const val EXTRA_ACTION = "menu_action"
-        const val EXTRA_PAGE_URL = "menu_page_url"
+        /**
+         * Whether the browser had no page to act on when it opened this catalogue.
+         *
+         * The browser used to hand over the page's URL and this screen never read it, so the
+         * rows that act on a page were offered on a blank tab too - and three of them did
+         * nothing at all when tapped. It is a flag rather than a URL because the browser's own
+         * "is there a page" predicate also counts its start page, which a URL cannot express.
+         */
+        const val EXTRA_PAGE_BLANK = "menu_page_blank"
         const val EXTRA_DESKTOP_ENABLED = "menu_desktop_enabled"
         const val EXTRA_CAN_GO_BACK = "menu_can_go_back"
         const val EXTRA_CAN_GO_FORWARD = "menu_can_go_forward"
+        /**
+         * Actions a row hands back to the browser.
+         *
+         * Two rules keep this list and the browser's dispatcher honest, and both are checked by
+         * `tools/audit_menu.py`:
+         *
+         * - a row either opens a screen itself, or returns one of these. There is no third way,
+         *   so no action exists that nothing emits;
+         * - every action here has a branch in `MainActivity.handleMenuAction`, so no row can be
+         *   a tap the browser ignores.
+         *
+         * Eleven constants broke one rule or the other and are gone. Eight named a screen the
+         * catalogue already opens by itself - settings, help, notifications, security,
+         * environments, keyboard, default browser, groups - so the branch behind each was
+         * unreachable, and one of them had already drifted from the row it duplicated: the row
+         * fell back to the system Settings screen when the per-app notification intent failed
+         * and the branch did not. Three more named rows that have never returned them, because
+         * bookmarks, history and accounts all open their own screen and report a URL instead.
+         */
         const val ACTION_NEW_TAB = "new_tab"
         const val ACTION_GHOST = "ghost"
         const val ACTION_BROWSER_LOCK = "browser_lock"
         const val ACTION_THEME = "theme"
-        const val ACTION_SETTINGS = "settings"
         const val ACTION_TAB_RETENTION = "tab_retention"
         const val ACTION_PULL_TO_REFRESH = "pull_to_refresh"
         const val ACTION_SPLIT_SCREEN = "split_screen"
-        const val ACTION_BOOKMARKS = "bookmarks"
-        const val ACTION_HISTORY = "history"
-        const val ACTION_ACCOUNTS = "accounts"
         const val ACTION_DESKTOP_MODE = "desktop_mode"
         const val ACTION_INSTALL_SITE = "install_site"
         const val ACTION_FAVORITE = "favorite"
         const val ACTION_FIND = "find"
-        const val ACTION_HELP = "help"
         const val ACTION_KEEP_SCREEN_ON = "keep_screen_on"
         const val ACTION_NAVIGATION_LENS = "navigation_lens"
-        const val ACTION_NOTIFICATIONS = "notifications"
         const val ACTION_OBJECT_ANCHORS = "object_anchors"
         const val ACTION_SAME_PAGE_SPLIT = "same_page_split"
-        const val ACTION_SECURITY = "security"
         const val ACTION_SHARE = "share"
         const val ACTION_SITE_LOCK = "site_lock"
-        const val ACTION_TAB_ENVIRONMENT = "tab_environment"
-        const val ACTION_KEYBOARD = "keyboard"
-        const val ACTION_DEFAULT_BROWSER = "default_browser"
-        const val ACTION_TAB_GROUPS = "tab_groups"
+        /**
+         * Emitted by [onActivityResult], not by a row: the tab overview and the group screen
+         * report through this catalogue, and the browser applies what they decided.
+         */
         const val ACTION_TABS_RESULT = "tabs_result"
         const val ACTION_HOME = "home"
         const val ACTION_BACK = "back"
@@ -65,6 +85,9 @@ class MenuActivity : AppCompatActivity() {
         val tabs = intArrayOf(R.id.menu_tab_browse, R.id.menu_tab_features, R.id.menu_tab_settings)
         tabs.forEachIndexed { index, id -> findViewById<TextView>(id).setOnClickListener { showPage(index) } }
         showPage(savedInstanceState?.getInt("menu_page", 0) ?: 0)
+        // Missing extra means "a page is open": the rows stay as they were rather than a
+        // caller's oversight turning half the catalogue inert.
+        val hasPage = !intent.getBooleanExtra(EXTRA_PAGE_BLANK, false)
         val desktopEnabled = intent.getBooleanExtra(EXTRA_DESKTOP_ENABLED, false)
         findViewById<TextView>(R.id.menu_desktop_mode)?.apply {
             text = PhormiDesktopMode.menuLabel(desktopEnabled)
@@ -155,6 +178,40 @@ class MenuActivity : AppCompatActivity() {
         wire(R.id.menu_theme) { finishWith(ACTION_THEME) }
         wire(R.id.menu_settings) { startActivity(Intent(this, AccountsActivity::class.java)) }
         wire(R.id.menu_close) { finish() }
+        applyPageRows(hasPage)
+    }
+
+    /**
+     * Dress the rows that act on the page as inert when there is no page, and say why out loud.
+     *
+     * The quick sheet anchored to the ⋮ button has always done this; the catalogue did not, so
+     * the same action looked live in one menu and was a dead tap in the other. Both now ask
+     * [PhormiBrowserMenu.rowEnabled] for the same verdict and speak the same
+     * [PhormiBrowserMenu.pageRowHint] sentence.
+     *
+     * The row stays clickable on purpose, exactly as the sheet's own inert rows do: a tap that
+     * is swallowed reads as a broken browser, while a tap that explains is an answer. The
+     * browser's dispatcher is what explains, because it also catches the same action arriving
+     * from somewhere no menu can dress - the toolbar's favorite button, or a stale result.
+     */
+    private fun applyPageRows(hasPage: Boolean) {
+        listOf(
+            R.id.menu_share to ACTION_SHARE,
+            R.id.menu_find to ACTION_FIND,
+            R.id.menu_save_pdf to ACTION_SAVE_PDF,
+            R.id.menu_install_site to ACTION_INSTALL_SITE,
+            R.id.menu_site_lock to ACTION_SITE_LOCK,
+            R.id.menu_favorite to ACTION_FAVORITE,
+            R.id.menu_desktop_mode to ACTION_DESKTOP_MODE
+        ).forEach { (id, action) ->
+            val usable = PhormiBrowserMenu.rowEnabled(action, hasPage)
+            findViewById<TextView>(id)?.apply {
+                isEnabled = usable
+                alpha = if (usable) 1f else 0.45f
+                isClickable = true
+                if (!usable) contentDescription = PhormiBrowserMenu.pageRowHint(action)
+            }
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
