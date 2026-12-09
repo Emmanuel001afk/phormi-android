@@ -173,6 +173,42 @@ for token in ("fun openProfiles(", "fun selectedEnvironment(", "fun selectEnviro
 if "touch(" not in function_body(code(manager), "fun ensure("):
     errors.append("ensure() must date the environment it creates")
 
+# The browser used to create a profile named Ghost in its own directory and could never delete
+# it: the rule that protects the name refused, the screen excludes Ghost from its list, and Ghost
+# mode has run in its own data directory since. Creating it is gone; what an upgrade left behind
+# still has to go.
+legacy = function_body(code(manager), "fun retireLegacyGhostProfile(")
+if not legacy:
+    errors.append(
+        "PhormiEnvironmentManager must retire the Ghost profile an earlier build left in the "
+        "browser's own directory: nothing lists it and nothing else can delete it"
+    )
+else:
+    if "deleteProfile(" not in legacy or "GHOST_ENVIRONMENT" not in legacy:
+        errors.append("retireLegacyGhostProfile must delete the Ghost profile and only that one")
+    # Named calls, not the word: the function wraps three of them, so a check for `runCatching`
+    # passes with the one that matters - the delete, which throws for a profile in use - bare.
+    for wrapped in ("runCatching { store.allProfileNames }", "runCatching { store.deleteProfile("):
+        if wrapped not in legacy:
+            errors.append(
+                f"retiring the leftover profile must survive the WebView refusing ({wrapped}): a "
+                "profile in use cannot be deleted or even enumerated, and start-up is not the "
+                "place to find that out"
+            )
+cleanup = function_body(code(manager), "fun cleanupExpired(")
+if "retireLegacyGhostProfile()" not in cleanup:
+    errors.append("the leftover profile must be retired on the same throttled pass that retires idle ones")
+if re.search(r"ensure\(\s*GHOST_PROFILE_NAME|ensure\(\s*GHOST_ENVIRONMENT", main_code):
+    errors.append(
+        "MainActivity must not create a Ghost profile: Ghost mode runs in its own data directory, "
+        "so the profile was storage nothing used and nothing could remove"
+    )
+if "delete(GHOST_PROFILE_NAME)" in main_code:
+    errors.append(
+        "MainActivity must not try to delete a Ghost profile: the policy protects the name, so "
+        "the call could only ever fail"
+    )
+
 # --- the browser says which environment is open ------------------------------------
 layout = read(RES / "layout/activity_main.xml")
 try:
@@ -532,7 +568,8 @@ for phrase in (
     "inheritedFrom",
     "deletePlan",
     "blamed Android",
-    "Teeth-tested against 33 injected defects",
+    "Teeth-tested against 36 injected defects",
+    "retireLegacyGhostProfile",
     "write-only",
     "tabsToClose = count",
 ):

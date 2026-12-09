@@ -67,7 +67,10 @@ the browser's own profile store belongs to it. It used to: the browser created a
 profile named `Ghost` at start-up and tried to delete it when the last Ghost tab
 closed. The delete was refused by the policy that protects the name, the profile was
 listed nowhere because the environments screen excludes Ghost, and the result was
-storage the user could neither see nor remove. Neither call is made now.
+storage the user could neither see nor remove. Neither call is made now, and the profile an
+earlier build left behind is retired on start-up — on the same throttled pass that retires
+environments idle for 30 days — because nothing else can delete it: the rule that protects the
+name refuses, and the screen does not list it.
 
 ## Choosing versus moving
 

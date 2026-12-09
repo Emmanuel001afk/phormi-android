@@ -159,6 +159,7 @@ object PhormiEnvironmentManager {
         val lastCheck = prefs.getLong(CLEANUP_CHECKED, 0L)
         if (now - lastCheck < 60_000L) return
         prefs.edit().putLong(CLEANUP_CHECKED, now).apply()
+        retireLegacyGhostProfile()
 
         val names = list()
         val stored = stamps(context)
@@ -168,6 +169,24 @@ object PhormiEnvironmentManager {
         if (expired.isEmpty() && stamps == stored) return
         expired.forEach { name -> if (delete(name)) stamps.remove(name) }
         writeStamps(context, stamps)
+    }
+
+    /**
+     * Retires the profile earlier builds created for Ghost mode in the browser's own directory.
+     *
+     * Ghost mode runs in its own process with its own Chromium data directory, so a profile
+     * named `Ghost` here was never used by a WebView: the browser created it at start-up, tried
+     * to delete it when the last Ghost tab closed, was refused by the rule that protects the
+     * name, and left the user with storage listed nowhere - the environments screen excludes
+     * Ghost - and impossible to remove. Creating and deleting it are both gone; this removes
+     * what an upgrade left behind, once, and touches nothing else. A profile a live WebView is
+     * using would refuse to be deleted, and this one never is.
+     */
+    private fun retireLegacyGhostProfile() {
+        val store = runCatching { ProfileStore.getInstance() }.getOrNull() ?: return
+        val legacy = runCatching { store.allProfileNames }.getOrDefault(emptyList())
+            .firstOrNull { it.equals(GHOST_ENVIRONMENT, ignoreCase = true) } ?: return
+        runCatching { store.deleteProfile(legacy) }
     }
 
     /**
