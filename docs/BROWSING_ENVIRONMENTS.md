@@ -26,7 +26,7 @@ installed WebView provider either has or does not. Phormi asks
 | Surface | What it says |
 | --- | --- |
 | Identity row, under the address bar | `◎ Work` while the active tab is not in `Default`. Tap to move this tab. |
-| Browsing environments screen | One row per environment: open tab count, when it was last used, and `new tabs use this` on the selected one. |
+| Browsing environments screen | One row per environment: open tab count, when it was last used, and a mark for each thing it is chosen for — `new tabs open here`, `the launcher opens here`. |
 | Tab overview | Each card names its environment in **every** layout, including the default list, and search matches it. |
 | Menu | `◎  Browsing environments` opens the screen above. |
 
@@ -61,36 +61,87 @@ but `Default` can exist.
 `Ghost` tabs badge as `◎ Ghost`. Tapping says why they cannot be moved: a Ghost tab
 is forgotten when it closes, so it stays in the Ghost environment.
 
+Ghost is not an environment the browser holds. Ghost mode runs in its own process
+with its own Chromium data directory (see `docs/BROWSER_SECURITY.md`), so nothing in
+the browser's own profile store belongs to it. It used to: the browser created a
+profile named `Ghost` at start-up and tried to delete it when the last Ghost tab
+closed. The delete was refused by the policy that protects the name, the profile was
+listed nowhere because the environments screen excludes Ghost, and the result was
+storage the user could neither see nor remove. Neither call is made now, and the profile an
+earlier build left behind is retired on start-up — on the same throttled pass that retires
+environments idle for 30 days — because nothing else can delete it: the rule that protects the
+name refuses, and the screen does not list it.
+
 ## Choosing versus moving
 
 Two different actions, kept apart because confusing them is how a page ends up in
 the wrong identity:
 
-- **Choose for new tabs** — the environments screen. Selecting a row sets what new
-  tabs and the URL launcher will use. Open tabs are untouched.
+- **Choose** — the environments screen, which asks *what* is being chosen. Tapping a
+  row offers two separate answers: open addresses **from this screen** in it, or open
+  **every new tab** in it. The second one can be taken back from the same dialog.
+  Open tabs are untouched either way.
 - **Move this tab** — tap the badge. The dialog names the environment the tab is
   using now, and choosing another one rebuilds that tab's WebView inside the new
   profile and reloads its page. Picking the environment it is already in does
   nothing, so a page is not reloaded and its scroll position lost for no reason.
 
+One tap on this screen used to make both choices at once: it set the environment every
+future new tab would open in, with a toast as the only notice, and creating an
+environment set it too. Nothing in the browser mentions environments — not the +
+button, not the start page, not the menu's New tab, not a link opened from a page — so
+tabs appeared in an identity nobody had chosen for them, and the environment could then
+not be deleted because "close its tabs first" was answered by the browser opening
+another one in it.
+
+## Which environment a new tab opens in
+
+`PhormiEnvironmentPolicy.newTabEnvironment`, in order of how specific the intent is:
+
+1. **Ghost**, which is not a choice anyone can make for a tab;
+2. **an explicit request** — the environment a restored tab had, the one this screen's
+   launcher named, the one a duplicated or split tab is continuing;
+3. **a standing choice** the user made here for every new tab;
+4. **the environment of the tab it was born from**, so a link opened from a signed-in
+   page arrives signed in as the same identity — the same opener id that decides its tab
+   group decides this, so the two cannot drift;
+5. **`Default`**.
+
+The launcher's target is deliberately *not* in that list. Where this screen opens an
+address and where the browser opens a tab are different questions, and answering both
+from one key is what put tabs in environments nobody chose.
+
 ## Deleting an environment
 
 Deleting destroys everything logged in inside it, so it is guarded twice:
 
-1. **Refused while tabs belong to it.** The count is read from the saved session at
+1. **Counted while tabs belong to it.** The count is read from the saved session at
    the moment of the tap, not from the rendered row, because the browser can open a
    tab in between. WebView itself refuses to delete a profile a live WebView is
    using, but only while that WebView exists - with the browser backgrounded the
    tabs are merely persisted, and they would be restored into an environment that no
-   longer exists. The refusal names the count: `Close 2 tabs in Work first, then
+   longer exists. The rule names the count: `Close 2 tabs in Work first, then
    delete it.`
 2. **Confirmed when it is allowed**, saying plainly that cookies, saved logins and
-   site data inside that environment go with it and that websites there will sign
-   the user out.
+   site data inside that environment go with it, that websites there will sign the
+   user out, and — when tabs are open in it — that those tabs close with it.
 
-`Default` and `Ghost` are never deletable. The environment chosen for new tabs is
-moved back to `Default` only after a delete that actually happened, so a refusal
-never silently changes what new tabs use.
+A count is not a dead end. The screen cannot close a tab: the WebViews and the session
+file that records them belong to the browser process, and deleting a profile from under
+a live page is a platform failure the user cannot act on. So when open tabs are the only
+obstacle, the confirmation offers **Close 2 tabs and delete** and asks the browser to do
+both, in the one place that owns them (`action=close_environment`). What it used to
+offer was the sentence alone, which told the user to do something this screen could not
+do for them and the browser kept undoing.
+
+`Default` and `Ghost` are never deletable, and for them the answer stays a sentence:
+there is no action that would make them deletable.
+
+Both choices that pointed at a deleted environment are moved back to `Default` — and
+only after a delete that actually happened, so a refusal never silently changes where
+the launcher or new tabs go. When the platform itself will not let go of a profile, the
+message says so as the platform's refusal (`PhormiEnvironmentPolicy.platformFailure`)
+instead of repeating the open-tab rule for tabs that are already closed.
 
 ## Retirement after 30 days
 
@@ -128,8 +179,9 @@ environment, not two.
 
 ## The URL launcher
 
-The environments screen can open an address inside the selected environment, for
-legitimate manual testing. What typed text becomes is decided by
+The environments screen can open an address inside the environment chosen for it, for
+legitimate manual testing. That choice is this screen's own and changes nothing else in
+the browser. What typed text becomes is decided by
 `PhormiNetworkPolicy.launchTarget`, the same policy that owns every other address
 decision in the browser:
 

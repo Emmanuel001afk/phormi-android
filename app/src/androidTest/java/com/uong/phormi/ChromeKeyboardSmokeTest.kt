@@ -228,7 +228,12 @@ class ChromeKeyboardSmokeTest {
         var height = key!!.visibleBounds.height()
         if (height <= 0) {
             device.waitForIdle()
-            height = device.findObject(By.desc(Pattern.compile("q", Pattern.CASE_INSENSITIVE)))?.visibleBounds?.height() ?: 0
+            // A second sample, waited for like the first: a bare find answers for the frame on
+            // screen right now, and the keyboard was still settling - which is why the height
+            // came back zero.
+            height = device.wait(
+                Until.findObject(By.desc(Pattern.compile("q", Pattern.CASE_INSENSITIVE))), 3000
+            )?.visibleBounds?.height() ?: 0
         }
         return height
     }

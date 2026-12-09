@@ -23,6 +23,17 @@ object PhormiEnvironmentManager {
     /** The persisted tab session, written by the browser and read here for counts. */
     const val TABS_PREFS = "phormi_tabs"
     const val KEY_SELECTED_ENVIRONMENT = "tab_environment"
+
+    /**
+     * The environment every new tab opens in, when the user chose one on purpose.
+     *
+     * A separate key from [KEY_SELECTED_ENVIRONMENT] because they answer different
+     * questions: that one is where this screen's address launcher opens, this one is what
+     * the browser does when this screen is not open. One key for both is how a tap on the
+     * environments screen came to decide the identity of every tab the browser opened
+     * afterwards.
+     */
+    const val KEY_NEW_TAB_ENVIRONMENT = "new_tab_environment"
     const val KEY_TAB_PROFILES = "tab_profiles"
 
     private const val META_PREFS = "phormi_environment_meta"
@@ -79,15 +90,34 @@ object PhormiEnvironmentManager {
         writeStamps(context, stamps)
     }
 
-    /** Which environment new tabs and the URL launcher would use. */
+    /** Which environment this screen's address launcher opens in. */
     fun selectedEnvironment(context: Context): String = normalize(
         tabsPrefs(context).getString(KEY_SELECTED_ENVIRONMENT, DEFAULT_ENVIRONMENT)
     )
 
-    /** Chooses the environment for new tabs, and dates it. */
+    /** Chooses where this screen's address launcher opens, and dates it. */
     fun selectEnvironment(context: Context, name: String) {
         val normalized = normalize(name)
         tabsPrefs(context).edit().putString(KEY_SELECTED_ENVIRONMENT, normalized).apply()
+        touch(context, normalized)
+    }
+
+    /**
+     * Which environment the browser's new tabs open in.
+     *
+     * [PhormiEnvironmentPolicy.DEFAULT] unless the user set one on the environments screen:
+     * a new tab is not put in an environment nobody chose for it. See
+     * [PhormiEnvironmentPolicy.newTabEnvironment] for the whole rule, which also covers the
+     * tab a new one was born from.
+     */
+    fun newTabEnvironment(context: Context): String = normalize(
+        tabsPrefs(context).getString(KEY_NEW_TAB_ENVIRONMENT, DEFAULT_ENVIRONMENT)
+    )
+
+    /** Sets, or with [PhormiEnvironmentPolicy.DEFAULT] clears, the environment new tabs use. */
+    fun setNewTabEnvironment(context: Context, name: String) {
+        val normalized = normalize(name)
+        tabsPrefs(context).edit().putString(KEY_NEW_TAB_ENVIRONMENT, normalized).apply()
         touch(context, normalized)
     }
 
@@ -129,6 +159,7 @@ object PhormiEnvironmentManager {
         val lastCheck = prefs.getLong(CLEANUP_CHECKED, 0L)
         if (now - lastCheck < 60_000L) return
         prefs.edit().putLong(CLEANUP_CHECKED, now).apply()
+        retireLegacyGhostProfile()
 
         val names = list()
         val stored = stamps(context)
@@ -138,6 +169,24 @@ object PhormiEnvironmentManager {
         if (expired.isEmpty() && stamps == stored) return
         expired.forEach { name -> if (delete(name)) stamps.remove(name) }
         writeStamps(context, stamps)
+    }
+
+    /**
+     * Retires the profile earlier builds created for Ghost mode in the browser's own directory.
+     *
+     * Ghost mode runs in its own process with its own Chromium data directory, so a profile
+     * named `Ghost` here was never used by a WebView: the browser created it at start-up, tried
+     * to delete it when the last Ghost tab closed, was refused by the rule that protects the
+     * name, and left the user with storage listed nowhere - the environments screen excludes
+     * Ghost - and impossible to remove. Creating and deleting it are both gone; this removes
+     * what an upgrade left behind, once, and touches nothing else. A profile a live WebView is
+     * using would refuse to be deleted, and this one never is.
+     */
+    private fun retireLegacyGhostProfile() {
+        val store = runCatching { ProfileStore.getInstance() }.getOrNull() ?: return
+        val legacy = runCatching { store.allProfileNames }.getOrDefault(emptyList())
+            .firstOrNull { it.equals(GHOST_ENVIRONMENT, ignoreCase = true) } ?: return
+        runCatching { store.deleteProfile(legacy) }
     }
 
     /**

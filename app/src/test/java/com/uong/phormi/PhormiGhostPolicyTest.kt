@@ -20,33 +20,83 @@ class PhormiGhostPolicyTest {
     // --- whether it can be private at all ----------------------------------------------
 
     @Test
-    fun `ghost mode needs the api level, the feature and the data directory`() {
-        assertTrue(PhormiGhostPolicy.isSupported(28, multiProfile = true, storageReady = true))
-        assertTrue(PhormiGhostPolicy.isSupported(36, multiProfile = true, storageReady = true))
+    fun `ghost runs where the platform can give it its own data directory`() {
+        assertTrue(PhormiGhostPolicy.canRun(28, storageReady = true))
+        assertTrue(PhormiGhostPolicy.canRun(36, storageReady = true))
         assertFalse("a separate Chromium data directory needs API 28",
-            PhormiGhostPolicy.isSupported(26, multiProfile = true, storageReady = true))
-        assertFalse("no feature, no separate cookie jar",
-            PhormiGhostPolicy.isSupported(36, multiProfile = false, storageReady = true))
-        assertFalse("the data directory suffix has to have been set for this process",
-            PhormiGhostPolicy.isSupported(36, multiProfile = true, storageReady = false))
+            PhormiGhostPolicy.canRun(26, storageReady = true))
+        assertFalse("the suffix has to have been set for the process that is running",
+            PhormiGhostPolicy.canRun(36, storageReady = false))
         assertEquals(28, PhormiGhostPolicy.MIN_SDK_FOR_ISOLATION)
     }
 
     @Test
+    fun `multi profile decides how a session is forgotten, not whether it can be private`() {
+        // The regression this pins: requiring the feature turned Ghost mode off on devices
+        // whose WebView provider lacks it, even though the data directory the :ghost process
+        // runs in was already separate from normal browsing.
+        assertEquals(PhormiGhostPolicy.ISOLATION_PROFILE, PhormiGhostPolicy.isolation(true))
+        assertEquals(PhormiGhostPolicy.ISOLATION_DATA_DIRECTORY, PhormiGhostPolicy.isolation(false))
+        assertTrue("a device without the feature can still run Ghost",
+            PhormiGhostPolicy.canRun(36, storageReady = true))
+    }
+
+    @Test
+    fun `the offer is a weaker question than the run, because it is asked from another process`() {
+        // Whether the suffix was really set can only be answered inside :ghost, where it is
+        // set. In the browser process that flag is false before Ghost has ever been opened,
+        // so asking the stronger question there refused every Ghost button on every device.
+        assertTrue(PhormiGhostPolicy.canOffer(28))
+        assertTrue(PhormiGhostPolicy.canOffer(36))
+        assertFalse(PhormiGhostPolicy.canOffer(27))
+        assertNull("the offer does not need to know about storage readiness",
+            PhormiGhostPolicy.unavailableReason(36))
+    }
+
+    @Test
     fun `a refusal says what is missing and promises nothing was erased`() {
-        assertNull("a supported device is simply allowed in",
-            PhormiGhostPolicy.unavailableReason(36, multiProfile = true, storageReady = true))
-        val old = PhormiGhostPolicy.unavailableReason(26, multiProfile = true, storageReady = true)
+        assertNull("a device that can be private is simply allowed in",
+            PhormiGhostPolicy.unavailableReason(36, storageReady = true))
+        val old = PhormiGhostPolicy.unavailableReason(26)
         assertNotNull(old)
-        assertTrue("it names the platform, not an api number", old!!.contains("Android version"))
-        val feature = PhormiGhostPolicy.unavailableReason(36, multiProfile = false, storageReady = true)
-        assertNotNull(feature)
-        assertTrue("it names the missing cookie jar", feature!!.contains("cookie jar"))
+        assertTrue("it names the platform, not an api number", old!!.contains("Android 9 or newer"))
+        assertTrue("and says what sharing one directory would cost", old.contains("same storage directory"))
+        val storage = PhormiGhostPolicy.unavailableReason(36, storageReady = false)
+        assertNotNull(storage)
+        assertTrue("it names the directory that could not be opened",
+            storage!!.contains("storage directory of its own"))
         // The point of refusing: the fallback it replaced erased the normal browser instead.
-        for (reason in listOf(old, feature)) {
+        for (reason in listOf(old, storage)) {
             assertTrue("the user has to hear that nothing of theirs was touched",
                 reason!!.contains("Nothing was erased"))
         }
+    }
+
+    @Test
+    fun `only the private data directory may be erased, and only by its own name`() {
+        // This path is deleted wholesale, so the guard is the whole of the safety: an empty
+        // suffix is the shared default directory, and any other name belongs to a process
+        // that is not Ghost.
+        assertEquals("/data/data/com.uong.phormi/app_webview/ghost",
+            PhormiGhostPolicy.privateDataDirectory("/data/data/com.uong.phormi", "ghost"))
+        assertEquals("/data/data/com.uong.phormi/app_webview/ghost",
+            PhormiGhostPolicy.privateDataDirectory("/data/data/com.uong.phormi/", " ghost "))
+        assertNull("no suffix means the directory every process shares",
+            PhormiGhostPolicy.privateDataDirectory("/data/data/com.uong.phormi", ""))
+        assertNull("a blank suffix is the same answer",
+            PhormiGhostPolicy.privateDataDirectory("/data/data/com.uong.phormi", null))
+        assertNull("another process's directory is not Ghost's to erase",
+            PhormiGhostPolicy.privateDataDirectory("/data/data/com.uong.phormi", "work"))
+        assertNull("a traversal is not a suffix",
+            PhormiGhostPolicy.privateDataDirectory("/data/data/com.uong.phormi", "../"))
+        assertNull(PhormiGhostPolicy.privateDataDirectory(null, "ghost"))
+        assertNull(PhormiGhostPolicy.privateDataDirectory("   ", "ghost"))
+    }
+
+    @Test
+    fun `the suffix the process sets and the directory the session erases are the same name`() {
+        assertEquals("ghost", PhormiGhostPolicy.DATA_SUFFIX)
+        assertEquals("app_webview", PhormiGhostPolicy.DATA_DIRECTORY_NAME)
     }
 
     // --- what it leaves behind ---------------------------------------------------------

@@ -13,6 +13,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -73,10 +74,23 @@ class TabOverviewSmokeTest {
         return text
     }
 
-    private fun clickResource(resourceName: String) {
-        val selector = By.res(context.packageName, resourceName)
+    /**
+     * Wait for a control, then tap it.
+     *
+     * `device.findObject` answers for the frame on screen right now, and the control a tap
+     * produces - a selection bar, a dialog button, the next layout's switcher - arrives in a
+     * later one. Tapping without waiting makes this suite fail on timing instead of on
+     * behaviour: `btn_select_all_tabs` came back null the instant entering selection mode had
+     * not laid its bar out yet, and the failure read as a crash in the app. Waiting first, and
+     * retrying a stale object, means a failure says the control never appeared - which is the
+     * thing worth knowing.
+     */
+    private fun clickSelector(selector: BySelector, what: String) {
         repeat(3) {
-            val target = device.wait(Until.findObject(selector), 3000) ?: return@repeat
+            // Longer than any single wait this suite used to do by hand: the first control
+            // after a cold launch is the slow one, and a helper that is stricter than the
+            // code it replaced would trade one flake for another.
+            val target = device.wait(Until.findObject(selector), 8000) ?: return@repeat
             try {
                 target.click()
                 return
@@ -84,8 +98,14 @@ class TabOverviewSmokeTest {
                 device.waitForIdle()
             }
         }
-        fail("Could not click visible UI resource: $resourceName")
+        fail("Could not click $what: it never appeared")
     }
+
+    private fun clickResource(resourceName: String, inPackage: String = context.packageName) =
+        clickSelector(By.res(inPackage, resourceName), "the '$resourceName' control")
+
+    private fun clickDescription(description: String) =
+        clickSelector(By.desc(description), "the control described '$description'")
 
     private fun tagged(root: View, tag: String): List<View> {
         val out = mutableListOf<View>()
@@ -125,15 +145,15 @@ class TabOverviewSmokeTest {
     @Test fun selectAllAppliesOnlyToSearchResults() {
         seedTabs()
         ActivityScenario.launchActivityForResult<TabsOverviewActivity>(Intent(context, TabsOverviewActivity::class.java)).use { scenario ->
-            assertTrue(device.wait(Until.hasObject(By.res("com.uong.phormi", "search_tabs")), 7000))
-            device.findObject(By.res("com.uong.phormi", "search_tabs")).text = "example"
+            val search = device.wait(Until.findObject(By.res(context.packageName, "search_tabs")), 7000)
+            assertNotNull("the search field never appeared", search)
+            search!!.text = "example"
             assertTrue(device.wait(Until.hasObject(By.text("2 of 4 tabs match")), 3000))
-            device.findObject(By.res("com.uong.phormi", "btn_select_tabs")).click()
-            device.findObject(By.res("com.uong.phormi", "btn_select_all_tabs")).click()
+            clickResource("btn_select_tabs")
+            clickResource("btn_select_all_tabs")
             assertTrue(device.wait(Until.hasObject(By.text("Close (2)")), 3000))
-            device.findObject(By.res("com.uong.phormi", "btn_close_selected")).click()
-            assertTrue(device.wait(Until.hasObject(By.res("android", "button1")), 3000))
-            device.findObject(By.res("android", "button1")).click()
+            clickResource("btn_close_selected")
+            clickResource("button1", "android")
             val result = scenario.result
             assertArrayEquals(intArrayOf(12, 14), result.resultData?.getIntArrayExtra("tab_ids")?.sortedArray())
         }
@@ -142,8 +162,7 @@ class TabOverviewSmokeTest {
     @Test fun gridChoicePersistsAndCardsRemainReachable() {
         seedTabs()
         ActivityScenario.launch(TabsOverviewActivity::class.java).use { scenario ->
-            assertTrue(device.wait(Until.hasObject(By.desc("Grid layout")), 7000))
-            device.findObject(By.desc("Grid layout")).click()
+            clickDescription("Grid layout")
             assertEquals("grid", prefs.getString("tab_view_mode", null))
             assertTrue(device.hasObject(By.desc("Group News")) || device.hasObject(By.desc("Group github.com")))
             scenario.onActivity { activity ->
@@ -152,7 +171,7 @@ class TabOverviewSmokeTest {
                 assertTrue(tagged(grid, "tab-card").all { it.getTag(R.id.overview_tab_card) == "tab-card:grid" })
             }
             device.takeScreenshot(java.io.File(context.getExternalFilesDir(null), "tab-overview-grid.png"))
-            device.findObject(By.desc("Horizontal card layout")).click()
+            clickDescription("Horizontal card layout")
             assertEquals("horizontal", prefs.getString("tab_view_mode", null))
             scenario.onActivity { activity ->
                 val cards = activity.findViewById<ViewGroup>(R.id.tabs_horizontal)
@@ -160,7 +179,7 @@ class TabOverviewSmokeTest {
                 assertTrue(tagged(cards, "tab-card").all { it.getTag(R.id.overview_tab_card) == "tab-card:cards" })
             }
             device.takeScreenshot(java.io.File(context.getExternalFilesDir(null), "tab-overview-cards.png"))
-            device.findObject(By.desc("List layout")).click()
+            clickDescription("List layout")
             scenario.onActivity { activity ->
                 val list = activity.findViewById<ViewGroup>(R.id.tabs_vertical)
                 assertTrue(tagged(list, "tab-card").all { it.getTag(R.id.overview_tab_card) == "tab-card:list" })
@@ -171,17 +190,15 @@ class TabOverviewSmokeTest {
     @Test fun groupCollapseAndBulkGroupActionAreReal() {
         seedTabs()
         ActivityScenario.launchActivityForResult<TabsOverviewActivity>(Intent(context, TabsOverviewActivity::class.java)).use { scenario ->
-            assertTrue(device.wait(Until.hasObject(By.desc("Collapse group Work")), 7000))
-            device.findObject(By.desc("Collapse group Work")).click()
+            clickDescription("Collapse group Work")
             assertTrue(device.wait(Until.hasObject(By.desc("Expand group Work")), 3000))
             assertTrue(TabGroupManager(context).list().first { it.name == "Work" }.collapsed)
-            device.findObject(By.desc("Expand group Work")).click()
+            clickDescription("Expand group Work")
             assertTrue(device.wait(Until.hasObject(By.desc("Collapse group Work")), 3000))
             clickResource("btn_select_tabs")
             clickResource("btn_select_all_tabs")
             clickResource("btn_group_selected")
-            assertTrue(device.wait(Until.hasObject(By.desc("Group choice Work")), 3000))
-            device.findObject(By.desc("Group choice Work")).click()
+            clickDescription("Group choice Work")
             val result = scenario.result
             assertEquals("assign_group_many", result.resultData?.getStringExtra("action"))
             assertArrayEquals(intArrayOf(11, 12, 13, 14), result.resultData?.getIntArrayExtra("tab_ids")?.sortedArray())

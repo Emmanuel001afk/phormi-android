@@ -120,6 +120,7 @@ if "overviewSurvivesRotationWithItsSelection" not in overview_smoke:
 # explicitly, so a new suite compiles, is never executed, and reports green while proving
 # nothing - which is the same failure a skipped assumption hides.
 menu_smoke = read(ROOT / "app/src/androidTest/java/com/uong/phormi/MenuContractSmokeTest.kt")
+browser_smoke = read(ROOT / "app/src/androidTest/java/com/uong/phormi/BrowserKeyboardSmokeTest.kt")
 workflow = read(ROOT / ".github/workflows/code-quality.yml")
 executed = re.search(r"testInstrumentationRunnerArguments\.class=([^\s>]+)", workflow)
 if not executed:
@@ -131,6 +132,38 @@ else:
                 f"{label} is held to a rule by an audit but CI never executes it: a suite "
                 "that does not run reports green while proving nothing"
             )
+# A tap has to wait for the control it taps, and so does a lookup that reads one.
+# `device.findObject` answers for the frame on screen right now, and the control a tap
+# produces - a selection bar, a dialog button, the next layout's switcher - arrives in a
+# later one. This is what turned a green build red on main: `btn_select_all_tabs` came back
+# null the instant entering selection mode had not laid its bar out yet, and the suite
+# reported a NullPointerException in the app instead of a control that never appeared.
+for label, source in (("TabOverviewSmokeTest", overview_smoke), ("MenuContractSmokeTest", menu_smoke),
+                      ("ChromeKeyboardSmokeTest", chrome_smoke), ("BrowserKeyboardSmokeTest", browser_smoke)):
+    for number, line in enumerate(source.splitlines(), start=1):
+        stripped = line.strip()
+        # A comment that quotes the pattern it forbids is not a violation, and a guard that
+        # cannot tell the two apart fails on its own documentation.
+        if stripped.startswith(("*", "//", "/*")):
+            continue
+        if "device.findObject(" in line:
+            errors.append(
+                f"{label}.kt:{number} looks a control up without waiting for it: use "
+                "device.wait(Until.findObject(...)) or the suite's tapping helper. A bare find "
+                "answers for the frame on screen right now, so a control that arrives one frame "
+                "later reads as a crash in the app instead of a test that says it never appeared"
+            )
+        if re.search(r"findObject\(.*\)\.(click|setText)\(", line) or \
+                re.search(r"findObject\(.*\)\.text\s*=", line):
+            errors.append(
+                f"{label}.kt:{number} taps a control it did not wait for: use the suite's "
+                "waiting helper, or a slower frame reads as a crash in the app"
+            )
+if "private fun clickSelector(selector: BySelector" not in overview_smoke:
+    errors.append("TabOverviewSmokeTest must keep one waiting helper for every tap it makes")
+if "private fun clickSelector(selector: BySelector" not in browser_smoke:
+    errors.append("BrowserKeyboardSmokeTest must keep one waiting helper for every tap it makes")
+
 for label, source in (("ChromeKeyboardSmokeTest", chrome_smoke), ("TabOverviewSmokeTest", overview_smoke),
                       ("MenuContractSmokeTest", menu_smoke)):
     if "Assume." in source or "org.junit.Assume" in source:

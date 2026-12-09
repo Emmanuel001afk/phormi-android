@@ -46,25 +46,57 @@ pixels contain no sensitive data; review the page before sharing it with an AI p
 ## Ghost mode
 
 Ghost mode is a **separate process** (`android:process=":ghost"`) with a **separate
-Chromium data directory** (`WebView.setDataDirectorySuffix("ghost")`, set in
-`PhormiRepairApplication` before any WebView exists) and a **separate WebView profile**
-named `PhormiGhost_<random>` that is deleted when the session ends. Every rule about what
-it may and may not do lives in `PhormiGhostPolicy`, which is plain Kotlin and covered by
-`PhormiGhostPolicyTest` on a plain JVM.
+Chromium data directory** (`WebView.setDataDirectorySuffix`, set in
+`PhormiRepairApplication` before any WebView exists, from the suffix
+`PhormiGhostPolicy.DATA_SUFFIX` so the process that sets it and the session that erases it
+cannot drift apart) and — where WebView supports multi-profile — a **separate WebView
+profile** named `PhormiGhost_<random>` that is deleted when the session ends. Every rule
+about what it may and may not do lives in `PhormiGhostPolicy`, which is plain Kotlin and
+covered by `PhormiGhostPolicyTest` on a plain JVM.
 
-**It refuses to open when it cannot be private.** All three of the API level for the data
-directory, the multi-profile feature for a separate cookie jar, and the suffix actually
-having been set for the process are required. Missing any one of them means the window
-would share storage with normal browsing, so it says why and closes — and the browser does
-not offer the button on a device that would refuse it. There is **no separate cookie jar**
-without multi-profile support, and a private window without one is a label, not a promise.
+**It refuses to open when it cannot be private.** What makes Ghost private is the separate
+Chromium data directory the `:ghost` process runs in: its own cookie jar, its own storage,
+its own cache, none of it shared with normal browsing. That needs API 28, and the suffix
+has to have been set for the process that is running. Missing either means the window
+would share storage with normal browsing — or erase it — so Ghost says why and closes, and
+the browser does not offer the button on a device that would refuse it.
+
+**There are two ways to be private, and the second is not a weaker promise.** Where WebView
+supports multi-profile, a session gets a named profile inside that data directory and the
+profile is deleted on exit. Where it does not — the feature check answers for the installed
+WebView provider's version, not for the device — the session uses the data directory's own
+profile, which is already separate from normal browsing, and the whole directory is
+**erased instead**: before a fresh session opens, so that it cannot inherit the last one's
+cookies and logins, and again when the session ends. A directory that cannot be erased
+stops Ghost opening rather than starting a "private" session inside somebody's leftovers.
+Requiring multi-profile *as well*, which the first version of this gate did, turned a
+private window off on devices that could have had one — and the button then blamed Android
+for a restriction the platform does not have.
+
+**The offer and the run are two different questions.** Whether the suffix was really set can
+only be answered inside the `:ghost` process, where it is set: in every other process that
+flag is false before Ghost has ever been opened. Asking it from the browser — to decide
+whether to offer the button — refused Ghost mode on **every device**, and the message named
+Android as the reason. `PhormiGhostPolicy.canOffer` is the weaker question any process may
+ask; `canRun` is the one Ghost asks of itself once it is running.
 
 **It never erases the default profile.** The fallback this replaced responded to a missing
 multi-profile feature by calling `removeAllCookies`, `WebStorage.deleteAllData` and
 `GeolocationPermissions.clearAll` — which belong to the *default* profile, so closing Ghost
 logged the user out of everything in their normal browser — and it called `clearCache`,
 which is per-application, so closing any private tab wiped the browser's cache as well.
-A private session now deletes exactly one thing: its own profile.
+A private session now deletes exactly what it owns and nothing else: its own profile, or
+the private data directory that is its own — a path `PhormiGhostPolicy.privateDataDirectory`
+only ever returns for the suffix this app sets itself, so an empty suffix (the shared
+default directory) or a foreign one is refused rather than erased. The suffix is **write-only**
+in the public API — `WebView` has a setter and no getter — so the name comes from
+`PhormiGhostPolicy.DATA_SUFFIX`, the constant the process read when it set it, and the proof that
+it was really set comes from `PhormiRepairApplication.ghostStorageReady`, which only the `:ghost`
+process can answer. A path that was guessed at is not a licence to delete a directory tree. What
+the directory is named for is documented Chromium layout (`<data dir>/app_webview/<suffix>`); if a
+future platform stores it elsewhere, the erase finds nothing and deletes nothing, and the guarantee
+that still holds is the important one: a Ghost session can never read or write the identities in
+the browser's own directory, because that directory is not the one it runs in.
 
 **Nothing shared is written to keep it private.** An HTTP host the user accepts inside a
 private session is remembered for **that session only**: the shared cleartext-host

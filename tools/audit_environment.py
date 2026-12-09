@@ -128,6 +128,7 @@ for forbidden in ("import android", "import androidx"):
         errors.append(f"the environment policy must stay JVM-testable: {forbidden} import found")
 for token in ("fun environments(", "fun rows(", "fun refusal(", "fun badge(", "fun nameProblem(",
               "fun expired(", "fun adoptMissing(", "fun lastUsedLabel(", "fun summary(",
+              "fun newTabEnvironment(", "fun deletePlan(", "fun platformFailure(",
               "const val EXPIRY_DAYS", "const val MAX_NAME_LENGTH"):
     if token not in policy_code:
         errors.append(f"environment policy must decide {token}")
@@ -171,6 +172,42 @@ for token in ("fun openProfiles(", "fun selectedEnvironment(", "fun selectEnviro
 # promise the screen makes, and never be retired either.
 if "touch(" not in function_body(code(manager), "fun ensure("):
     errors.append("ensure() must date the environment it creates")
+
+# The browser used to create a profile named Ghost in its own directory and could never delete
+# it: the rule that protects the name refused, the screen excludes Ghost from its list, and Ghost
+# mode has run in its own data directory since. Creating it is gone; what an upgrade left behind
+# still has to go.
+legacy = function_body(code(manager), "fun retireLegacyGhostProfile(")
+if not legacy:
+    errors.append(
+        "PhormiEnvironmentManager must retire the Ghost profile an earlier build left in the "
+        "browser's own directory: nothing lists it and nothing else can delete it"
+    )
+else:
+    if "deleteProfile(" not in legacy or "GHOST_ENVIRONMENT" not in legacy:
+        errors.append("retireLegacyGhostProfile must delete the Ghost profile and only that one")
+    # Named calls, not the word: the function wraps three of them, so a check for `runCatching`
+    # passes with the one that matters - the delete, which throws for a profile in use - bare.
+    for wrapped in ("runCatching { store.allProfileNames }", "runCatching { store.deleteProfile("):
+        if wrapped not in legacy:
+            errors.append(
+                f"retiring the leftover profile must survive the WebView refusing ({wrapped}): a "
+                "profile in use cannot be deleted or even enumerated, and start-up is not the "
+                "place to find that out"
+            )
+cleanup = function_body(code(manager), "fun cleanupExpired(")
+if "retireLegacyGhostProfile()" not in cleanup:
+    errors.append("the leftover profile must be retired on the same throttled pass that retires idle ones")
+if re.search(r"ensure\(\s*GHOST_PROFILE_NAME|ensure\(\s*GHOST_ENVIRONMENT", main_code):
+    errors.append(
+        "MainActivity must not create a Ghost profile: Ghost mode runs in its own data directory, "
+        "so the profile was storage nothing used and nothing could remove"
+    )
+if "delete(GHOST_PROFILE_NAME)" in main_code:
+    errors.append(
+        "MainActivity must not try to delete a Ghost profile: the policy protects the name, so "
+        "the call could only ever fail"
+    )
 
 # --- the browser says which environment is open ------------------------------------
 layout = read(RES / "layout/activity_main.xml")
@@ -294,14 +331,112 @@ if not confirm:
 else:
     if "openProfiles" not in confirm:
         errors.append("a delete must count open tabs at the moment of the tap, not from the rendered row")
-    if "PhormiEnvironmentPolicy.refusal" not in confirm:
-        errors.append("a delete must ask the policy whether it may happen")
-    if "cookies" not in confirm or "logins" not in confirm:
-        errors.append("the delete confirmation must say that cookies and saved logins go with it")
+    if "PhormiEnvironmentPolicy.deletePlan(" not in confirm:
+        errors.append("a delete must ask the policy what it takes, not just whether it may happen")
+    if "plan.warning" not in confirm:
+        errors.append("the confirmation must say what the delete costs, in the policy's words")
+    plan = function_body(policy_code, "fun deletePlan(")
+    if not plan:
+        errors.append("the policy must decide what a delete takes")
+    else:
+        if "refusal(" not in plan:
+            errors.append("deletePlan must be built on refusal(), so the rule stays in one place")
+        for word in ("cookies", "saved logins"):
+            if word not in plan:
+                errors.append(f"the delete confirmation must say that {word} go with it")
+        # A refusal the user can act on is not a dead end. "Close 2 tabs in Work first" from
+        # a screen that cannot close a tab - while the browser kept opening new ones in the
+        # same environment - made deleting impossible in practice.
+        if "tabsToClose" not in plan:
+            errors.append("deletePlan must say how many tabs the delete has to close first")
+        # Matched as the action, not as a word: the field `tabsToClose = count` contains
+        # "Close " too, so a loose check passes with the offer removed and the dead end back.
+        if not re.search(r'count > 0 -> "Close .*and delete"', plan):
+            errors.append(
+                "a delete blocked only by open tabs must offer to close them: the screen "
+                "cannot, and the count refilled by itself"
+            )
+    if "plan.tabsToClose > 0" not in confirm or '"close_environment"' not in confirm:
+        errors.append(
+            "the tabs must be closed by the browser, which owns the WebViews and the session "
+            "that records them, before the profile is deleted"
+        )
+    if "PhormiEnvironmentPolicy.platformFailure(" not in confirm:
+        errors.append(
+            "a WebView that will not let go of a profile must be reported as the platform's "
+            "refusal, not as this browser's open-tab rule"
+        )
+platform = function_body(policy_code, "fun platformFailure(")
+if not platform:
+    errors.append("the policy must word the platform's own refusal")
+else:
+    if "Android" not in platform:
+        errors.append(
+            "the platform's refusal must say whose refusal it is: the user cannot act on "
+            "'close its tabs' when the tabs are already closed"
+        )
+    if "Close " in platform:
+        errors.append(
+            "the platform's refusal must not repeat the open-tab rule; that is deletePlan's "
+            "answer, and it comes with the action that satisfies it"
+        )
+    if "supported" not in platform:
+        errors.append(
+            "a WebView that cannot hold environments at all must not be told to try again "
+            "later: there is no profile to delete on it"
+        )
     deleted_at = confirm.find("PhormiEnvironmentManager.delete(")
     moved_at = confirm.find("PhormiEnvironmentPolicy.DEFAULT")
     if deleted_at < 0 or moved_at < 0 or moved_at < deleted_at:
-        errors.append("the selection may move to Default only after a delete that actually happened")
+        errors.append("a choice may move to Default only after a delete that actually happened")
+
+# --- the browser does what only the browser can -------------------------------------
+closer = function_body(main_code, "fun closeEnvironment(")
+if not closer:
+    errors.append("MainActivity must close an environment's tabs and delete it in closeEnvironment()")
+else:
+    for token in ("closeTab(", "PhormiEnvironmentManager.delete(", "isManaged(",
+                  "PhormiEnvironmentPolicy.platformFailure("):
+        if token not in closer:
+            errors.append(f"closeEnvironment() must {token}")
+    # Leaving a choice pointing at a deleted profile sends the next new tab nowhere.
+    if "setNewTabEnvironment(" not in closer or "selectEnvironment(" not in closer:
+        errors.append(
+            "deleting an environment must take back the choices that pointed at it, or the "
+            "next new tab is aimed at a profile that no longer exists"
+        )
+for route in ("close_environment", ):
+    if main_code.count(f'"{route}" ->') < 2:
+        errors.append(
+            f"MainActivity must handle {route} from both a fresh start and an existing one: "
+            "the environments screen cannot know which it is asking for"
+        )
+
+# --- two choices, and neither follows from a row tap --------------------------------
+# The defect: tapping a row set the environment every future new tab would open in, with a
+# toast as the only notice, and creating one set it too. One tap on this screen then changed
+# the identity of tabs opened from the + button, the start page, the menu and every link
+# opened from a page - none of which mention environments at all.
+scope = function_body(activity_code, "fun chooseScope(")
+if not scope:
+    errors.append("the environments screen must ask what a row tap is for in chooseScope()")
+else:
+    for token in ("selectEnvironment(", "setNewTabEnvironment(", "AlertDialog"):
+        if token not in scope:
+            errors.append(f"chooseScope() must offer {token}")
+    if "Stop opening new tabs in" not in scope:
+        errors.append("a standing choice must be takeable back from the same place it was made")
+if re.search(r"card\.setOnClickListener\s*\{\s*PhormiEnvironmentManager\.selectEnvironment", activity_code):
+    errors.append("a row tap must not set a choice by itself; it must ask which one is meant")
+for token in ("fun newTabEnvironment(", "fun setNewTabEnvironment(", "KEY_NEW_TAB_ENVIRONMENT"):
+    if token not in code(manager):
+        errors.append(f"PhormiEnvironmentManager must expose {token}")
+created_env = function_body(activity_code, "fun promptNewEnvironment(")
+if created_env and "setNewTabEnvironment(" in created_env:
+    errors.append(
+        "creating an environment must not quietly make it the one every new tab uses; that "
+        "is the other choice, and it is asked for"
+    )
 
 # --- the launcher asks the address policy ------------------------------------------
 if "PhormiNetworkPolicy.launchTarget" not in activity_code:
@@ -396,6 +531,15 @@ for phrase in (
     "not been used for 30 days",
     "records that moment instead of deleting it",
     "Close 2 tabs in Work first, then delete it.",
+    "Close 2 tabs and delete",
+    "action=close_environment",
+    "new tabs open here",
+    "the launcher opens here",
+    "a standing choice",
+    "the environment of the tab it was born from",
+    "PhormiEnvironmentPolicy.newTabEnvironment",
+    "PhormiEnvironmentPolicy.platformFailure",
+    "storage the user could neither see nor remove",
     "cookies, saved logins and site data inside that environment go with it",
     "Ghost tab is forgotten when it closes",
     "profile names are case-sensitive",
@@ -407,6 +551,31 @@ for phrase in (
     if phrase not in doc:
         errors.append(f"docs/BROWSING_ENVIRONMENTS.md must state {phrase!r}")
 
+# --- and the pass that fixed them is on the record ----------------------------------
+# The status document is where a reader goes to find out whether a rule is enforced or
+# merely intended, so the claims this pass makes are pinned as phrases, including the
+# teeth count: a number nobody checks drifts down to zero without anybody editing it.
+status_doc = re.sub(r"\s+", " ", read(ROOT / "docs/FEATURE_COMPLETION_STATUS.md"))
+for phrase in (
+    "## Ghost availability, environment choices and the tabs nobody chose for",
+    "PhormiRepairApplication.ghostStorageReady",
+    "canOffer",
+    "ISOLATION_DATA_DIRECTORY",
+    "ISOLATION_PROFILE",
+    "PhormiGhostPolicy.privateDataDirectory",
+    "close_environment",
+    "PhormiEnvironmentPolicy.newTabEnvironment",
+    "inheritedFrom",
+    "deletePlan",
+    "blamed Android",
+    "Teeth-tested against 36 injected defects",
+    "retireLegacyGhostProfile",
+    "write-only",
+    "tabsToClose = count",
+):
+    if phrase not in status_doc:
+        errors.append(f"docs/FEATURE_COMPLETION_STATUS.md must state {phrase!r}")
+
 if errors:
     print("PHORMI ENVIRONMENT AUDIT: FAIL")
     for error in errors:
@@ -415,6 +584,8 @@ if errors:
 
 print(
     "PHORMI ENVIRONMENT AUDIT: PASS (one environment list, the active identity named on the "
-    "row under the address bar, a delete that counts before it confirms, retirement that adopts what it "
-    "cannot date, typed addresses asked of the network policy, every rule pinned on a plain JVM)"
+    "row under the address bar, a delete that counts before it confirms and offers to close "
+    "the tabs that are blocking it, a new tab whose environment the user chose rather than "
+    "inherited from a row tap, retirement that adopts what it cannot date, typed addresses "
+    "asked of the network policy, every rule pinned on a plain JVM)"
 )

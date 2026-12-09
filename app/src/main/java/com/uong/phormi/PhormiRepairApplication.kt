@@ -15,7 +15,11 @@ class PhormiRepairApplication : Application() {
         // Ghost mode uses its own process and must have a separate Chromium data directory.
         if (android.os.Build.VERSION.SDK_INT >= 28 &&
             android.app.Application.getProcessName().endsWith(":ghost")) {
-            ghostStorageReady = runCatching { WebView.setDataDirectorySuffix("ghost") }.isSuccess
+            // The suffix is the whole of Ghost mode's isolation, and the policy owns the name
+            // so the process that sets it and the session that erases it cannot drift apart.
+            ghostStorageReady = runCatching {
+                WebView.setDataDirectorySuffix(PhormiGhostPolicy.DATA_SUFFIX)
+            }.isSuccess
         }
         super.onCreate()
         PhormiUiColors.applyTheme(this)
