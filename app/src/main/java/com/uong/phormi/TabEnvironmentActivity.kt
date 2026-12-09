@@ -21,7 +21,12 @@ import androidx.appcompat.app.AppCompatActivity
  * [PhormiEnvironmentPolicy] and [PhormiNetworkPolicy], so this class only renders.
  *
  * This screen also provides a simple URL launcher for legitimate manual testing
- * inside the selected environment.
+ * inside the environment chosen for it.
+ *
+ * Two choices live here and they are kept apart, because one tap on this screen used to
+ * make both: where the launcher below opens an address, and where the browser's *new tabs*
+ * open. The second one changes what the browser does while this screen is not open, so it
+ * is asked for explicitly ([chooseScope]) instead of following from a row tap.
  */
 class TabEnvironmentActivity : AppCompatActivity() {
     private lateinit var list: LinearLayout
@@ -98,7 +103,8 @@ class TabEnvironmentActivity : AppCompatActivity() {
         root.addView(launchButton, LinearLayout.LayoutParams(-1, -2))
         root.addView(TextView(this).apply {
             text = "An environment that has not been used for 30 days is retired automatically. An environment " +
-                "with open tabs never is, and none can be deleted while a tab still uses it."
+                "with open tabs never is; deleting one closes its tabs for you, because a profile cannot be " +
+                "removed from under a page that is still open in it."
             textSize = 12f
             setTextColor(PhormiUiColors.secondary(this@TabEnvironmentActivity))
             setPadding(0, 8, 0, 16)
@@ -133,10 +139,11 @@ class TabEnvironmentActivity : AppCompatActivity() {
             names = PhormiEnvironmentManager.list(),
             openTabs = PhormiEnvironmentManager.openProfiles(this),
             lastUsedMillis = PhormiEnvironmentManager.lastUsed(this),
-            selected = PhormiEnvironmentManager.selectedEnvironment(this),
+            launcher = PhormiEnvironmentManager.selectedEnvironment(this),
+            newTabs = PhormiEnvironmentManager.newTabEnvironment(this),
             now = now
         )
-        rows.filter { it.selected }.forEach { launchButton.text = "Open in ${it.name}" }
+        rows.filter { it.launcherTarget }.forEach { launchButton.text = "Open in ${it.name}" }
         rows.forEach { row ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -147,7 +154,13 @@ class TabEnvironmentActivity : AppCompatActivity() {
                 gravity = Gravity.CENTER_VERTICAL
             }
             head.addView(TextView(this).apply {
-                text = if (row.selected) "${row.name}  ✓" else row.name
+                // A tick for each of the two things this environment is chosen for, so the
+                // row says which one it is: they used to be one choice with one mark.
+                // Parenthesised on purpose: an `else` swallows the rest of the expression,
+                // so without them a row that is both would only ever say "new tabs".
+                text = row.name +
+                    (if (row.newTabTarget) "  ✓ new tabs" else "") +
+                    (if (row.launcherTarget) "  ✓ launcher" else "")
                 textSize = 17f
                 setTextColor(PhormiUiColors.text(this@TabEnvironmentActivity))
                 layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
@@ -166,55 +179,121 @@ class TabEnvironmentActivity : AppCompatActivity() {
                 setTextColor(PhormiUiColors.secondary(this@TabEnvironmentActivity))
                 setPadding(0, 2, 0, 0)
             })
-            card.setOnClickListener {
-                PhormiEnvironmentManager.selectEnvironment(this@TabEnvironmentActivity, row.name)
-                Toast.makeText(
-                    this@TabEnvironmentActivity,
-                    "New tabs and the URL launcher will use ${row.name}",
-                    Toast.LENGTH_SHORT
-                ).show()
-                renderProfiles()
-            }
+            card.setOnClickListener { chooseScope(row.name) }
             list.addView(card)
         }
     }
 
     /**
-     * Deleting an environment destroys its cookies and saved logins, so it is refused
-     * while tabs still belong to it, and confirmed when it does not.
+     * What a tap on an environment is for, asked instead of assumed.
+     *
+     * This used to set the environment every new tab in the browser would open in, with a
+     * toast as the only notice - so one tap here changed the identity of tabs opened from
+     * the + button, the start page, the menu and every link opened from a page, none of
+     * which mention environments at all. The two choices are offered separately, and the
+     * standing one can be taken back from the same place.
+     */
+    private fun chooseScope(name: String) {
+        val launcher = PhormiEnvironmentManager.selectedEnvironment(this)
+        val newTabs = PhormiEnvironmentManager.newTabEnvironment(this)
+        val choices = mutableListOf<String>()
+        val actions = mutableListOf<() -> Unit>()
+        if (launcher != name) {
+            choices += "Open addresses from this screen in $name"
+            actions += {
+                PhormiEnvironmentManager.selectEnvironment(this, name)
+                Toast.makeText(this, "The address launcher opens in $name", Toast.LENGTH_SHORT).show()
+            }
+        }
+        if (PhormiEnvironmentPolicy.isManaged(name) && newTabs != name) {
+            choices += "Open every new tab in $name"
+            actions += {
+                PhormiEnvironmentManager.setNewTabEnvironment(this, name)
+                Toast.makeText(
+                    this,
+                    "New tabs open in $name until this screen is told otherwise",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+        if (newTabs == name) {
+            choices += "Stop opening new tabs in $name"
+            actions += {
+                PhormiEnvironmentManager.setNewTabEnvironment(this, PhormiEnvironmentPolicy.DEFAULT)
+                Toast.makeText(
+                    this,
+                    "New tabs open in ${PhormiEnvironmentPolicy.DEFAULT} again",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+        if (choices.isEmpty()) {
+            Toast.makeText(this, "$name is already what this screen opens addresses in", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle(name)
+            .setItems(choices.toTypedArray()) { _, which -> actions[which](); renderProfiles() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /**
+     * Deleting an environment destroys its cookies and saved logins, so it is confirmed
+     * first, and the confirmation offers the action the delete actually needs.
      *
      * The count is read again here rather than taken from the rendered row: the browser
-     * can open a tab in this environment between the render and the tap.
+     * can open a tab in this environment between the render and the tap. An environment
+     * with tabs open in it is not a dead end - the browser closes them as part of the
+     * delete, because it owns the WebViews and the session that records them, and a
+     * profile cannot be removed from under a page that is still open in it.
      */
     private fun confirmDelete(name: String) {
         val open = PhormiEnvironmentManager.openProfiles(this)
             .filter { PhormiEnvironmentPolicy.normalize(it.key) == name }
             .values.sum()
-        val refusal = PhormiEnvironmentPolicy.refusal(name, open)
-        if (refusal != null) {
-            Toast.makeText(this, refusal, Toast.LENGTH_LONG).show()
+        val plan = PhormiEnvironmentPolicy.deletePlan(name, open)
+        if (plan.refusal != null) {
+            Toast.makeText(this, plan.refusal, Toast.LENGTH_LONG).show()
             return
         }
         AlertDialog.Builder(this)
             .setTitle("Delete $name?")
-            .setMessage(
-                "This removes the cookies, saved logins and site data inside $name. Websites in it will sign " +
-                    "you out, and it cannot be undone."
-            )
+            .setMessage(plan.warning)
             .setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete") { _, _ ->
+            .setPositiveButton(plan.action) { _, _ ->
+                if (plan.tabsToClose > 0) {
+                    // The browser closes the tabs and then deletes the profile, in the one
+                    // process that owns both. Deleting from here would ask the WebView to
+                    // remove a profile a live page is still using.
+                    startActivity(
+                        android.content.Intent(this, MainActivity::class.java).apply {
+                            addFlags(
+                                android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                    android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            )
+                            putExtra("action", "close_environment")
+                            putExtra("environment", name)
+                        }
+                    )
+                    finish()
+                    return@setPositiveButton
+                }
                 if (PhormiEnvironmentManager.delete(name)) {
-                    // Only move the selection after a delete that actually happened, so
-                    // a refusal never silently changes which environment new tabs use.
+                    // Only move a choice after a delete that actually happened, so a
+                    // refusal never silently changes where the launcher or new tabs go.
                     if (PhormiEnvironmentManager.selectedEnvironment(this) == name) {
                         PhormiEnvironmentManager.selectEnvironment(this, PhormiEnvironmentPolicy.DEFAULT)
+                    }
+                    if (PhormiEnvironmentManager.newTabEnvironment(this) == name) {
+                        PhormiEnvironmentManager.setNewTabEnvironment(this, PhormiEnvironmentPolicy.DEFAULT)
                     }
                     Toast.makeText(this, "$name deleted", Toast.LENGTH_SHORT).show()
                     renderProfiles()
                 } else {
                     Toast.makeText(
                         this,
-                        "The WebView still holds $name. Close its tabs and try again.",
+                        PhormiEnvironmentPolicy.platformFailure(name, PhormiEnvironmentManager.isSupported()),
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -237,6 +316,14 @@ class TabEnvironmentActivity : AppCompatActivity() {
                 val name = PhormiEnvironmentPolicy.normalize(proposed)
                 if (PhormiEnvironmentManager.ensure(name, this)) {
                     PhormiEnvironmentManager.selectEnvironment(this, name)
+                    // Creating an environment does not quietly redirect every new tab in the
+                    // browser to it: that is the other choice, and it is asked for.
+                    Toast.makeText(
+                        this,
+                        "Created $name. This screen's launcher opens in it; new tabs still open " +
+                            "in ${PhormiEnvironmentManager.newTabEnvironment(this)}.",
+                        Toast.LENGTH_LONG
+                    ).show()
                     renderProfiles()
                 } else {
                     Toast.makeText(this, "Could not create environment", Toast.LENGTH_SHORT).show()

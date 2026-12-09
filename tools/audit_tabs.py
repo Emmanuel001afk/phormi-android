@@ -176,23 +176,39 @@ for token in ("PhormiUiColors.groupColor", "PhormiUiColors.border", "setStroke")
     if token not in ring:
         errors.append(f"applyChipRing() must {token}")
 
-# Groups can only ever shrink if a tab opened from a page lands outside it.
-if "inheritGroupFrom: Int? = null" not in main:
+# Groups can only ever shrink if a tab opened from a page lands outside it, and an
+# environment can only stay separate if a tab born inside it leaves it. Both follow the
+# opener, so both are answered from the one id that names it.
+if "inheritedFrom: Int? = null" not in main:
     errors.append("createNewTab must accept the tab it was opened from")
+if "inheritGroupFrom" in main:
+    errors.append(
+        "the opener id must be one parameter: a separate one for the group and one for the "
+        "environment is how a call site comes to pass one and forget the other"
+    )
 created = slice_from(main, "private fun createNewTab(url: String,", "\n    /** Record the requested destination")
 for token in ("PhormiTabGroupPolicy.inheritedGroup(", "groupSnapshot.groupIdByTab", "assignTab(inheritedGroup, id)"):
     if token not in created:
         errors.append(f"createNewTab must join the opener's group: {token}")
-for site, why in (("inheritGroupFrom = sourceTabId", "a page that opens a window"),
-                  ("inheritGroupFrom = contextMenuTabId", "a link opened in a new or background tab"),
-                  ("inheritGroupFrom = source.id", "the same page opened in a second split pane")):
+# The identity a tab is born into is decided in the same place, from the same id.
+for token in ("PhormiEnvironmentPolicy.newTabEnvironment(", "inheritedFrom?.let"):
+    if token not in created:
+        errors.append(f"createNewTab must decide the environment it is born into: {token}")
+if "selectedTabEnvironment()" in main:
+    errors.append(
+        "a new tab must not inherit the environments screen's launcher target: one tap there "
+        "used to decide the identity of every tab the browser opened afterwards"
+    )
+for site, why in (("inheritedFrom = sourceTabId", "a page that opens a window"),
+                  ("inheritedFrom = contextMenuTabId", "a link opened in a new or background tab"),
+                  ("inheritedFrom = source.id", "the same page opened in a second split pane")):
     if site not in main:
         errors.append(f"{why} must join its group ({site})")
-if main.count("inheritGroupFrom = contextMenuTabId") < 2:
+if main.count("inheritedFrom = contextMenuTabId") < 2:
     errors.append("both context-menu tab actions must inherit the group, not just the foreground one")
 if "contextMenuTabId = tabs.firstOrNull" not in main:
     errors.append("the context menu must record which tab it was opened on")
-if re.search(r'"new_tab" -> createNewTab\(NEW_TAB_URL[^)]*inheritGroupFrom', main):
+if re.search(r'"new_tab" -> createNewTab\(NEW_TAB_URL[^)]*inheritedFrom', main):
     errors.append("an explicit New tab is a fresh start and must not join the active group")
 
 # The gesture: group-scoped, wrapping, and not re-parsing the stored groups per tab.

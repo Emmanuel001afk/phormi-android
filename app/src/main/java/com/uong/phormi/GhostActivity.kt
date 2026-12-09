@@ -57,6 +57,19 @@ class GhostActivity : Activity() {
     private lateinit var selectAllButton: TextView
     private lateinit var closeSelectedButton: TextView
     private var ghostProfileName: String? = null
+
+    /**
+     * How this session is kept apart from normal browsing, and therefore how it is forgotten.
+     *
+     * [PhormiGhostPolicy.ISOLATION_PROFILE] where WebView supports multi-profile: a named
+     * private profile inside this process's own data directory, deleted on exit. Otherwise
+     * [PhormiGhostPolicy.ISOLATION_DATA_DIRECTORY]: the data directory this process already
+     * runs in is itself the private part - it is not shared with the browser - so the session
+     * uses its default profile and the directory is erased instead. Multi-profile is a
+     * property of the installed WebView rather than of the device, and requiring it turned
+     * Ghost mode off on devices that could have had a perfectly private one.
+     */
+    private var isolation: String = PhormiGhostPolicy.ISOLATION_PROFILE
     private val pendingHttpWarnings = mutableSetOf<String>()
 
     /**
@@ -104,33 +117,48 @@ class GhostActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        // Ghost mode opens only when it can actually be private. Without WebView multi-profile
-        // support there is no separate cookie jar, and the fallback this replaces responded by
-        // wiping the *default* profile's cookies, storage and geolocation grants - logging the
-        // user out of everything in their normal browser - and then browsed in a window labelled
-        // Ghost that shared storage with it. Refusing, and saying why, is the honest option.
+        // Ghost mode opens only when it can actually be private. What makes it private is the
+        // separate Chromium data directory this process runs in: without one there is no
+        // separate cookie jar, and the fallback this replaces responded by wiping the *default*
+        // profile's cookies, storage and geolocation grants - logging the user out of everything
+        // in their normal browser - and then browsed in a window labelled Ghost that shared
+        // storage with it. Refusing, and saying why, is the honest option.
         val unavailable = PhormiGhostPolicy.unavailableReason(
             android.os.Build.VERSION.SDK_INT,
-            WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE),
             PhormiRepairApplication.ghostStorageReady
         )
         if (unavailable != null) {
-            android.app.AlertDialog.Builder(this).setTitle("Ghost mode unavailable")
-                .setMessage(unavailable)
-                .setPositiveButton("Close") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
+            refuse(unavailable)
+            return
+        }
+        isolation = PhormiGhostPolicy.isolation(
+            WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+        )
+        val savedProfile = savedInstanceState?.getString(KEY_PROFILE)?.takeIf { it.isNotBlank() }
+        if (isolation == PhormiGhostPolicy.ISOLATION_PROFILE) {
+            runCatching {
+                // A Ghost profile is session-only, so one still on disk belongs to a session that
+                // ended - including one the system killed before it could clean up after itself.
+                PhormiGhostPolicy.staleProfiles(ProfileStore.getInstance().getAllProfileNames(), savedProfile)
+                    .forEach { ProfileStore.getInstance().deleteProfile(it) }
+            }
+            ghostProfileName = savedProfile
+                ?: PhormiGhostPolicy.newProfileName(java.util.UUID.randomUUID().toString())
+            runCatching { ProfileStore.getInstance().getOrCreateProfile(ghostProfileName!!) }
+        } else if (savedInstanceState == null && !forgetPrivateStorage()) {
+            // A session that is continuing keeps its storage: erasing it mid-session would log
+            // the user out of the private window they are still in, and in this mode there is
+            // no profile name in the saved state to tell a continuation from a fresh start. A
+            // fresh session may not inherit what an earlier one left, because that is the one
+            // promise the label makes.
+            refuse(
+                "Ghost mode could not erase the private storage an earlier session left " +
+                    "behind, so it cannot promise this one starts clean. Nothing was erased " +
+                    "and normal browsing is unchanged."
+            )
             return
         }
         buildUi()
-        val savedProfile = savedInstanceState?.getString(KEY_PROFILE)?.takeIf { it.isNotBlank() }
-        runCatching {
-            // A Ghost profile is session-only, so one still on disk belongs to a session that
-            // ended - including one the system killed before it could clean up after itself.
-            PhormiGhostPolicy.staleProfiles(ProfileStore.getInstance().getAllProfileNames(), savedProfile)
-                .forEach { ProfileStore.getInstance().deleteProfile(it) }
-        }
-        ghostProfileName = savedProfile
-            ?: PhormiGhostPolicy.newProfileName(java.util.UUID.randomUUID().toString())
-        runCatching { ProfileStore.getInstance().getOrCreateProfile(ghostProfileName!!) }
         val savedUrls = savedInstanceState?.getStringArrayList(KEY_URLS).orEmpty()
         val savedActive = savedInstanceState?.getInt(KEY_ACTIVE, 0) ?: 0
         selectionMode = savedInstanceState?.getBoolean(KEY_SELECTION, false) == true
@@ -141,6 +169,37 @@ class GhostActivity : Activity() {
             savedUrls.forEach { createTab(it.ifBlank { BLANK }) }
             tabs.getOrNull(savedActive.coerceIn(0, tabs.lastIndex))?.let { switchTo(it.id) }
         }
+    }
+
+    /** Say why Ghost will not open, and open nothing. */
+    private fun refuse(reason: String) {
+        android.app.AlertDialog.Builder(this).setTitle("Ghost mode unavailable")
+            .setMessage(reason)
+            .setPositiveButton("Close") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
+    }
+
+    /**
+     * Erase the private data directory: the whole of this session's storage when there is no
+     * profile inside it to delete.
+     *
+     * Only the directory the policy names for this process's own suffix is touched, and only
+     * when it is really there. The default profile's cookies, storage and geolocation grants
+     * live in a different directory and are not this screen's to erase - that was the old
+     * fallback, and it destroyed the user's normal session to clean up a private one.
+     *
+     * @return true when nothing private is left on disk, including when there never was any.
+     */
+    private fun forgetPrivateStorage(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < PhormiGhostPolicy.MIN_SDK_FOR_ISOLATION) return false
+        val path = PhormiGhostPolicy.privateDataDirectory(
+            applicationInfo.dataDir,
+            runCatching { WebView.getDataDirectorySuffix() }.getOrNull()
+        ) ?: return false
+        val directory = java.io.File(path)
+        if (!directory.exists()) return true
+        if (!directory.isDirectory) return false
+        directory.deleteRecursively()
+        return !directory.exists()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -741,7 +800,7 @@ class GhostActivity : Activity() {
         tabs.clear()
         pendingHttpWarnings.clear()
         if (::strip.isInitialized) strip.removeAllViews()
-        deleteGhostProfile()
+        forgetSession()
         finish()
     }
 
@@ -757,16 +816,24 @@ class GhostActivity : Activity() {
     }
 
     /**
-     * Delete this session's private profile, which is the whole of its storage.
+     * Forget this session's private storage, which is the whole of what it wrote.
      *
-     * There is nothing to delete when Ghost never opened, and the default profile's cookies,
-     * storage and geolocation grants are not this screen's to erase - that was the old
-     * fallback, and it destroyed the user's normal session to clean up a private one.
+     * There is nothing to forget when Ghost never opened. A session that had a profile deletes
+     * it; one that did not erases the private data directory it was using, and says so if that
+     * fails rather than leaving the user to assume a private window cleaned up after itself.
      */
-    private fun deleteGhostProfile() {
-        val name = ghostProfileName ?: return
-        runCatching { ProfileStore.getInstance().deleteProfile(name) }
+    private fun forgetSession() {
+        val name = ghostProfileName
         ghostProfileName = null
+        if (name != null) runCatching { ProfileStore.getInstance().deleteProfile(name) }
+        if (isolation == PhormiGhostPolicy.ISOLATION_DATA_DIRECTORY && !forgetPrivateStorage()) {
+            Toast.makeText(
+                applicationContext,
+                "Ghost mode could not erase its private storage. The next Ghost session erases " +
+                    "it before it opens.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private fun closeFullscreen() {
@@ -792,7 +859,7 @@ class GhostActivity : Activity() {
         tabs.forEach { runCatching { it.webView.destroy() } }
         tabs.clear()
         pendingHttpWarnings.clear()
-        if (!isChangingConfigurations) deleteGhostProfile()
+        if (!isChangingConfigurations) forgetSession()
         super.onDestroy()
     }
 

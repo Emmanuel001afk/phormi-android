@@ -180,16 +180,18 @@ class MainActivity : AppCompatActivity() {
         private const val PHORMI_SEARCH = "Phormi Search"
 
         /**
-         * Whether Ghost mode can open and actually be private on this device.
+         * Whether Ghost mode can be offered on this device.
          *
          * Ghost mode itself refuses and says why, but the button that offers it should not lead
          * to a refusal when the answer was knowable before it was tapped.
+         *
+         * Only [PhormiGhostPolicy.canOffer] is askable from here. Whether the private data
+         * directory was really set can be answered only inside the `:ghost` process, where it is
+         * set: this flag is false in the browser process before Ghost has ever been opened, so
+         * asking it here refused every Ghost button on every device and blamed Android for it.
          */
-        private fun ghostModeAvailable(): Boolean = PhormiGhostPolicy.isSupported(
-            android.os.Build.VERSION.SDK_INT,
-            androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE),
-            PhormiRepairApplication.ghostStorageReady
-        )
+        private fun ghostModeAvailable(): Boolean =
+            PhormiGhostPolicy.canOffer(android.os.Build.VERSION.SDK_INT)
         private const val KEY_SEARCH_PROVIDER = PhormiBrowserPreferences.SEARCH_PROVIDER
         // The tab session file, shared with PhormiEnvironmentManager so the two can
         // never read different keys of the same prefs.
@@ -779,9 +781,10 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (PhormiEnvironmentManager.isSupported()) {
-            PhormiEnvironmentManager.ensure(GHOST_PROFILE_NAME)
-        }
+        // No Ghost profile is created here. Ghost mode runs in its own process with its own
+        // Chromium data directory, so a profile named Ghost in *this* directory was storage
+        // nothing used, listed nowhere - the environments screen excludes Ghost - and
+        // impossible to delete, because the policy protects the name. It only took up space.
         CookieManager.getInstance().setAcceptCookie(true)
         PhormiNotificationManager.ensureChannels(this)
 
@@ -938,6 +941,7 @@ class MainActivity : AppCompatActivity() {
             "close" -> if (startupTabId > 0) tabs.firstOrNull { it.id == startupTabId }?.let { closeTab(it.id) }
             "open_group" -> openGroupById(intent?.getStringExtra("group_id").orEmpty())
             "close_group" -> closeGroupById(intent?.getStringExtra("group_id").orEmpty())
+            "close_environment" -> closeEnvironment(intent?.getStringExtra("environment"))
         }
         if (incomingUrl != null && (incomingUrl.startsWith("http://") || incomingUrl.startsWith("https://"))) {
             createNewTab(incomingUrl, requestedProfile = incomingProfile)
@@ -2393,6 +2397,7 @@ class MainActivity : AppCompatActivity() {
             "close" -> intent?.getIntExtra("tab_id", -1)?.let { id -> if (id > 0) closeTab(id) }
             "open_group" -> openGroupById(intent?.getStringExtra("group_id").orEmpty())
             "close_group" -> closeGroupById(intent?.getStringExtra("group_id").orEmpty())
+            "close_environment" -> closeEnvironment(intent?.getStringExtra("environment"))
         }
         if (openUrl.startsWith("http://") || openUrl.startsWith("https://")) createNewTab(openUrl, requestedProfile = profile)
         else intent?.dataString?.trim()?.takeIf { it.startsWith("http://") || it.startsWith("https://") }?.let { createNewTab(it, requestedProfile = profile) }
@@ -2558,13 +2563,25 @@ class MainActivity : AppCompatActivity() {
 
     private fun activeWebView(): WebView? = tabs.find { it.id == activeTabId }?.webView
 
-    private fun createNewTab(url: String, requestedProfile: String? = null, forceGhost: Boolean = false, requestedId: Int? = null, requestedCreatedAt: Long? = null, restoredStateBase64: String? = null, activate: Boolean = true, deferLoad: Boolean = false, inheritGroupFrom: Int? = null) {
+    private fun createNewTab(url: String, requestedProfile: String? = null, forceGhost: Boolean = false, requestedId: Int? = null, requestedCreatedAt: Long? = null, restoredStateBase64: String? = null, activate: Boolean = true, deferLoad: Boolean = false, inheritedFrom: Int? = null) {
         val ghostRequested = forceGhost || prefs.getBoolean("ghost_next_tab", false)
         if (ghostRequested) { prefs.edit().putBoolean("ghost_next_tab", false).apply(); createGhostTab(url); return }
         val id = requestedId?.takeIf { it > 0 } ?: nextTabId++
         if (id >= nextTabId) nextTabId = id + 1
-        val requested = requestedProfile?.trim().takeIf { !it.isNullOrBlank() }
-            ?: if (ghostRequested) GHOST_PROFILE_NAME else selectedTabEnvironment()
+        // Which identity this tab is born into. The rule is the policy's, and the sticky
+        // environment this screen's launcher uses is deliberately not part of it: choosing
+        // where that launcher opens an address used to decide where every new tab in the
+        // browser went, so a tab landed in an environment nobody had chosen for it - and the
+        // environment could then not be deleted, because "close its tabs first" was answered
+        // by the browser opening another one in it.
+        val requested = PhormiEnvironmentPolicy.newTabEnvironment(
+            requested = requestedProfile?.trim().takeIf { !it.isNullOrBlank() },
+            standing = if (isMultiProfileSupported()) {
+                PhormiEnvironmentManager.newTabEnvironment(this)
+            } else null,
+            opener = inheritedFrom?.let { id -> tabs.firstOrNull { it.id == id }?.profileName },
+            ghost = ghostRequested
+        )
         val chip = LayoutInflater.from(this).inflate(R.layout.tab_chip, tabStripContainer, false)
         val tab = Tab(id, null, PhormiTabOverview.displayTitle(getString(R.string.new_tab), url), chip,
             isGhost = ghostRequested, createdAt = requestedCreatedAt ?: System.currentTimeMillis(),
@@ -2574,7 +2591,7 @@ class MainActivity : AppCompatActivity() {
         // A tab born from a page joins the group of the page it came from, which is how a
         // group grows instead of only ever shrinking. An explicit New tab names no opener
         // and stays out of every group.
-        val inheritedGroup = PhormiTabGroupPolicy.inheritedGroup(inheritGroupFrom, groupSnapshot.groupIdByTab, tab.isGhost)
+        val inheritedGroup = PhormiTabGroupPolicy.inheritedGroup(inheritedFrom, groupSnapshot.groupIdByTab, tab.isGhost)
         if (inheritedGroup != null) {
             TabGroupManager(this).assignTab(inheritedGroup, id)
             // Reads the groups back once, which rings the new chip and every other tab
@@ -2780,13 +2797,8 @@ class MainActivity : AppCompatActivity() {
         if (!ghostModeAvailable()) {
             Toast.makeText(
                 this,
-                PhormiGhostPolicy.unavailableReason(
-                    android.os.Build.VERSION.SDK_INT,
-                    androidx.webkit.WebViewFeature.isFeatureSupported(
-                        androidx.webkit.WebViewFeature.MULTI_PROFILE
-                    ),
-                    PhormiRepairApplication.ghostStorageReady
-                ) ?: "Ghost mode is not available on this device.",
+                PhormiGhostPolicy.unavailableReason(android.os.Build.VERSION.SDK_INT)
+                    ?: "Ghost mode is not available on this device.",
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -2904,9 +2916,6 @@ class MainActivity : AppCompatActivity() {
         tabStripContainer.removeView(tab.chipView)
         PhormiBrowserPerformance.clear(tab.id)
         tabs.removeAt(index)
-        if (tab.isGhost && tabs.none { it.isGhost }) {
-            PhormiEnvironmentManager.delete(GHOST_PROFILE_NAME)
-        }
 
         if (tabs.isEmpty()) {
             createNewTab(NEW_TAB_URL)
@@ -2974,14 +2983,12 @@ class MainActivity : AppCompatActivity() {
             .putString("tab_scroll_positions", scrollPositions.toString())
             .putString(KEY_TAB_SEARCH_QUERIES, searchQueries.toString())
             .putString(KEY_TAB_RETENTION, prefs.getString(KEY_TAB_RETENTION, RETENTION_NEVER) ?: RETENTION_NEVER)
-            .putString(KEY_TAB_ENVIRONMENT, selectedTabEnvironment())
+            // Read through the manager, which owns the key: two readers of one setting is
+            // how the browser and the environments screen come to disagree about it.
+            .putString(KEY_TAB_ENVIRONMENT, PhormiEnvironmentManager.selectedEnvironment(this))
             .putInt(KEY_ACTIVE_INDEX, activeIndex)
             .apply()
     }
-
-    private fun selectedTabEnvironment(): String =
-        prefs.getString(KEY_TAB_ENVIRONMENT, DEFAULT_PROFILE_NAME)
-            ?.trim()?.takeIf { it.isNotBlank() } ?: DEFAULT_PROFILE_NAME
 
     /**
      * The WebView provider cannot change inside a process (an update kills the app),
@@ -2993,7 +3000,8 @@ class MainActivity : AppCompatActivity() {
 
     /** The active tab's environment, or what a new tab would use when there is none. */
     private fun activeEnvironmentName(): String =
-        tabs.firstOrNull { it.id == activeTabId }?.profileName ?: selectedTabEnvironment()
+        tabs.firstOrNull { it.id == activeTabId }?.profileName
+            ?: PhormiEnvironmentManager.newTabEnvironment(this)
 
     /**
      * Names the environment the *active tab* is really using, not the setting for
@@ -3233,6 +3241,51 @@ class MainActivity : AppCompatActivity() {
 
     private fun openEnvironmentScreen() {
         startActivity(Intent(this, TabEnvironmentActivity::class.java))
+    }
+
+    /**
+     * Close every tab in an environment, then delete it.
+     *
+     * This is what the environments screen asks for when a delete is refused only because
+     * tabs are still open in the environment. It cannot do it itself: the tabs are WebViews
+     * in this process and the session file that records them belongs to this process, and a
+     * profile deleted from under a live WebView is a platform failure the user cannot act
+     * on. So the tabs go first, the profile second, in the one place that owns both - and
+     * the choices that pointed at the environment go with it, because leaving one behind
+     * would send the next new tab to a profile that no longer exists.
+     */
+    private fun closeEnvironment(name: String?) {
+        val target = PhormiEnvironmentManager.normalize(name)
+        if (!PhormiEnvironmentPolicy.isManaged(target)) {
+            Toast.makeText(
+                this,
+                PhormiEnvironmentPolicy.refusal(target, 0) ?: "$target cannot be deleted.",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        val victims = tabs.filter { PhormiEnvironmentManager.normalize(it.profileName) == target }
+            .map { it.id }
+        victims.forEach { closeTab(it) }
+        if (PhormiEnvironmentManager.delete(target)) {
+            if (PhormiEnvironmentManager.selectedEnvironment(this) == target) {
+                PhormiEnvironmentManager.selectEnvironment(this, PhormiEnvironmentPolicy.DEFAULT)
+            }
+            if (PhormiEnvironmentManager.newTabEnvironment(this) == target) {
+                PhormiEnvironmentManager.setNewTabEnvironment(this, PhormiEnvironmentPolicy.DEFAULT)
+            }
+            Toast.makeText(
+                this,
+                "$target deleted, with ${PhormiTabOverview.countLabel(victims.size)} closed",
+                Toast.LENGTH_LONG
+            ).show()
+        } else {
+            Toast.makeText(
+                this,
+                PhormiEnvironmentPolicy.platformFailure(target, isMultiProfileSupported()),
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     private fun restoreTabs() {
@@ -3699,11 +3752,11 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
             MENU_OPEN_NEW_TAB -> {
-                createNewTab(url, inheritGroupFrom = contextMenuTabId)
+                createNewTab(url, inheritedFrom = contextMenuTabId)
                 return true
             }
             MENU_OPEN_BACKGROUND_TAB -> {
-                createNewTab(url, activate = false, inheritGroupFrom = contextMenuTabId)
+                createNewTab(url, activate = false, inheritedFrom = contextMenuTabId)
                 Toast.makeText(this, "Opened in a background tab", Toast.LENGTH_SHORT).show()
                 return true
             }
@@ -4512,7 +4565,7 @@ class MainActivity : AppCompatActivity() {
                     requestedProfile = tabs.firstOrNull { it.id == sourceTabId }?.profileName,
                     // A page that opens a window is doing more of the same task, so the
                     // new tab joins the group the requesting page is in.
-                    inheritGroupFrom = sourceTabId
+                    inheritedFrom = sourceTabId
                 )
                 val newTab = tabs.lastOrNull() ?: return false
                 resumeDeferredTab(newTab)
@@ -5232,7 +5285,7 @@ class MainActivity : AppCompatActivity() {
         val labels = anchors.map { "${it.label}\n${it.url}" }.toTypedArray()
         AlertDialog.Builder(this).setTitle("Object Anchors").setItems(labels) { _, which ->
             val anchor = anchors[which]
-            createNewTab(anchor.url, anchor.profileName, inheritGroupFrom = activeTabId)
+            createNewTab(anchor.url, anchor.profileName, inheritedFrom = activeTabId)
             val anchorWebView = activeWebView()
             anchorWebView?.postDelayed({
                 fun retry(remaining: Int) {
@@ -5259,7 +5312,7 @@ class MainActivity : AppCompatActivity() {
         val currentUrl = source.currentUrl.takeIf { it.startsWith("http") } ?: return
         val originalId = source.id
         // The same page in a second pane is the same task, so it stays in the group.
-        createNewTab(currentUrl, source.profileName, forceGhost = false, inheritGroupFrom = source.id)
+        createNewTab(currentUrl, source.profileName, forceGhost = false, inheritedFrom = source.id)
         val duplicateId = activeTabId
         if (duplicateId == originalId || tabs.none { it.id == duplicateId }) return
         splitTopTabId = originalId
@@ -5834,7 +5887,7 @@ class MainActivity : AppCompatActivity() {
                     .put("profile", tabs.find { it.id == activeTabId }?.profileName ?: DEFAULT_PROFILE_NAME)
                 "open_url" -> {
                     val url = command.optString("url").trim()
-                    if (url.startsWith("http")) { createNewTab(url, inheritGroupFrom = activeTabId); JSONObject().put("ok", true) }
+                    if (url.startsWith("http")) { createNewTab(url, inheritedFrom = activeTabId); JSONObject().put("ok", true) }
                     else JSONObject().put("ok", false).put("error", "bad_url")
                 }
                 "new_tab" -> { createNewTab(NEW_TAB_URL); JSONObject().put("ok", true) }

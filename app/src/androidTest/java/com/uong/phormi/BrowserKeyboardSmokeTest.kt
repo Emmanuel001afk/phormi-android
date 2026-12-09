@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -29,19 +30,41 @@ class BrowserKeyboardSmokeTest {
     private fun editor(type: Int): ActivityScenario<KeyboardTestActivity> = ActivityScenario.launch(
         Intent(context, KeyboardTestActivity::class.java).putExtra("input_type", type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
-    private fun clickFreshDescription(description: String) {
+    /**
+     * Wait for a control, then tap it, retrying a node that went stale.
+     *
+     * Every tap in this suite goes through here. `device.findObject` answers for the frame on
+     * screen right now, and both the IME and the overview replace their accessibility nodes a
+     * frame later - so a bare find-and-click reports a crash in the app when all that happened
+     * is that the control had not been laid out yet. That is exactly how
+     * `TabOverviewSmokeTest` failed on a green build.
+     */
+    private fun clickSelector(selector: BySelector, what: String) {
         repeat(3) {
             device.waitForIdle()
-            val target = device.wait(Until.findObject(By.desc(description)), 2000) ?: return@repeat
+            val target = device.wait(Until.findObject(selector), 8000) ?: return@repeat
             try {
                 target.click()
                 return
             } catch (_: StaleObjectException) {
                 // The IME may replace its accessibility nodes while its suggestion strip updates.
+                device.waitForIdle()
             }
         }
-        fail("Could not click refreshed accessibility target: $description")
+        fail("Could not click $what: it never appeared")
     }
+
+    private fun clickFreshDescription(description: String) =
+        clickSelector(By.desc(description), "the refreshed target described '$description'")
+
+    private fun clickDescription(description: String) =
+        clickSelector(By.desc(description), "the key described '$description'")
+
+    private fun clickText(label: String) =
+        clickSelector(By.text(label), "the control labelled '$label'")
+
+    private fun clickResource(resourceName: String, inPackage: String = context.packageName) =
+        clickSelector(By.res(inPackage, resourceName), "the '$resourceName' control")
 
     @Test fun phoneAndDateEditorsHaveBackspaceAndDone() {
         for (type in listOf(InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_DATETIME)) {
@@ -57,8 +80,8 @@ class BrowserKeyboardSmokeTest {
                     fail("Backspace must be reachable: $state; controls=$controls")
                 }
                 assertTrue("Done must be reachable", device.wait(Until.hasObject(By.text("Done")), 2000))
-                device.findObject(By.text("1")).click()
-                device.findObject(By.desc("Backspace")).click()
+                clickText("1")
+                clickDescription("Backspace")
                 scenario.onActivity { assertEquals("", it.editor.text.toString()) }
             }
         }
@@ -76,9 +99,9 @@ class BrowserKeyboardSmokeTest {
         PhormiKeyboardClipboardStore.recordUri(context, android.net.Uri.parse("content://com.uong.phormi.fileprovider/test.png"), "image/png", "Image fixture")
         editor(InputType.TYPE_CLASS_TEXT).use { scenario ->
             assertTrue(device.wait(Until.hasObject(By.text("📋")), 7000))
-            device.findObject(By.text("📋")).click()
+            clickText("📋")
             assertTrue(device.wait(Until.hasObject(By.text("Image fixture")), 3000))
-            device.findObject(By.text("Image fixture")).click()
+            clickText("Image fixture")
             scenario.onActivity { assertEquals("", it.editor.text.toString()) }
         }
     }
@@ -86,7 +109,9 @@ class BrowserKeyboardSmokeTest {
         editor(InputType.TYPE_CLASS_TEXT).use { scenario ->
             assertTrue(device.wait(Until.hasObject(By.desc("Backspace")), 7000))
             val points = "helo".map { letter ->
-                val key = device.findObject(By.desc(java.util.regex.Pattern.compile(letter.toString(), java.util.regex.Pattern.CASE_INSENSITIVE)))
+                val key = device.wait(Until.findObject(
+                    By.desc(java.util.regex.Pattern.compile(letter.toString(), java.util.regex.Pattern.CASE_INSENSITIVE))
+                ), 8000)
                 assertNotNull("Letter $letter is visible", key)
                 val bounds = key.visibleBounds
                 android.graphics.Point(bounds.centerX(), bounds.centerY())
@@ -100,7 +125,7 @@ class BrowserKeyboardSmokeTest {
                 fail("Glide expected hello; editor=$text; candidates=$choices")
             }
             scenario.onActivity { assertEquals("hello", it.editor.text.toString()) }
-            device.findObject(By.desc("Backspace")).click()
+            clickDescription("Backspace")
             scenario.onActivity { assertEquals("", it.editor.text.toString()) }
         }
     }
@@ -108,16 +133,16 @@ class BrowserKeyboardSmokeTest {
         PhormiKeyboardPreferences.setLanguage(context, "ko")
         editor(InputType.TYPE_CLASS_TEXT).use { scenario ->
             assertTrue(device.wait(Until.hasObject(By.desc("ㅎ")), 7000))
-            for (letter in "ㅎㅏㄴㄱㅡㄹ") device.findObject(By.desc(letter.toString())).click()
+            for (letter in "ㅎㅏㄴㄱㅡㄹ") clickDescription(letter.toString())
             scenario.onActivity { assertEquals("한글", it.editor.text.toString()) }
-            device.findObject(By.desc("Backspace")).click()
+            clickDescription("Backspace")
             scenario.onActivity { assertEquals("한그", it.editor.text.toString()) }
-            device.findObject(By.desc("Backspace")).click()
+            clickDescription("Backspace")
             scenario.onActivity { assertEquals("한ㄱ", it.editor.text.toString()) }
             // Moving the cursor ends composition: typing must not replace the previous word.
             scenario.onActivity { it.editor.setSelection(0) }
             device.waitForIdle()
-            device.findObject(By.desc("ㅁ")).click()
+            clickDescription("ㅁ")
             scenario.onActivity { assertEquals("ㅁ한ㄱ", it.editor.text.toString()) }
         }
     }
@@ -138,13 +163,14 @@ class BrowserKeyboardSmokeTest {
             .putString("tab_titles", "[\"First\",\"Second\"]")
             .putString("tab_ids", "[11,12]").putString("tab_view_mode", "vertical").commit()
         ActivityScenario.launchActivityForResult<TabsOverviewActivity>(Intent(context, TabsOverviewActivity::class.java)).use { scenario ->
-            assertTrue(device.wait(Until.hasObject(By.res("com.uong.phormi", "btn_select_tabs")), 7000))
-            device.findObject(By.res("com.uong.phormi", "btn_select_tabs")).click()
-            device.findObject(By.res("com.uong.phormi", "btn_select_all_tabs")).click()
+            // Waiting for each control before tapping it: the bar that entering selection
+            // mode produces arrives in a later frame, and a bare findObject answers for the
+            // frame on screen right now. TabOverviewSmokeTest flaked on exactly this.
+            clickResource("btn_select_tabs")
+            clickResource("btn_select_all_tabs")
             assertTrue(device.wait(Until.hasObject(By.text("Close (2)")), 3000))
-            device.findObject(By.res("com.uong.phormi", "btn_close_selected")).click()
-            assertTrue(device.wait(Until.hasObject(By.res("android", "button1")), 3000))
-            device.findObject(By.res("android", "button1")).click()
+            clickResource("btn_close_selected")
+            clickResource("button1", "android")
             val result = scenario.result
             assertEquals(android.app.Activity.RESULT_OK, result.resultCode)
             assertEquals("close_many", result.resultData?.getStringExtra("action"))
@@ -156,10 +182,12 @@ class BrowserKeyboardSmokeTest {
             .putString("tab_urls", "[\"https://example.com\"]").putString("tab_titles", "[\"Fixture tab\"]")
             .putString("tab_ids", "[1]").putString("tab_view_mode", "vertical").commit()
         ActivityScenario.launch(TabsOverviewActivity::class.java).use {
-            assertTrue(device.wait(Until.hasObject(By.desc("Group Fixture tab")), 7000))
-            val group = device.findObject(By.desc("Group Fixture tab"))
-            assertTrue(group.visibleBounds.height() > 0)
-            assertTrue(device.findObject(By.desc("Open Fixture tab")).visibleBounds.height() > 0)
+            val group = device.wait(Until.findObject(By.desc("Group Fixture tab")), 8000)
+            assertNotNull("the group control was never laid out", group)
+            assertTrue(group!!.visibleBounds.height() > 0)
+            val open = device.wait(Until.findObject(By.desc("Open Fixture tab")), 8000)
+            assertNotNull("the open control was never laid out", open)
+            assertTrue(open!!.visibleBounds.height() > 0)
         }
     }
 }

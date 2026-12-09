@@ -2,6 +2,7 @@ package com.uong.phormi
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -71,8 +72,9 @@ class PhormiEnvironmentPolicyTest {
         names: List<String> = listOf("Default", "Work"),
         openTabs: Map<String, Int> = emptyMap(),
         lastUsed: Map<String, Long> = emptyMap(),
-        selected: String? = "Default"
-    ) = PhormiEnvironmentPolicy.rows(names, openTabs, lastUsed, selected, now)
+        launcher: String? = "Default",
+        newTabs: String? = "Default"
+    ) = PhormiEnvironmentPolicy.rows(names, openTabs, lastUsed, launcher, newTabs, now)
 
     @Test fun `a row counts the tabs that belong to its environment`() {
         val rows = rows(openTabs = mapOf("Work" to 3, "Default" to 1))
@@ -92,13 +94,75 @@ class PhormiEnvironmentPolicyTest {
         assertTrue(row.summary.startsWith("0 tabs"))
     }
 
-    @Test fun `a row says what selecting it actually changes`() {
-        val selected = rows(selected = "Work").first { it.name == "Work" }
-        val other = rows(selected = "Work").first { it.name == "Default" }
-        assertTrue(selected.selected)
-        assertTrue("the selected row must say it applies to new tabs", selected.summary.endsWith("new tabs use this"))
-        assertFalse(other.selected)
-        assertFalse(other.summary.contains("new tabs use this"))
+    @Test fun `a row says when the launcher opens in it, and nothing else claims that mark`() {
+        val chosen = rows(launcher = "Work").first { it.name == "Work" }
+        val other = rows(launcher = "Work").first { it.name == "Default" }
+        assertTrue(chosen.launcherTarget)
+        assertTrue("the launcher target must say so on the row",
+            chosen.summary.endsWith("the launcher opens here"))
+        assertFalse(other.launcherTarget)
+        assertFalse(other.summary.contains("launcher"))
+    }
+
+    @Test fun `a row says when every new tab uses it, which is the louder of the two choices`() {
+        val standing = rows(newTabs = "Work").first { it.name == "Work" }
+        assertTrue(standing.newTabTarget)
+        // Named first: it is the choice that changes what the browser does with this screen
+        // closed, so it is the one the row has to be read as.
+        assertTrue(standing.summary.contains("new tabs open here"))
+        assertFalse("the launcher target is a different choice with a different mark",
+            standing.summary.contains("the launcher opens here"))
+    }
+
+    @Test fun `default cannot be the standing new tab choice, so it never claims the mark`() {
+        // "New tabs open in Default" is the absence of a choice. Saying it on the row would
+        // read as something the user had set.
+        assertFalse(rows(newTabs = "Default").first { it.name == "Default" }.newTabTarget)
+        assertFalse(rows(newTabs = "Default").first { it.name == "Default" }.summary.contains("new tabs"))
+    }
+
+    @Test fun `a row chosen for both says both, and neither mark hides the other`() {
+        val both = rows(launcher = "Work", newTabs = "Work").first { it.name == "Work" }
+        assertTrue(both.launcherTarget && both.newTabTarget)
+        assertTrue(both.summary.contains("new tabs open here"))
+        assertTrue(both.summary.contains("the launcher opens here"))
+    }
+
+    // --- which environment a new tab is born into ----------------------------------
+
+    @Test fun `a new tab opens in default unless something specific was asked for`() {
+        // The regression this pins: the launcher target used to be that "something", so one
+        // tap on the environments screen decided the identity of every tab the browser
+        // opened afterwards.
+        assertEquals("Default", PhormiEnvironmentPolicy.newTabEnvironment(null, null, null))
+        assertEquals("Default", PhormiEnvironmentPolicy.newTabEnvironment("", "", ""))
+    }
+
+    @Test fun `an explicit request wins, because it names this tab`() {
+        assertEquals("Work", PhormiEnvironmentPolicy.newTabEnvironment("Work", "Home", "Shop"))
+        assertEquals("Work", PhormiEnvironmentPolicy.newTabEnvironment("  Work  ", null, null))
+    }
+
+    @Test fun `a standing choice the user made beats what the opener was doing`() {
+        assertEquals("Work", PhormiEnvironmentPolicy.newTabEnvironment(null, "Work", "Shop"))
+    }
+
+    @Test fun `a tab born from a page keeps that page's identity`() {
+        // A link opened from a signed-in page has to arrive signed in, or the feature that
+        // separates identities breaks the flow it exists for.
+        assertEquals("Shop", PhormiEnvironmentPolicy.newTabEnvironment(null, null, "Shop"))
+        assertEquals("Default", PhormiEnvironmentPolicy.newTabEnvironment(null, null, "Default"))
+    }
+
+    @Test fun `ghost is not a choice anyone can make for a tab`() {
+        assertEquals("Ghost", PhormiEnvironmentPolicy.newTabEnvironment("Work", "Work", "Work", ghost = true))
+    }
+
+    @Test fun `default and ghost are not standing choices, only named environments are`() {
+        // Otherwise "new tabs open in Default" would be stored as a choice and survive the
+        // environment it was meant to describe.
+        assertEquals("Shop", PhormiEnvironmentPolicy.newTabEnvironment(null, "Default", "Shop"))
+        assertEquals("Shop", PhormiEnvironmentPolicy.newTabEnvironment(null, "Ghost", "Shop"))
     }
 
     // --- what may be deleted ------------------------------------------------------
@@ -111,6 +175,45 @@ class PhormiEnvironmentPolicyTest {
         assertEquals("Close 2 tabs in Work first, then delete it.", refusal)
         assertEquals("Close 1 tab in Work first, then delete it.", PhormiEnvironmentPolicy.refusal("Work", 1))
         assertTrue(rows(openTabs = mapOf("Work" to 1)).first { it.name == "Work" }.let { !it.deletable })
+    }
+
+    @Test fun `a delete that only tabs are blocking offers the action that unblocks it`() {
+        // The refusal above is the rule; this is what the screen does with it. Telling the
+        // user to close tabs from a screen that cannot see them - while the browser kept
+        // opening new ones in the same environment - made deleting impossible in practice.
+        val plan = PhormiEnvironmentPolicy.deletePlan("Work", 2)
+        assertNull(plan.refusal)
+        assertEquals(2, plan.tabsToClose)
+        assertEquals("Close 2 tabs and delete", plan.action)
+        assertTrue("the confirmation has to say the tabs go too", plan.warning.contains("close with it"))
+        assertTrue(plan.warning.contains("cookies"))
+        assertTrue(plan.warning.contains("saved logins"))
+    }
+
+    @Test fun `a delete with nothing open just deletes`() {
+        val plan = PhormiEnvironmentPolicy.deletePlan("Work", 0)
+        assertNull(plan.refusal)
+        assertEquals(0, plan.tabsToClose)
+        assertEquals("Delete", plan.action)
+        assertFalse(plan.warning.contains("close with it"))
+    }
+
+    @Test fun `default and ghost have no action to offer, only the reason`() {
+        for (name in listOf("Default", "Ghost")) {
+            val plan = PhormiEnvironmentPolicy.deletePlan(name, 3)
+            assertNotNull(plan.refusal)
+            assertNull("nothing can be offered for an environment that cannot be deleted", plan.action)
+            assertEquals("an unblockable delete must not claim it will close tabs", 0, plan.tabsToClose)
+        }
+    }
+
+    @Test fun `the platform refusing is worded as the platform, not as this browser's rule`() {
+        val held = PhormiEnvironmentPolicy.platformFailure("Work", supported = true)
+        assertTrue("it names whose refusal this is", held.contains("Android's WebView"))
+        assertFalse("and does not send the user to close tabs that are already closed",
+            held.contains("Close"))
+        val unsupported = PhormiEnvironmentPolicy.platformFailure("Work", supported = false)
+        assertTrue(unsupported.contains("cannot hold separate environments"))
     }
 
     @Test fun `an idle named environment may be deleted`() {

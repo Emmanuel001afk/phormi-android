@@ -198,11 +198,58 @@ policy_code = code(policy)
 # It opens only when it can actually be private, and the refusal happens before any UI.
 if "PhormiGhostPolicy.unavailableReason(" not in ghost_code:
     errors.append("GhostActivity must ask PhormiGhostPolicy whether it can be private")
-if "fun isSupported(sdkInt: Int, multiProfile: Boolean, storageReady: Boolean)" not in policy_code:
-    errors.append("PhormiGhostPolicy.isSupported must ask the API level, the feature and the data directory")
-for token in ("MIN_SDK_FOR_ISOLATION", "storageReady", "multiProfile"):
-    if token not in member(policy_code, "fun isSupported("):
-        errors.append(f"PhormiGhostPolicy.isSupported must consider {token}")
+if "fun canRun(sdkInt: Int, storageReady: Boolean)" not in policy_code:
+    errors.append("PhormiGhostPolicy.canRun must ask the API level and the data directory")
+if "storageReady" not in member(policy_code, "fun canRun("):
+    errors.append("PhormiGhostPolicy.canRun must consider storageReady")
+# The API floor is asked once, by canOffer, and canRun has to go through it: two copies of
+# the same number is how a private window ends up opening on a platform that cannot isolate it.
+if "canOffer(sdkInt)" not in member(policy_code, "fun canRun("):
+    errors.append("PhormiGhostPolicy.canRun must ask canOffer for the API floor instead of restating it")
+# The offer is a weaker question than the run, and the difference is the whole bug it fixes:
+# whether the private data directory was really set can only be answered inside the :ghost
+# process, where it is set. Asking it from the browser refused every Ghost button on every
+# device and blamed Android for it.
+if "fun canOffer(sdkInt: Int)" not in policy_code:
+    errors.append("PhormiGhostPolicy.canOffer must exist: the browser cannot ask canRun of another process")
+offer_body = member(policy_code, "fun canOffer(")
+if "MIN_SDK_FOR_ISOLATION" not in offer_body:
+    errors.append("PhormiGhostPolicy.canOffer must ask the API level, the only thing another process can know")
+if "storageReady" in offer_body:
+    errors.append(
+        "PhormiGhostPolicy.canOffer must not ask about storage readiness: that flag is false "
+        "in every process but :ghost, which is how Ghost mode came to be refused everywhere"
+    )
+# Multi-profile decides how a session is forgotten, not whether it can be private: the data
+# directory the :ghost process runs in is already separate from normal browsing without it.
+if "fun isolation(multiProfile: Boolean)" not in policy_code:
+    errors.append("PhormiGhostPolicy.isolation must choose how a session is forgotten")
+for token in ("ISOLATION_PROFILE", "ISOLATION_DATA_DIRECTORY"):
+    if token not in member(policy_code, "fun isolation("):
+        errors.append(f"PhormiGhostPolicy.isolation must be able to answer {token}")
+if "multiProfile" in member(policy_code, "fun canRun("):
+    errors.append(
+        "PhormiGhostPolicy.canRun must not require WebView multi-profile: it turned Ghost mode "
+        "off on devices whose WebView provider lacks the feature, though the private data "
+        "directory was already separate"
+    )
+# What may be erased, and the guard that keeps it to Ghost's own directory.
+directory = member(policy_code, "fun privateDataDirectory(")
+if not directory:
+    errors.append("PhormiGhostPolicy.privateDataDirectory must name the directory a session may erase")
+else:
+    if "name != DATA_SUFFIX" not in directory:
+        errors.append(
+            "privateDataDirectory must refuse any suffix but its own: the path is deleted "
+            "wholesale, and an empty or foreign suffix is storage Ghost does not own"
+        )
+    if "DATA_DIRECTORY_NAME" not in directory:
+        errors.append("privateDataDirectory must build the path from the named WebView directory")
+if 'const val DATA_SUFFIX = "ghost"' not in policy_code:
+    errors.append("PhormiGhostPolicy must own the data directory suffix, so the process that sets it cannot drift from the session that erases it")
+application = code(read(SRC / "PhormiRepairApplication.kt"))
+if "PhormiGhostPolicy.DATA_SUFFIX" not in application:
+    errors.append("PhormiRepairApplication must set the suffix the policy names, not a literal of its own")
 # The floor is a fact about the platform: setDataDirectorySuffix arrived in API 28, and this
 # app's minSdk is 26, so a lower number here would let a shared-storage window call itself Ghost.
 if "const val MIN_SDK_FOR_ISOLATION = 28" not in policy_code:
@@ -237,12 +284,60 @@ if "PhormiGhostPolicy.staleProfiles(" not in ghost_code:
     errors.append("GhostActivity must clean up profiles a killed session left behind")
 if "PhormiGhostPolicy.newProfileName(" not in ghost_code:
     errors.append("GhostActivity must name its profile through the shared policy")
-teardown = block(ghost_code, "private fun deleteGhostProfile()")
-if teardown and "CookieManager" in teardown:
+teardown = block(ghost_code, "private fun forgetSession()")
+if not teardown:
+    errors.append("GhostActivity must forget its session in forgetSession(), on both teardown paths")
+elif "CookieManager" in teardown:
     errors.append(
         "GhostActivity must not fall back to erasing the default profile when it has no "
         "private one: that destroyed the user's normal session to clean up a private one"
     )
+else:
+    if "ISOLATION_DATA_DIRECTORY" not in teardown or "forgetPrivateStorage()" not in teardown:
+        errors.append(
+            "a session without a private profile must erase the private data directory "
+            "instead, or it hands the next session its cookies and logins"
+        )
+forget = block(ghost_code, "private fun forgetPrivateStorage()")
+if not forget:
+    errors.append("GhostActivity must erase its private data directory in forgetPrivateStorage()")
+else:
+    if "PhormiGhostPolicy.privateDataDirectory(" not in forget:
+        errors.append("the directory to erase must come from the policy, which refuses a foreign suffix")
+    if "deleteRecursively()" not in forget:
+        errors.append("forgetPrivateStorage must actually erase the directory it was given")
+    if "MIN_SDK_FOR_ISOLATION" not in forget:
+        errors.append("forgetPrivateStorage must not ask for the suffix below the API level that has one")
+# A fresh session may not inherit the last one's storage; a restored one may not lose it.
+startup = block(ghost_code, "override fun onCreate(savedInstanceState: Bundle?)")
+if startup:
+    if "PhormiGhostPolicy.isolation(" not in startup:
+        errors.append("GhostActivity must decide how it is isolated before it opens a tab")
+    erased = startup.find("!forgetPrivateStorage()")
+    # Not `savedProfile == null`: in data-directory mode there is no profile name to save, so
+    # a continuation would look like a fresh start and lose the session it is restoring.
+    clean = startup.find("savedInstanceState == null")
+    if erased < 0 or clean < 0:
+        errors.append(
+            "GhostActivity must erase a private directory left by an earlier session before "
+            "opening a fresh one, and must not erase a session it is restoring"
+        )
+    elif clean > erased:
+        errors.append(
+            "the check that this is a fresh session must guard the erase: written the other "
+            "way round it reads as though restoring a session were the special case"
+        )
+    else:
+        # Which refusal, and where: the branch that found a directory it could not erase has
+        # to be the one that stops Ghost opening. "refuse(" appears in onCreate for the first
+        # gate too, so its presence alone proves nothing about this one.
+        after = startup[erased:erased + 400]
+        if "refuse(" not in after:
+            errors.append(
+                "a private directory that cannot be erased must stop Ghost opening, not be "
+                "logged and carried on with: the session would start inside the last one's "
+                "cookies and logins"
+            )
 
 # A private decision stays private: no permanent HTTP exception, no remembered location.
 if re.search(r"putStringSet\(\s*PhormiNetworkPolicy\.KEY_CLEARTEXT_HOSTS", ghost_code):
@@ -337,8 +432,20 @@ elif "if (!ghostModeAvailable())" not in offer:
         "MainActivity must say Ghost mode is unavailable instead of opening a screen that "
         "will refuse"
     )
-if "private fun ghostModeAvailable(): Boolean = PhormiGhostPolicy.isSupported(" not in main_code:
-    errors.append("MainActivity must ask PhormiGhostPolicy whether Ghost mode can be private")
+if "PhormiGhostPolicy.canOffer(" not in main_code:
+    errors.append("MainActivity must ask PhormiGhostPolicy whether Ghost mode can be offered")
+if "PhormiRepairApplication.ghostStorageReady" in main_code:
+    errors.append(
+        "MainActivity must not read PhormiRepairApplication.ghostStorageReady: it is set in the "
+        ":ghost process only, so in the browser it is false before Ghost has ever been opened "
+        "- which refused every Ghost button on every device and blamed Android for it"
+    )
+if "MULTI_PROFILE" in block(main_code, "private fun createGhostTab(") or \
+        "MULTI_PROFILE" in member(main_code, "fun ghostModeAvailable("):
+    errors.append(
+        "the Ghost offer must not depend on WebView multi-profile: the feature decides how a "
+        "session is forgotten, not whether the device can have one"
+    )
 
 # ---------------------------------------------------------------- the two menus agree
 
@@ -556,7 +663,8 @@ if not (TEST / "PhormiGhostPolicyTest.kt").is_file():
 else:
     ghost_tests = read(TEST / "PhormiGhostPolicyTest.kt")
     for phrase in (
-        "isSupported", "unavailableReason", "newProfileName", "staleProfiles",
+        "canOffer", "canRun", "isolation", "privateDataDirectory",
+        "unavailableReason", "newProfileName", "staleProfiles",
         "searchDestination", "incomingUrl", "tabLabel", "nextActiveIndex",
         "selectAllLabel", "countDescription",
     ):
@@ -597,7 +705,14 @@ for phrase in (
     "separate process",
     "separate Chromium data directory",
     "refuses to open",
-    "no separate cookie jar",
+    "two ways to be private",
+    "erased instead",
+    "cannot inherit the last one",
+    "offer and the run are two different questions",
+    "PhormiGhostPolicy.canOffer",
+    "refused Ghost mode on **every device**",
+    "PhormiGhostPolicy.privateDataDirectory",
+    "PhormiGhostPolicy.DATA_SUFFIX",
     "never erases the default profile",
     "engine the user chose",
     "window a page opens becomes a Ghost tab",

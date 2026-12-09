@@ -23,6 +23,17 @@ object PhormiEnvironmentManager {
     /** The persisted tab session, written by the browser and read here for counts. */
     const val TABS_PREFS = "phormi_tabs"
     const val KEY_SELECTED_ENVIRONMENT = "tab_environment"
+
+    /**
+     * The environment every new tab opens in, when the user chose one on purpose.
+     *
+     * A separate key from [KEY_SELECTED_ENVIRONMENT] because they answer different
+     * questions: that one is where this screen's address launcher opens, this one is what
+     * the browser does when this screen is not open. One key for both is how a tap on the
+     * environments screen came to decide the identity of every tab the browser opened
+     * afterwards.
+     */
+    const val KEY_NEW_TAB_ENVIRONMENT = "new_tab_environment"
     const val KEY_TAB_PROFILES = "tab_profiles"
 
     private const val META_PREFS = "phormi_environment_meta"
@@ -79,15 +90,34 @@ object PhormiEnvironmentManager {
         writeStamps(context, stamps)
     }
 
-    /** Which environment new tabs and the URL launcher would use. */
+    /** Which environment this screen's address launcher opens in. */
     fun selectedEnvironment(context: Context): String = normalize(
         tabsPrefs(context).getString(KEY_SELECTED_ENVIRONMENT, DEFAULT_ENVIRONMENT)
     )
 
-    /** Chooses the environment for new tabs, and dates it. */
+    /** Chooses where this screen's address launcher opens, and dates it. */
     fun selectEnvironment(context: Context, name: String) {
         val normalized = normalize(name)
         tabsPrefs(context).edit().putString(KEY_SELECTED_ENVIRONMENT, normalized).apply()
+        touch(context, normalized)
+    }
+
+    /**
+     * Which environment the browser's new tabs open in.
+     *
+     * [PhormiEnvironmentPolicy.DEFAULT] unless the user set one on the environments screen:
+     * a new tab is not put in an environment nobody chose for it. See
+     * [PhormiEnvironmentPolicy.newTabEnvironment] for the whole rule, which also covers the
+     * tab a new one was born from.
+     */
+    fun newTabEnvironment(context: Context): String = normalize(
+        tabsPrefs(context).getString(KEY_NEW_TAB_ENVIRONMENT, DEFAULT_ENVIRONMENT)
+    )
+
+    /** Sets, or with [PhormiEnvironmentPolicy.DEFAULT] clears, the environment new tabs use. */
+    fun setNewTabEnvironment(context: Context, name: String) {
+        val normalized = normalize(name)
+        tabsPrefs(context).edit().putString(KEY_NEW_TAB_ENVIRONMENT, normalized).apply()
         touch(context, normalized)
     }
 
