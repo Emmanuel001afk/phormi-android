@@ -308,6 +308,13 @@ else:
         errors.append("forgetPrivateStorage must actually erase the directory it was given")
     if "MIN_SDK_FOR_ISOLATION" not in forget:
         errors.append("forgetPrivateStorage must not ask for the suffix below the API level that has one")
+    if "PhormiRepairApplication.ghostStorageReady" not in forget:
+        errors.append(
+            "forgetPrivateStorage must check the suffix was really set before it deletes a "
+            "directory tree: WebView has a setter and no getter, so the path is otherwise a guess"
+        )
+    if "PhormiGhostPolicy.DATA_SUFFIX" not in forget:
+        errors.append("forgetPrivateStorage must name the directory through the policy's own suffix")
 # A fresh session may not inherit the last one's storage; a restored one may not lose it.
 startup = block(ghost_code, "override fun onCreate(savedInstanceState: Bundle?)")
 if startup:

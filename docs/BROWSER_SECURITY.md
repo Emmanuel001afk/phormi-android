@@ -88,7 +88,15 @@ which is per-application, so closing any private tab wiped the browser's cache a
 A private session now deletes exactly what it owns and nothing else: its own profile, or
 the private data directory that is its own — a path `PhormiGhostPolicy.privateDataDirectory`
 only ever returns for the suffix this app sets itself, so an empty suffix (the shared
-default directory) or a foreign one is refused rather than erased.
+default directory) or a foreign one is refused rather than erased. The suffix is **write-only**
+in the public API — `WebView` has a setter and no getter — so the name comes from
+`PhormiGhostPolicy.DATA_SUFFIX`, the constant the process read when it set it, and the proof that
+it was really set comes from `PhormiRepairApplication.ghostStorageReady`, which only the `:ghost`
+process can answer. A path that was guessed at is not a licence to delete a directory tree. What
+the directory is named for is documented Chromium layout (`<data dir>/app_webview/<suffix>`); if a
+future platform stores it elsewhere, the erase finds nothing and deletes nothing, and the guarantee
+that still holds is the important one: a Ghost session can never read or write the identities in
+the browser's own directory, because that directory is not the one it runs in.
 
 **Nothing shared is written to keep it private.** An HTTP host the user accepts inside a
 private session is remembered for **that session only**: the shared cleartext-host

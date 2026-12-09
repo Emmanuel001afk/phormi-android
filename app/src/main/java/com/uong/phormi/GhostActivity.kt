@@ -183,17 +183,23 @@ class GhostActivity : Activity() {
      * profile inside it to delete.
      *
      * Only the directory the policy names for this process's own suffix is touched, and only
-     * when it is really there. The default profile's cookies, storage and geolocation grants
-     * live in a different directory and are not this screen's to erase - that was the old
-     * fallback, and it destroyed the user's normal session to clean up a private one.
+     * when the suffix was really set and the directory is really there. The default profile's
+     * cookies, storage and geolocation grants live in a different directory and are not this
+     * screen's to erase - that was the old fallback, and it destroyed the user's normal session
+     * to clean up a private one.
      *
      * @return true when nothing private is left on disk, including when there never was any.
      */
     private fun forgetPrivateStorage(): Boolean {
         if (android.os.Build.VERSION.SDK_INT < PhormiGhostPolicy.MIN_SDK_FOR_ISOLATION) return false
+        // The suffix is write-only in the public API - WebView has a setter and no getter - so
+        // the name comes from the policy this process read when it set the suffix, and the proof
+        // that it was really set comes from the process that set it. Without both, the path would
+        // be a guess, and a guess is not a licence to delete a directory tree.
+        if (!PhormiRepairApplication.ghostStorageReady) return false
         val path = PhormiGhostPolicy.privateDataDirectory(
             applicationInfo.dataDir,
-            runCatching { WebView.getDataDirectorySuffix() }.getOrNull()
+            PhormiGhostPolicy.DATA_SUFFIX
         ) ?: return false
         val directory = java.io.File(path)
         if (!directory.exists()) return true

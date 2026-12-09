@@ -532,7 +532,8 @@ for phrase in (
     "inheritedFrom",
     "deletePlan",
     "blamed Android",
-    "Teeth-tested against 32 injected defects",
+    "Teeth-tested against 33 injected defects",
+    "write-only",
     "tabsToClose = count",
 ):
     if phrase not in status_doc:

@@ -302,7 +302,15 @@ the new-tab order — including that the launcher target is *not* part of it and
 `Default` and `Ghost` are not standing choices — the two row marks, the delete plan for
 each of its three cases and the platform's own refusal.
 
-**Teeth-tested against 32 injected defects**, all caught: every rule above was broken in
+The first CI run of this pass failed on a compile error, and it was worth the round trip:
+`WebView.getDataDirectorySuffix()` does not exist — the data directory suffix is **write-only**
+in the public API, a setter with no getter. The eraser therefore takes the name from
+`PhormiGhostPolicy.DATA_SUFFIX`, the constant the process read when it set the suffix, and takes
+the proof that it *was* set from `PhormiRepairApplication.ghostStorageReady`, the flag only that
+process can answer. Without both, the path would be a guess, and a guess is not a licence to
+delete a directory tree; `tools/audit_menu.py` now requires both.
+
+**Teeth-tested against 33 injected defects**, all caught: every rule above was broken in
 the tree — the offer asking about the ghost process's storage, `canRun` restating the API
 floor, multi-profile made a requirement again, a foreign suffix made erasable, the browser
 reading `ghostStorageReady`, a session leaving its directory behind, a restored session
@@ -310,7 +318,8 @@ erased mid-use, an unerased directory logged instead of refused, a new tab takin
 launcher's target, the opener stopped from deciding, a second opener id grown back, a row
 tap deciding both scopes, the standing choice made untakeable, a delete made a dead end
 again, the warning emptied of what is lost, the platform's refusal worded as this browser's
-rule, a bare tap and a bare lookup put back into the device suites — and all twelve audits
+rule, the eraser left to delete a directory it had guessed at, a bare tap and a bare lookup put back
+into the device suites — and all twelve audits
 ran against each break, because a guard in a different file from the one under test looks
 exactly like a survival. Two survivals during the run were the guards' fault, not the
 injections': `refuse(` is present in `onCreate` for the first gate, so its mere presence
