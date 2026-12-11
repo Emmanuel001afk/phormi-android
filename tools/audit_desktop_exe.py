@@ -1,0 +1,843 @@
+#!/usr/bin/env python3
+"""Static guardrails for the desktop (.exe) replica of Phormi.
+
+The desktop build is a second implementation of rules the Android app already ships, so the
+failure mode that matters is *drift*: a rule changed on one side, a vector table trimmed until it
+passes, a capability claimed that the webview does not have, a private session that quietly writes
+something down. This audit is source-only and needs no display, no webview and no packaging — it
+reads the desktop package, imports the parts that are pure Python, and checks the vectors, the
+two parity suites, the spec, the build script and the workflow that produce the binary.
+
+It deliberately mixes two kinds of check. String pins catch a construct being removed; the
+semantic checks — importing `phormi_desktop` and asking it questions — catch a construct being
+kept but gutted, which is the harder thing to notice in review.
+"""
+from __future__ import annotations
+
+import atexit
+import json
+import re
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DESKTOP = ROOT / "desktop"
+PACKAGE = DESKTOP / "phormi_desktop"
+TESTS = DESKTOP / "tests"
+VECTORS = ROOT / "tools/policy_vectors"
+WORKFLOWS = ROOT / ".github/workflows"
+KOTLIN_TEST = ROOT / "app/src/test/java/com/uong/phormi/PhormiDesktopParityTest.kt"
+errors: list[str] = []
+
+sys.path.insert(0, str(DESKTOP))
+
+
+def read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError as exc:
+        errors.append(f"cannot read {path.relative_to(ROOT)}: {exc}")
+        return ""
+
+
+def require(text: str, needle: str, message: str) -> None:
+    if needle not in text:
+        errors.append(message)
+
+
+def forbid(text: str, needle: str, message: str) -> None:
+    if needle in text:
+        errors.append(message)
+
+
+def require_re(text: str, pattern: str, message: str) -> None:
+    if not re.search(pattern, text):
+        errors.append(message)
+
+
+def forbid_re(text: str, pattern: str, message: str) -> None:
+    if re.search(pattern, text):
+        errors.append(message)
+
+
+def prose(text: str) -> str:
+    """Documentation as a matcher sees it: markup and line wrapping are not the sentence.
+
+    A doc pin that has to match the exact bytes of a wrapped, bolded, backticked line is a pin that
+    breaks when somebody rewraps a paragraph or marks a path as code — and a pin that breaks for
+    formatting gets loosened, which is how a doc check stops checking. So prose is lowercased, its
+    markup dropped and its whitespace collapsed before either side is compared.
+    """
+    for markup in ("**", "`", "*"):
+        text = text.replace(markup, "")
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def code_lines(text: str) -> str:
+    """Source with its docstrings and comments blanked out, for forbidding a construct.
+
+    A guard that forbids a pattern also matches the paragraph explaining why the pattern is
+    forbidden, so the explanation has to go for the guard to pass — and then the reason is gone
+    from the code that needs it. Blanking is done with a character scan rather than a regex,
+    because a regex that strips comments cannot tell one from a string literal built out of the
+    same two characters.
+    """
+    out: list[str] = []
+    quote = ""
+    for line in text.splitlines():
+        if quote:
+            end = line.find(quote)
+            if end < 0:
+                out.append("")
+                continue
+            line = line[end + len(quote):]
+            quote = ""
+        result: list[str] = []
+        index = 0
+        while index < len(line):
+            triple = line[index:index + 3]
+            if triple in ('"""', "'''"):
+                end = line.find(triple, index + 3)
+                if end < 0:
+                    quote = triple
+                    break
+                index = end + 3
+                continue
+            if line[index] == "#":
+                break
+            result.append(line[index])
+            index += 1
+        out.append("".join(result))
+    return "\n".join(out)
+
+
+def forbid_code(text: str, needle: str, message: str) -> None:
+    """Forbid a construct in the code, ignoring the prose that explains the ban."""
+    if needle in code_lines(text):
+        errors.append(message)
+
+
+def require_phrase(text: str, phrase: str, message: str) -> None:
+    """Fail when a sentence of documentation is missing, ignoring markup and wrapping."""
+    if prose(phrase) not in prose(text):
+        errors.append(message)
+
+
+def block(source: str, header: str) -> str:
+    """A def/class body, cut by indentation.
+
+    Member-scoped on purpose: a pin that matches anywhere in a 900-line module is a pin that
+    passes when the construct it guards has moved somewhere it does not belong.
+    """
+    lines = source.splitlines()
+    for index, line in enumerate(lines):
+        if header in line:
+            indent = len(line) - len(line.lstrip())
+            body = [line]
+            for following in lines[index + 1:]:
+                stripped = following.strip()
+                if stripped and (len(following) - len(following.lstrip())) <= indent:
+                    break
+                body.append(following)
+            return "\n".join(body)
+    errors.append(f"cannot locate {header!r}")
+    return ""
+
+
+# -----------------------------------------------------------------------------------------
+# The generated vectors: the contract both implementations are held to.
+# -----------------------------------------------------------------------------------------
+
+REQUIRED_SECTIONS = {
+    "environment.json": {"countLabel", "deletePlan", "environments", "isManaged", "nameProblem",
+                         "newTabEnvironment", "normalize"},
+    "ghost.json": {"availability", "incomingUrl", "nextActiveIndex", "privateDataDirectory",
+                   "staleProfiles", "tabLabel"},
+    "search.json": {"browseUrl", "encode", "offeredNames", "searchDestination"},
+    "navigation.json": {"looksLikeHostName", "resolve"},
+}
+#: The teeth runner breaks at least this many rules on purpose. A floor rather than an exact
+#: count, so adding an injection never needs an audit edit — but deleting them does.
+MINIMUM_INJECTIONS = 50
+
+MINIMUM_CASES = {
+    ("environment.json", "newTabEnvironment"): 400,
+    ("environment.json", "nameProblem"): 60,
+    ("environment.json", "deletePlan"): 20,
+    ("ghost.json", "privateDataDirectory"): 50,
+    ("ghost.json", "availability"): 20,
+    ("search.json", "browseUrl"): 200,
+    ("search.json", "searchDestination"): 90,
+    ("navigation.json", "resolve"): 40,
+}
+
+tables: dict[str, dict] = {}
+for filename, sections in REQUIRED_SECTIONS.items():
+    path = VECTORS / filename
+    if not path.is_file():
+        errors.append(f"missing vector table {path.relative_to(ROOT)}")
+        continue
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        errors.append(f"{filename} is not valid JSON: {exc}")
+        continue
+    tables[filename] = payload
+    if set(payload) != sections:
+        errors.append(f"{filename} sections are {sorted(payload)}, expected {sorted(sections)}")
+    for section, floor in MINIMUM_CASES.items():
+        if section[0] != filename:
+            continue
+        cases = payload.get(section[1])
+        if not isinstance(cases, list) or len(cases) < floor:
+            errors.append(
+                f"{filename}:{section[1]} holds {len(cases) if isinstance(cases, list) else 0} "
+                f"cases; a table trimmed below {floor} cannot be pinning the rule any more"
+            )
+
+search_table = tables.get("search.json", {})
+queries = {case.get("query") for case in search_table.get("encode", [])}
+if "café" not in queries or "🎉 party" not in queries:
+    errors.append(
+        "search.json lost its non-ASCII queries: regenerate with -Dstdout.encoding=UTF-8, "
+        "because a JVM whose stdout is not UTF-8 turns them into '?' and the corrupted input "
+        "still produces a plausible-looking expected value"
+    )
+
+# Both sides have to read the same tables, or the contract is only enforced on one of them.
+parity_py = read(TESTS / "test_policy_parity.py")
+parity_kt = read(KOTLIN_TEST)
+for filename in REQUIRED_SECTIONS:
+    require(parity_py, f'load("{filename}")',
+            f"desktop/tests/test_policy_parity.py must check {filename}")
+    require(parity_kt, f'vectors("{filename.removesuffix(".json")}")',
+            f"PhormiDesktopParityTest.kt must check {filename}")
+require(parity_kt, "PhormiNavigation.looksLikeHostName(",
+        "PhormiDesktopParityTest.kt must ask the omnibox heuristic, not only name its table")
+require(parity_kt, "PhormiNavigation.resolve(",
+        "PhormiDesktopParityTest.kt must ask the omnibox rule, not only name its table")
+require(parity_kt, "URLEncoder.encode(",
+        "PhormiDesktopParityTest.kt must ask the real encoder the desktop port imitates")
+require(parity_kt, "Charsets.UTF_8",
+        "PhormiDesktopParityTest.kt must read the vectors as UTF-8 rather than as the platform default")
+if not parity_kt:
+    errors.append("missing PhormiDesktopParityTest.kt: the Android side of the parity contract")
+
+# -----------------------------------------------------------------------------------------
+# The capability map: what each webview may be asked to do.
+# -----------------------------------------------------------------------------------------
+
+platform_source = read(PACKAGE / "platform.py")
+try:
+    from phormi_desktop import platform as platform_module  # noqa: E402
+except Exception as exc:  # pragma: no cover - the package is pure stdlib, so this is a real failure
+    errors.append(f"cannot import phormi_desktop.platform: {exc}")
+    platform_module = None
+
+#: The renderer strings pywebview's own platform modules publish, read out of
+#: webview/platforms/*.py (6.2.1): cef.py:25, cocoa.py:53, edgechromium.py:55, gtk.py:46,
+#: mshtml.py:38. A typo here is silent — an unknown renderer falls through to "weakest case" —
+#: so the strings are pinned rather than trusted.
+RENDERER_STRINGS = ("edgechromium", "gtkwebkit2", "wkwebview", "mshtml", "qt", "cef")
+
+if platform_module is not None:
+    for name in RENDERER_STRINGS:
+        if name not in platform_module.WEBVIEW_NAMES:
+            errors.append(f"platform.py does not know the renderer string {name!r}")
+    if platform_module.PROFILE_FOLDER_RENDERERS != frozenset({"edgechromium", "gtkwebkit2"}):
+        errors.append(
+            "profile folders are claimed for a renderer that does not have them: "
+            f"{sorted(platform_module.PROFILE_FOLDER_RENDERERS)}"
+        )
+    if platform_module.PRIVATE_RENDERERS != frozenset({"edgechromium", "gtkwebkit2"}):
+        errors.append(
+            "private sessions are claimed for a renderer that does not have them: "
+            f"{sorted(platform_module.PRIVATE_RENDERERS)}"
+        )
+    for bundled in platform_module.BUNDLED_ENGINE_RENDERERS:
+        if bundled in platform_module.PROFILE_FOLDER_RENDERERS or bundled in platform_module.PRIVATE_RENDERERS:
+            errors.append(f"{bundled} ships its own engine and must not be given capabilities")
+        if platform_module.is_os_provided(bundled):
+            errors.append(f"{bundled} is a bundled engine, so is_os_provided must be False")
+    weakest = platform_module.capabilities(None)
+    if weakest.profile_folders or weakest.private_sessions:
+        errors.append("an unknown webview must be treated as the weakest case, not guessed at")
+    for renderer in RENDERER_STRINGS:
+        caps = platform_module.capabilities(renderer)
+        if caps.profile_folders is False and not caps.environment_reason():
+            errors.append(f"{renderer} cannot hold environments but gives no reason")
+        if caps.private_sessions is False:
+            sentence = caps.private_reason() or ""
+            require_phrase(sentence, "Nothing was erased and normal browsing is unchanged.",
+                           f"{renderer}'s private refusal must say that nothing was erased")
+
+require(platform_source, "props.UserDataFolder = cache_dir",
+        "platform.py must cite where WebView2's per-profile folder comes from")
+require(platform_source, "set_IsInPrivateModeEnabled",
+        "platform.py must cite WebView2's in-private switch")
+require(platform_source, "new_ephemeral",
+        "platform.py must cite WebKitGTK's ephemeral context")
+require(platform_source, "defaultDataStore",
+        "platform.py must cite WKWebView's shared data store, which is why it gets no profiles")
+
+# -----------------------------------------------------------------------------------------
+# The session: one process, one profile, and a refusal before a window exists.
+# -----------------------------------------------------------------------------------------
+
+session_source = read(PACKAGE / "session.py")
+browser_source = read(PACKAGE / "browser.py")
+storage_source = read(PACKAGE / "storage.py")
+settings_source = read(PACKAGE / "settings.py")
+persistence_source = read(PACKAGE / "persistence.py")
+notify_source = read(PACKAGE / "notify.py")
+chrome_source = read(PACKAGE / "chrome.py")
+main_source = read(PACKAGE / "__main__.py")
+
+try:
+    from phormi_desktop import policy as policy_module  # noqa: E402
+    from phormi_desktop import session as session_module  # noqa: E402
+    from phormi_desktop import settings as settings_module  # noqa: E402
+    from phormi_desktop import storage as storage_module  # noqa: E402
+except Exception as exc:  # pragma: no cover
+    errors.append(f"cannot import the desktop package: {exc}")
+    policy_module = session_module = settings_module = storage_module = None
+
+if session_module is not None:
+    base = tempfile.mkdtemp(prefix="phormi-audit-")
+    atexit.register(shutil.rmtree, base, True)
+    for renderer, private in (("edgechromium", True), ("gtkwebkit2", True),
+                              ("wkwebview", False), ("mshtml", False), (None, False)):
+        ghost = session_module.parse_args(
+            ["--ghost", "--base-dir", base], environ={"APPDATA": base}, renderer=renderer
+        )
+        refusal = session_module.start_refusal(ghost)
+        if private and refusal:
+            errors.append(f"{renderer} can be private but start_refusal said: {refusal}")
+        if not private and not refusal:
+            errors.append(f"{renderer} cannot be private but start_refusal allowed the session")
+        mode, folder = session_module.webview_storage(ghost)
+        if mode is not private:
+            errors.append(f"{renderer}: webview_storage asked for private_mode={mode}")
+        if private and not (folder or "").replace("\\", "/").endswith("/app_webview/ghost"):
+            errors.append(f"{renderer}: the private folder is {folder!r}, not the app's own ghost directory")
+        if renderer == "mshtml" and folder is not None:
+            errors.append("MSHTML reads neither storage_path nor private_mode, so it gets no folder")
+    plain = session_module.parse_args(["--environment", "Work", "--base-dir", base],
+                                      environ={"APPDATA": base}, renderer="edgechromium")
+    mode, folder = session_module.webview_storage(plain)
+    if mode is not False:
+        errors.append("a named environment must not be started in private mode")
+    if not (folder or "").replace("\\", "/").endswith("/profiles/Work"):
+        errors.append(f"a named environment's folder is {folder!r}, not profiles/Work")
+    command = session_module.command_line(plain, environment="Play", url="https://x.example")
+    for flag in (session_module.ENVIRONMENT_FLAG, "Play", session_module.URL_FLAG):
+        if flag not in command:
+            errors.append(f"the spawned command line for another profile is missing {flag}")
+    if session_module.GHOST_FLAG in command:
+        errors.append("a named environment must not be spawned as a private one")
+    ghost_command = session_module.command_line(plain, ghost=True)
+    if session_module.GHOST_FLAG not in ghost_command or session_module.ENVIRONMENT_FLAG in ghost_command:
+        errors.append("a Ghost window is spawned with --ghost and no environment flag")
+    carried = session_module.parse_args(
+        ["--ghost", "--url", "https://a.example", "--url", "javascript:alert(1)", "--base-dir", base],
+        environ={"APPDATA": base}, renderer="edgechromium",
+    )
+    if carried.urls != ("https://a.example",):
+        errors.append(
+            f"a private session carried {carried.urls} across the command line; only an ordinary "
+            "web address may cross, and a rejected target must not become a blank tab"
+        )
+
+require(block(session_source, "def webview_storage"), "caps.private_sessions",
+        "webview_storage must ask the capability map, not assume a webview")
+require(block(session_source, "def start_refusal"), "caps.private_reason()",
+        "a refused private session must be refused in the platform's own words")
+
+# The refusal has to come before a window exists: a private window that cannot be private is not
+# a private window, and the alternative this replaced erased the user's normal browsing.
+start_block = block(browser_source, "def start(self)")
+refusal_at = start_block.find("start_refusal")
+window_at = start_block.find("_create_control_window")
+if refusal_at < 0 or window_at < 0:
+    errors.append("Browser.start must consult session.start_refusal and create the control window")
+elif refusal_at > window_at:
+    errors.append("Browser.start creates a window before it asks whether the session may exist")
+
+# -----------------------------------------------------------------------------------------
+# A private session leaves nothing behind.
+# -----------------------------------------------------------------------------------------
+
+persist_block = block(browser_source, "def persist")
+require(persist_block, "if self.session.ghost:",
+        "Browser.persist must return early for a private session")
+ghost_at = persist_block.find("if self.session.ghost:")
+write_at = persist_block.find("persistence.write")
+if write_at < 0:
+    errors.append("Browser.persist no longer writes the session at all")
+elif ghost_at > write_at:
+    errors.append("Browser.persist writes the session before it checks whether it is private")
+
+if settings_module is not None:
+    base = tempfile.mkdtemp(prefix="phormi-audit-settings-")
+    atexit.register(shutil.rmtree, base, True)
+    settings_module.write(base, settings_module.Settings(search_engine="Mojeek"))
+    if settings_module.read(base).search_engine != "Mojeek":
+        errors.append("settings did not survive a write")
+    if settings_module.write(base, settings_module.Settings(search_engine="Qwant"), private=True):
+        errors.append("a private session wrote to the shared settings file")
+    if settings_module.read(base).search_engine != "Mojeek":
+        errors.append("a private session changed the shared settings file")
+    path = settings_module.settings_file(base)
+    if path is None or "profiles" in path.parts:
+        errors.append("settings must live outside every profile directory, so deleting an "
+                      "environment does not delete the user's choices")
+    engine, problem = settings_module.choose_engine("Ask Jeeves")
+    if engine is not None or not problem:
+        errors.append("an unknown engine must be refused rather than stored")
+    if settings_module.Settings(search_engine=None).engine() != policy_module.DEFAULT_SEARCH_PROVIDER:
+        errors.append("no engine chosen must mean the same default the phone ships with")
+    if settings_module.Settings(new_tabs="Default").standing_choice(True) is not None:
+        errors.append("a standing choice naming Default is not a standing choice")
+    if settings_module.Settings(new_tabs="Work").standing_choice(False) is not None:
+        errors.append("a standing choice must be dropped on a webview that cannot hold environments")
+
+require(block(browser_source, "def _settings_refusal"), "self.session.ghost",
+        "the settings refusal must be about private sessions")
+require(block(browser_source, "def _save_settings"), "private=self.session.ghost",
+        "saving settings must pass the session's privacy to the writer")
+require(block(browser_source, "def shutdown"), "storage.forget",
+        "closing a private session must forget its directory")
+require(block(browser_source, "def shutdown"), "destroy_windows",
+        "shutdown must not destroy windows the platform has already closed")
+require(block(browser_source, "def on_window_closing"), "persist",
+        "a closing window must save its session before the webview lets go of it")
+forbid(block(browser_source, "def on_window_closing"), "storage.forget",
+     "a private directory cannot be erased while the webview still holds its files")
+
+if storage_module is not None:
+    base = tempfile.mkdtemp(prefix="phormi-audit-storage-")
+    atexit.register(shutil.rmtree, base, True)
+    if storage_module.ghost_folder(base) != policy_module.private_data_directory(base, "ghost"):
+        errors.append("ghost_folder must be the shared policy's answer, not a local path join")
+    if storage_module.forget(None).ok:
+        errors.append("forgetting nothing must not report success")
+    missing = storage_module.forget(str(Path(base, "nothing-here")))
+    if not missing.ok or missing.removed:
+        errors.append("a directory that is not there is already forgotten")
+
+ghost_folder_block = block(storage_source, "def ghost_folder")
+require(ghost_folder_block, "policy.private_data_directory",
+        "the private directory must come from the shared guard, not from a local path join "
+        "(the docstring mentioning it is not the same as calling it)")
+environment_folder_block = block(storage_source, "def environment_folder")
+require(environment_folder_block, "policy.name_problem",
+        "an environment folder must be refused by the shared name rule before it is created")
+if environment_folder_block:
+    problem_at = environment_folder_block.find("policy.name_problem")
+    join_at = environment_folder_block.find("PROFILES_DIR_NAME")
+    if problem_at < 0 or join_at < 0 or problem_at > join_at:
+        errors.append("an environment folder is built before its name is refused")
+if storage_module is not None:
+    base = tempfile.mkdtemp(prefix="phormi-audit-names-")
+    atexit.register(shutil.rmtree, base, True)
+    for name in ("../escape", "a/b", "a\\b", "a:b", 'a"b', "", "  "):
+        try:
+            storage_module.environment_folder(base, name)
+        except storage_module.StorageRefusal:
+            continue
+        errors.append(f"environment_folder accepted the name {name!r}, which cannot be a directory")
+    if not storage_module.environment_folder(base, "Work").replace("\\", "/").endswith("/profiles/Work"):
+        errors.append("a valid environment name did not become its own directory")
+require(block(storage_source, "def prepare_private"), "fresh_session",
+        "a restored private session must not be erased underneath itself")
+
+# -----------------------------------------------------------------------------------------
+# Deleting an environment: priced by the shared policy, in the process that owns it.
+# -----------------------------------------------------------------------------------------
+
+delete_block = block(browser_source, "def _close_and_delete")
+require(delete_block, "policy.delete_plan",
+        "a process started to delete must consult the shared plan itself")
+require(delete_block, "plan.refusal",
+        "a flag on a command line is not a decision: Default and Ghost stay undeletable")
+require(block(browser_source, "def delete_environment"), "CLOSE_AND_DELETE_FLAG",
+        "deleting another environment must start the process that owns it")
+require(block(browser_source, "def delete_plan"), "policy.delete_plan",
+        "the confirmation must be priced by the shared policy")
+if policy_module is not None and policy_module.delete_plan("Default", 0).action is not None:
+    errors.append("a refused delete must not also offer an action")
+
+# -----------------------------------------------------------------------------------------
+# The omnibox: the phone's rule, the phone's engine table, no hard-coded engine.
+# -----------------------------------------------------------------------------------------
+
+address_block = block(browser_source, "def normalize_address")
+require(address_block, "policy.resolve_navigation",
+        "the address bar must use the shared navigation rule")
+require(address_block, "policy.search_destination",
+        "a search must go where the shared table sends it")
+for name, source in (("browser.py", browser_source), ("chrome.py", chrome_source),
+                     ("session.py", session_source), ("settings.py", settings_source),
+                     ("persistence.py", persistence_source), ("__main__.py", main_source)):
+    forbid(source, "google.com/search",
+           f"{name} hard-codes a search engine; the table lives in policy.py alone")
+    forbid(source, "duckduckgo.com",
+           f"{name} hard-codes a search engine; the table lives in policy.py alone")
+if policy_module is not None:
+    if policy_module.resolve_navigation("javascript:alert(1)").kind != policy_module.KIND_SEARCH:
+        errors.append("a typed non-web scheme must become a search, never a navigation")
+    if policy_module.resolve_navigation("version 1.5").kind != policy_module.KIND_SEARCH:
+        errors.append("'version 1.5' is a phrase, not a host name")
+    if policy_module.resolve_navigation("what.is").kind != policy_module.KIND_ADDRESS:
+        errors.append("'what.is' is a host name")
+    if policy_module.url_encode("a*b~c") != "a*b%7Ec":
+        errors.append("the encoder must be java.net.URLEncoder: '*' stays, '~' is escaped")
+    if policy_module.search_destination("Unknown Engine", "hello world") != \
+            "https://www.google.com/search?q=hello+world":
+        errors.append("an unknown engine must fall back to the table's fallback")
+    if len(policy_module.offered_names()) < 12:
+        errors.append("the engine list lost entries")
+
+require(chrome_source, "search_engine_choice",
+        "the chrome page must be able to change the engine")
+require(chrome_source, "delete_plan",
+        "the chrome page must price a delete before it asks for the click")
+require(chrome_source, "state.environmentReason",
+        "the chrome page must show why environments are unavailable")
+require(chrome_source, "state.ghostReason",
+        "the chrome page must show why a private window is unavailable")
+require(chrome_source, "#3659E3", "the chrome page must use the brand palette from colors.xml")
+
+# -----------------------------------------------------------------------------------------
+build_script = read(DESKTOP / "build_exe.py")
+
+# Reporting: a windowed .exe has no console, so a refusal needs somewhere to go.
+# -----------------------------------------------------------------------------------------
+
+forbid_re(main_source, r"^\s*print\(", "the entry point must report through notify, not print")
+require(block(main_source, "def _say"), "notify.report",
+        "the entry point's report must go through notify")
+require(block(notify_source, "def report"), 'sys.platform != "win32"',
+        "the dialog fallback is for the platform where a windowed build has no stdout")
+require(block(notify_source, "def writable"), "write",
+        "a stream that exists but raises must count as no stream")
+require(notify_source, 'NO_DIALOG_VARIABLE = "PHORMI_NO_DIALOG"',
+        "a caller that reads the exit code must have a way to say there is nobody to click a dialog")
+require(block(notify_source, "def dialog_suppressed"), "os.environ.get",
+        "the dialog is suppressed by what the caller said, not by a guess at the window station")
+require(block(notify_source, "def report"), "dialog_suppressed()",
+        "a suppressed report must not offer a modal dialog: on a machine with nobody at the "
+        "keyboard that is a hang, not a message")
+require(block(session_source, "def child_environment"), "NO_DIALOG_VARIABLE",
+        "a spawned window must inherit the promise, or its refusal stacks a dialog on the bar "
+        "that asked for it")
+require(block(session_source, "def spawn"), "child_environment()",
+        "a spawned window must be started with the child environment")
+backend_source = read(PACKAGE / "backend_pywebview.py")
+require(block(backend_source, "def spawn"), "child_environment()",
+        "the backend's spawn must hand the child the same environment the session's does")
+require(build_script, "CASE_TIMEOUT = 300",
+        "each smoke case needs a budget: a onefile binary unpacks itself before it can answer, so "
+        "a budget that is too tight reports a failure that is not one")
+# A six-hour hang is the failure this section exists to prevent, so the pins are about budgets and
+# about what a bounded wait is allowed to wait *on*.
+forbid_code(build_script, "capture_output",
+       "the smoke runner must not capture through pipes: on Windows a budget expiry kills the "
+       "direct child and then drains the pipes again with no timeout at all, and a onefile "
+       "binary's bootloader leaves a grandchild holding the write end — which is how a 180s "
+       "budget became a six-hour job")
+forbid_code(build_script, "subprocess.PIPE",
+       "same reason as capture_output, spelled out: no pipe is ever handed to a onefile binary")
+require(build_script, "BUILD_TIMEOUT = 2700", "PyInstaller needs a budget that has an end")
+require(build_script, "SUITE_TIMEOUT = 600", "the suite needs a budget that has an end")
+bounded_block = block(build_script, "def run_bounded")
+require(bounded_block, "NamedTemporaryFile",
+        "a bounded run must send output to files, which nothing has to wait on")
+require(bounded_block, "kill_tree(process)",
+        "a run that exceeds its budget must kill the whole tree, not just the direct child")
+require(block(build_script, "def kill_tree"), "taskkill",
+        "Windows has no process groups, so the tree has to be killed with taskkill /T")
+require(block(build_script, "def run_suite"), "run_bounded",
+        "the suite must run in a subprocess: an in-process suite has no timeout that means "
+        "anything, because nothing is left to enforce it once the interpreter is inside a test")
+require(build_script, "TIMEOUT_STREAK_LIMIT = 2",
+        "a binary that cannot answer its first case must stop the smoke stage asking: seventy more "
+        "minutes of identical timeouts is not diligence")
+require(block(build_script, "def annotate"), "%25",
+        "an annotation carrying a binary's output must escape the workflow-command characters, or "
+        "the output is parsed as commands")
+require(block(build_script, "def run_bounded"), "subprocess.DEVNULL",
+        "a launched binary must never inherit this process's stdin")
+require(block(build_script, "def describe"), "annotate",
+        "the artifact's size and digest must be readable without the job log")
+require(block(build_script, "def build"), "required",
+        "a skipped build is only an error when a later stage was going to use the binary")
+run_block = block(build_script, "def run(")
+require(run_block, "return code, elapsed",
+        "the smoke runner must report how long the binary took, or a build log cannot tell a slow "
+        "onefile cold start from a process that will never answer")
+smoke_block = block(build_script, "def smoke(")
+# Counted per branch rather than matched once for the block: a pin that finds "elapsed" anywhere
+# in smoke() passes while one of the two reporting branches stops carrying it, which is exactly how
+# a pin ends up guarding the line that was never going to change. Counted rather than matched as
+# literal sentences, so rewording a report does not silently unpin it either.
+if smoke_block.count("elapsed:.1f") < 2:
+    errors.append("both the passing and the failing smoke report must say how long the binary took")
+require(smoke_block, "no verdict in",
+        "a case that runs out of budget must say so in words, not as a bare timeout")
+require(smoke_block, "return asked, len(cases), failures",
+        "the smoke stage must report both what it asked and what it planned: either number alone "
+        "lets a stage that stopped early read as a stage that finished")
+require(smoke_block, "smoke asked {asked} of {len(cases)} cases",
+        "the stage must state its verdict in a single annotation: a step keeps only its first ten, "
+        "so a verdict emitted after fifteen per-case notices is the first thing dropped")
+require(build_script, "smoke was skipped here, so this stage checked nothing",
+        "a stage that did not smoke must not report a smoke count: '0 smoke checks passed' reads as "
+        "a binary that failed every check rather than one that was never asked")
+require(build_script, "if smoked < planned:",
+        "a stage that asked fewer questions than it planned must not report success, even when "
+        "nothing failed")
+forbid_code(smoke_block, 'annotate("notice", f"{case.name}',
+            "a per-case success notice must not be an annotation: a step keeps only its first ten, "
+            "so the chatter crowds out the summary that carries the verdict")
+require(smoke_block, "it said",
+        "a wrong verdict must carry what the binary printed: a crash that happens to exit 1 is "
+        "indistinguishable from a refusal otherwise")
+require(smoke_block, "if streak >= TIMEOUT_STREAK_LIMIT:",
+        "the smoke stage must stop asking after a streak of cases that never answered")
+require(run_block, 'environment["PHORMI_NO_DIALOG"] = "1"',
+        "the smoke runner must tell the binary there is no dialog to show, because a CI machine "
+        "has nobody to click it away — and \"0\" is one of notify's off-values, so pinning the "
+        "variable's name alone would pass with the dialog left switched on")
+if run_block:
+    set_at = run_block.find('environment["PHORMI_NO_DIALOG"] = "1"')
+    run_at = run_block.find("run_bounded(")
+    if set_at < 0 or run_at < 0 or set_at > run_at:
+        errors.append("the smoke runner must set the no-dialog promise before it starts the binary")
+require(block(main_source, "def take_renderer"), "del arguments",
+        "--renderer must be taken out of the command line before it can reach a spawned window")
+
+# -----------------------------------------------------------------------------------------
+# The teeth runner: the file that proves the guards above have teeth.
+# -----------------------------------------------------------------------------------------
+
+teeth_path = ROOT / "tools" / "teeth_desktop_exe.py"
+if not teeth_path.is_file():
+    errors.append("tools/teeth_desktop_exe.py is missing, so the teeth claim in the documents "
+                  "cannot be repeated by anybody")
+else:
+    teeth_source = read(teeth_path)
+    injections = len(re.findall(r'(?m)^    \("', teeth_source))
+    if injections < MINIMUM_INJECTIONS:
+        errors.append(f"the teeth runner injects {injections} defects; at least "
+                      f"{MINIMUM_INJECTIONS} are needed to cover the rules it claims to")
+    require(teeth_source, "anchor_misses",
+            "the teeth runner must report an injection it could not apply: one that never ran is "
+            "not a guard that held")
+    require(teeth_source, "filecmp.cmp",
+            "the teeth runner must prove the tree came back byte-identically")
+    require(teeth_source, "already red before",
+            "the teeth runner must refuse to run against a tree that is already failing: with a "
+            "broken audit every injection looks caught, and a runner that reports a perfect score "
+            "while proving nothing is worse than no runner at all")
+    # It edits real files, so a workflow that ran it would break the build it was checking.
+    for name in ("desktop-exe.yml", "code-quality.yml", "build-apk.yml"):
+        forbid(read(WORKFLOWS / name), "teeth_desktop_exe",
+               f"{name} must not run the teeth runner: it mutates the working tree on purpose")
+
+# -----------------------------------------------------------------------------------------
+# Packaging and CI.
+# -----------------------------------------------------------------------------------------
+
+spec = read(DESKTOP / "PhormiDesktop.spec")
+require_re(spec, r"(?m)^\s*console=False,\s*$",
+           "a browser .exe must not open a terminal; the flag has to be the EXE's argument, "
+           "not only a claim in this spec's docstring")
+require(spec, 'collect_submodules("webview")',
+        "pywebview's platform modules are imported by name, so they must be collected")
+require(spec, 'collect_data_files("webview")',
+        "pywebview's injected JavaScript and interop assemblies must ship in the bundle")
+require(spec, "phormi.ico", "the .exe should carry the app icon")
+# A guard that fails for a reason other than the code is worse than no guard at all: these tools
+# each make temp directories, and 65 006 of them accumulated in one session until ext4 refused to
+# create another subdirectory — after which the audit reported failure and the suite reported 70
+# errors with nothing wrong in either. So the cleanup is pinned, not left to habit.
+for test_name, minimum in (("test_browser.py", 6), ("test_entry_point.py", 3)):
+    source = (DESKTOP / "tests" / test_name).read_text(encoding="utf-8")
+    require(source, "def scratch(prefix: str)",
+            f"{test_name} must make its temp directories through one helper that reclaims them")
+    require(source, "atexit.register(" + "shutil.rmtree, path, True)",
+            f"{test_name}'s temp directories must be removed when the interpreter leaves")
+    if source.count("scratch(") - 1 < minimum:
+        errors.append(f"{test_name} makes fewer than {minimum} reclaimed temp directories")
+    # The helper itself is the one place allowed to call mkdtemp, so take it out before forbidding.
+    forbid_code(source.replace("path = tempfile.mkdtemp(prefix=prefix)", ""),
+                "tempfile.mkdtemp(",
+                f"{test_name} creates a temp directory that nothing reclaims")
+# Assembled from two pieces, so these pins cannot satisfy themselves: a needle that appears intact
+# in the file it scans is found by the line that looks for it, and the guard then passes whatever is
+# done to the code it is guarding. The audit scans its own source here, and it also quotes this
+# needle while pinning the test files -- so both quotes are split, or the second one keeps the
+# first one satisfied no matter what is done to the cleanup.
+RECLAIM = "atexit.register(" + "shutil.rmtree"
+for tool_name in ("audit_desktop_exe.py", "teeth_desktop_exe.py"):
+    tool = (ROOT / "tools" / tool_name).read_text(encoding="utf-8")
+    require(tool, RECLAIM,
+            f"{tool_name} must remove the temp directories it makes, or running it repeatedly "
+            "eventually breaks the filesystem underneath every later run")
+
+launcher = (DESKTOP / "launcher.py").read_text(encoding="utf-8")
+require(launcher, "from phormi_desktop.__main__ import run",
+        "the frozen entry point must import the package by name: a packager runs the script it is "
+        "given as a top-level module with no parent package, so a relative import inside the "
+        "package cannot work frozen however well it works unfrozen")
+forbid_code(launcher, "from . import",
+            "the launcher lives outside the package on purpose; a relative import in it fails the "
+            "same way, and would fail only in the bundle")
+require(launcher, "except BaseException",
+        "the launcher must catch a failure to import the package at all: the frame that reports an "
+        "import error cannot live in the module that failed to import, and in a windowed build an "
+        "unhandled exception has nowhere to go but the packager's dialog")
+require(launcher, "sys.stderr.write",
+        "a windowed build has no console, but stderr still reaches whoever launched it, and the "
+        "smoke runner captures exactly that")
+require(launcher, "def run_argv(",
+        "a test cannot set the command line of a packaged process on another machine, so the "
+        "launcher needs a seam that takes argv explicitly")
+require(spec, 'os.path.join(HERE, "launcher.py")',
+        "the bundle must be built from the launcher, not from the package's own __main__.py")
+forbid_code(spec, '"phormi_desktop", "__main__.py"',
+            "pointing Analysis at the package's __main__.py is the defect itself: it runs with no "
+            "parent package and its first relative import fails, so the binary answers nothing")
+require(spec, 'collect_submodules("phormi_desktop")',
+        "the app's own modules must be collected, not left to whatever the analysis happens to "
+        "follow: a module missed here is a second ImportError of the same kind, in the bundle only")
+require(spec, "disable_windowed_traceback=True",
+        "a windowed build must not answer an unhandled exception with a modal dialog: on a machine "
+        "with nobody at the keyboard that is a hang, and it is not declineable from outside because "
+        "the dialog is the packager's rather than this app's")
+run_frame = block(main_source, "def run(")
+require(run_frame, "_say(", "the last frame must report an uncaught error as a sentence")
+require(run_frame, "except SystemExit:", "an exit the app asked for must not be swallowed")
+require(main_source, "raise SystemExit(run())",
+        "the packaged entry point must go through the frame that reports, not straight to main")
+for banned in ("PyQt5", "PySide6", "PyGObject"):
+    require(spec, banned, f"a bundled engine or toolkit ({banned}) must be excluded from the build")
+forbid(spec, "onefile=False", "the deliverable is one file, not a folder of DLLs")
+
+main_block = block(build_script, "def main()")
+require(main_block, "= run_suite()",
+        "the build script must run the suite before packaging — a definition in the file is not "
+        "a call in the build")
+suite_at = main_block.find("= run_suite()")
+build_at = main_block.find("build(")
+if suite_at < 0 or build_at < 0 or suite_at > build_at:
+    errors.append("the build script must run the suite *before* it packages anything")
+require(build_script, "PyInstaller", "the build script must drive PyInstaller")
+require(build_script, "sha256", "the build script must publish the artifact's hash")
+require(build_script, '"--ghost"', "the smoke test must ask the built binary for a private window")
+require(build_script, "def smoke(", "the built binary must be smoked, not just built")
+require_re(build_script, r"if failures:\n\s+say\(\"::error::the built binary",
+           "a failing smoke check must fail the build")
+require(build_script, "code not in (0, 1)",
+        "a crash is neither a pass nor a refusal, and must be reported as such")
+
+workflow = read(WORKFLOWS / "desktop-exe.yml")
+if not workflow:
+    errors.append("missing .github/workflows/desktop-exe.yml: nothing builds the .exe")
+else:
+    require(workflow, "windows-latest", "the .exe has to be built on Windows")
+    require(workflow, "build_exe.py", "the workflow must run the build script")
+    require(workflow, "actions/upload-artifact@v4", "the workflow must publish the binary")
+    require(workflow, "  push:\n    branches: [ main ]\n",
+            "the workflow must build main on push and everything else through its pull request")
+    forbid(workflow, "arena/",
+           "a workflow pinned to one working branch builds every commit twice, and stops making "
+           "sense the moment that branch is gone")
+    require(workflow, "Ask the unfrozen source the same questions",
+            "the .exe job needs a control: without one, 'the code hangs' and 'the bundle hangs' "
+            "are indistinguishable, and they need opposite fixes")
+    require(workflow, "# step reports failure for passing.\n          exit 0",
+            "the control step must end on its own verdict: the shell wrapper ends a step with "
+            "whatever the last native command returned, and here that is a refusal exiting 1 by "
+            "design — so without it the step reports failure for passing. Pinned as the two "
+            "lines together: a bare exit 0 also ends the negative check, so a pin on "
+            "either alone is satisfied by the other")
+    require(workflow, "python launcher.py --version",
+            "the control must ask the script the packager actually freezes: `python -m "
+            "phormi_desktop` proves the package imports, which was never the failure")
+    forbid_code(workflow, "python -m phormi_desktop",
+                "the control step asking the module instead of the launcher is how a defect that "
+                "only exists in the frozen entry point goes unasked. forbid_code rather than "
+                "forbid, because the step's own comment explains the ban and would match it")
+    require(workflow, "the unfrozen source did not answer",
+            "the control step must assert what the unfrozen source answered, not print it: a "
+            "control that ends on a refusal exits 1 by design, so it looks failed either way")
+    require(workflow, "cancel-in-progress: true",
+            "a superseded commit must give up the runner: building one spends an hour of the "
+            "scarcest runner this workflow uses to produce an artifact nobody will download")
+    require(workflow, "timeout-minutes: 20",
+            "the rules job must be bounded: it needs no display and no packaging")
+    # Split into stages, because when one hangs the per-step start and end times say which — and
+    # those are readable from the API even when the log archive is not.
+    for stage in ("Run the desktop suite", "Build PhormiDesktop.exe with PyInstaller",
+                  "Smoke the built binary", "Bundle the artifact"):
+        require(workflow, f"- name: {stage}",
+                f"the .exe job must run {stage!r} as its own step, so a hang names itself")
+    require(workflow, "timeout-minutes: 50",
+            "the PyInstaller step must be bounded by this workflow, not by GitHub's six hours")
+    require(workflow, "timeout-minutes: 30",
+            "the smoke step must be bounded by this workflow, not by GitHub's six hours")
+    require(workflow, "timeout-minutes: 60",
+            "the .exe job must be bounded — without a ceiling a stuck PyInstaller holds a runner "
+            "for the six hours GitHub allows by default, which is a worse answer than a red job")
+    require(workflow, "if-no-files-found: error",
+            "a build that produced no binary must fail the job rather than publish nothing")
+    require(workflow, "PhormiDesktop", "the published artifact must be named for the product")
+    require(workflow, "pull_request", "the workflow must gate pull requests")
+    require(workflow, "audit_desktop_exe.py", "the workflow must run this audit")
+
+quality = read(WORKFLOWS / "code-quality.yml")
+require(quality, "audit_desktop_exe.py", "code-quality.yml must run this audit")
+
+# -----------------------------------------------------------------------------------------
+# Documentation.
+# -----------------------------------------------------------------------------------------
+
+readme = read(DESKTOP / "README.md")
+require_phrase(readme, "WebView2", "the README must name the webview Windows provides")
+require_phrase(readme, "pywebview", "the README must say what asks the OS for a webview")
+require_phrase(readme, "One window is one profile.", "the README must state the profile-per-process rule")
+require_phrase(readme, "tools/policy_vectors", "the README must say where the shared contract lives")
+require_phrase(readme, "desktop/windows", "the README must say where the C# prototype lives")
+require_phrase(readme, "It is not the shipping build",
+               "the README must say that the C# prototype is not what ships")
+require_phrase(readme, "one cookie jar",
+               "the README must say what the prototype lacks: every tab sharing one cookie jar")
+
+guide = read(ROOT / "docs/DESKTOP_WEBVIEW_BUILD.md")
+require_phrase(guide, "UserDataFolder", "the guide must cite WebView2's per-profile folder")
+require_phrase(guide, "IsInPrivateModeEnabled", "the guide must cite WebView2's in-private switch")
+require_phrase(guide, "WKWebView", "the guide must explain the renderer that gets no private window")
+require_phrase(guide, "Nothing was erased and normal browsing is unchanged.",
+                 "the guide must quote the refusal that a private window costs nothing")
+require_phrase(guide, "PhormiDesktop.exe", "the guide must name the artifact")
+
+status = read(ROOT / "docs/FEATURE_COMPLETION_STATUS.md")
+require_phrase(status, "## The desktop .exe", "FEATURE_COMPLETION_STATUS.md needs the desktop section")
+
+if errors:
+    print("PHORMI DESKTOP EXE AUDIT: FAIL")
+    for error in errors:
+        print(" -", error)
+    sys.exit(1)
+case_count = sum(
+    len(section) for table in tables.values() for section in table.values() if isinstance(section, list)
+)
+print(
+    "PHORMI DESKTOP EXE AUDIT: PASS "
+    f"({case_count} vector cases in {len(tables)} tables, "
+    "capability map, ghost, delete, omnibox, packaging, CI, docs)"
+)

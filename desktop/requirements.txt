@@ -1,0 +1,7 @@
+# Runtime: the OS webview bridge. On Windows this pulls pythonnet, which is what talks to
+# WebView2 through WinForms; on Linux it uses the distribution's WebKitGTK.
+pywebview>=5.1
+pythonnet>=3.0.3; sys_platform == 'win32'
+
+# Packaging: turns the source tree into a single PhormiDesktop.exe.
+pyinstaller>=6.6

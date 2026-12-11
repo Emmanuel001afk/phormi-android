@@ -1,0 +1,156 @@
+name: Phormi desktop exe
+
+concurrency:
+  group: phormi-desktop-${{ github.ref }}
+  # Cancel, because each commit on a branch supersedes the one before it and the artifact of a
+  # superseded commit is one nobody will download. On a Windows runner that is not a cheap
+  # mistake: building a commit whose defects are already fixed spends an hour of the scarcest
+  # runner this workflow uses to rediscover them.
+  cancel-in-progress: true
+
+on:
+  # main on push, everything else through its pull request. Naming a working branch here as well
+  # builds the same commit twice -- and on this workflow the second build is an hour of Windows
+  # runner producing an identical artifact.
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  # The rules run where they can be checked cheaply: no display, no webview, no packaging.
+  # This is the job that goes red when a vector table is trimmed or a capability is claimed for
+  # a renderer that does not have it.
+  desktop-rules:
+    name: Desktop rules and parity
+    runs-on: ubuntu-latest
+    # No display, no packaging: this job either answers in a minute or something is wrong.
+    timeout-minutes: 20
+    steps:
+      - name: Checkout committed source
+        uses: actions/checkout@v6
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Audit the desktop build
+        run: python3 tools/audit_desktop_exe.py
+      - name: Run the desktop suite
+        run: |
+          cd desktop
+          python3 -m unittest discover -s tests -t . -v 2>&1 | tee /tmp/desktop-suite.log
+          tail -3 /tmp/desktop-suite.log
+          if grep -q "^FAILED" /tmp/desktop-suite.log; then
+            grep -E "^(FAIL|ERROR):" /tmp/desktop-suite.log | while IFS= read -r line; do
+              echo "::error title=Desktop suite::$line"
+            done
+            exit 1
+          fi
+      - name: Prove the packaged-binary smoke checks run without a binary
+        # build_exe.py --skip-build refuses to smoke nothing: the smoke stage has to be wired to a
+        # real artifact, and a typo in the path must fail here rather than pass silently.
+        run: |
+          set +e
+          python3 desktop/build_exe.py --skip-tests --skip-build > /tmp/no-binary.log 2>&1
+          code=$?
+          cat /tmp/no-binary.log
+          if [ "$code" -eq 0 ]; then
+            echo "::error title=Desktop build::smoke stage passed with no binary to smoke"
+            exit 1
+          fi
+          exit 0
+
+  # The .exe itself. Windows only, because a Windows executable is what PyInstaller produces on
+  # Windows: the runner's own WebView2 runtime is the one the bundle is built against.
+  windows-exe:
+    name: Windows .exe
+    runs-on: windows-latest
+    needs: desktop-rules
+    # Bounded on purpose. A onefile build compresses the bundle single-threaded and the smoke stage
+    # then launches that bundle fifteen times, so this job is genuinely slow -- but "slow" has to
+    # have an end. Without a ceiling a stuck PyInstaller holds a runner for the six hours GitHub
+    # allows by default, which is a worse answer than a red job.
+    timeout-minutes: 60
+    steps:
+      - name: Checkout committed source
+        uses: actions/checkout@v6
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the webview bridge and the packager
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r desktop/requirements.txt
+      - name: Audit the desktop build
+        run: python tools/audit_desktop_exe.py
+      - name: Report the WebView2 runtime the runner has
+        # Informational: the build does not depend on it, and a machine without the runtime still
+        # gets a working .exe that reports what it can do.
+        continue-on-error: true
+        run: |
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          if (Test-Path $key) {
+            Write-Output ("WebView2 runtime: " + (Get-ItemProperty $key).pv)
+          } else {
+            Write-Output 'WebView2 runtime: not registered'
+          }
+      # Four steps rather than one command, and the reason is diagnostic: when a stage hangs, the
+      # per-step start and end times say which one, and that is readable from the API even when the
+      # log archive is not. One step that runs everything can only ever say "the build step".
+      - name: Run the desktop suite
+        timeout-minutes: 15
+        run: python desktop/build_exe.py --skip-build --skip-smoke
+      - name: Build PhormiDesktop.exe with PyInstaller
+        timeout-minutes: 50
+        run: python desktop/build_exe.py --skip-tests --skip-smoke
+      - name: Ask the unfrozen source the same questions
+        # A control, and the reason it is here is that the two failures it separates need opposite
+        # fixes. If the source answers and the bundle does not, the fault is in the packaging; if
+        # neither answers, the fault is in the code or in the runner. Reading one step's timing
+        # cannot tell those apart.
+        timeout-minutes: 5
+        run: |
+          $env:PHORMI_NO_DIALOG = "1"
+          cd desktop
+          # The launcher, because that is the script the packager freezes: asking
+          # `python -m phormi_desktop` proves the package imports, which was never in doubt.
+          # Asserted rather than printed, and annotated rather than only logged: a control that
+          # merely prints its exit codes cannot be read from anywhere but the job log, and one that
+          # ends on a refusal exits 1 by design -- so it would look failed whether it worked or not.
+          python launcher.py --version
+          $version = $LASTEXITCODE
+          Write-Output "::notice::unfrozen --version exit $version"
+          python launcher.py --capabilities --renderer edgechromium
+          $caps = $LASTEXITCODE
+          Write-Output "::notice::unfrozen --capabilities exit $caps"
+          python launcher.py --renderer wkwebview --ghost --base-dir "$env:RUNNER_TEMP/control"
+          $ghost = $LASTEXITCODE
+          Write-Output "::notice::unfrozen private refusal exit $ghost, where 1 is the right answer"
+          if ($version -ne 0 -or $caps -ne 0 -or $ghost -ne 1) {
+            Write-Output "::error::the unfrozen source did not answer the same questions the bundle is about to be asked, so the fault is in the code or the runner and not in the packaging"
+            exit 1
+          }
+          Write-Output "::notice::the unfrozen source answers, so anything the bundle fails to answer is the packaging"
+          # Explicit, because the shell wrapper ends a step with whatever the last native command
+          # returned -- and the last one here is a refusal that exits 1 by design. Without this the
+          # step reports failure for passing.
+          exit 0
+      - name: Smoke the built binary
+        timeout-minutes: 30
+        run: python desktop/build_exe.py --skip-tests --skip-build
+      - name: Bundle the artifact
+        timeout-minutes: 10
+        run: python desktop/build_exe.py --skip-tests --skip-build --skip-smoke --zip
+      - name: Publish the binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhormiDesktop-windows
+          path: |
+            desktop/dist/PhormiDesktop.exe
+            desktop/dist/PhormiDesktop-windows.zip
+          if-no-files-found: error

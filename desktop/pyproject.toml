@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "phormi-desktop"
+version = "1.0.0"
+description = "Phormi for desktop: tabbed browsing with named environments and private windows, rendered through the operating system's webview."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Phormi" }]
+keywords = ["browser", "webview", "privacy", "profiles", "desktop"]
+dependencies = [
+    # The only runtime dependency, and it is not a browser engine: pywebview asks the operating
+    # system for its webview (WebView2 on Windows, WebKitGTK on Linux, WKWebView on macOS).
+    "pywebview>=5.1",
+]
+
+[project.optional-dependencies]
+windows = ["pythonnet>=3.0.3; sys_platform == 'win32'"]
+build = ["pyinstaller>=6.6"]
+test = []  # the suite is stdlib unittest: `python -m unittest discover -s tests -t .`
+
+[project.urls]
+Homepage = "https://github.com/Emmanuel001afk/phormi-android"
+Source = "https://github.com/Emmanuel001afk/phormi-android/tree/main/desktop"
+
+[project.scripts]
+phormi-desktop = "phormi_desktop.__main__:main"
+
+[tool.setuptools]
+packages = ["phormi_desktop"]
+
+[tool.setuptools.package-data]
+phormi_desktop = ["py.typed"]

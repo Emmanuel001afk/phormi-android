@@ -1,0 +1,639 @@
+"""Tabs, the address bar, environments and Ghost — the browser's behaviour, without a webview.
+
+Everything here is written against :class:`Backend`, a dozen methods that a real pywebview
+adapter implements and a test fake records. That split is the reason a browser can be tested on
+a headless CI job: the decisions (which environment a tab belongs to, what a delete costs, when a
+private session may start) are ordinary Python, and only the last step — asking the operating
+system's webview to show a page — belongs to the backend.
+
+Two shapes are worth stating before reading the code:
+
+*One window is the chrome, one window per tab is a page.* The OS webview gives one view per
+window and no way to draw a tab strip around somebody else's page, so Phormi draws a slim bar of
+its own (:mod:`phormi_desktop.layout`) and puts the page window underneath it.
+
+*A process is a profile.* pywebview chooses the website-data folder once per process, so a tab
+that belongs to another environment is opened by starting that environment's process — and a
+private session is a process of its own, which is the desktop version of the phone's ``:ghost``
+process.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Optional, Protocol, Sequence
+
+from . import layout, persistence, policy, session as session_module, settings as settings_module, storage
+from .platform import Capabilities
+
+BLANK = "about:blank"
+START_PAGE = "https://phormi.app/start"
+
+
+@dataclass
+class Tab:
+    """One open page."""
+
+    tab_id: int
+    url: str
+    title: str = ""
+    handle: Any = None
+    environment: str = policy.DEFAULT
+
+    @property
+    def label(self) -> str:
+        return policy.tab_label(self.title, self.url, self.tab_id)
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What an action did, in a sentence the user can be shown."""
+
+    ok: bool
+    message: str
+    spawned: Optional[list[str]] = None
+
+
+class Backend(Protocol):
+    """What Phormi asks an operating system's webview to do."""
+
+    def renderer(self) -> Optional[str]: ...
+    def screen(self) -> tuple[int, int]: ...
+    def control_html(self) -> str: ...
+    def create_window(self, *, title: str, url: Optional[str] = None, html: Optional[str] = None,
+                      js_api: Any = None, rect: layout.Rect, frameless: bool = False,
+                      on_top: bool = False, resizable: bool = True) -> Any: ...
+    def load_url(self, handle: Any, url: str) -> None: ...
+    def current_url(self, handle: Any) -> Optional[str]: ...
+    def title_of(self, handle: Any) -> Optional[str]: ...
+    def set_title(self, handle: Any, title: str) -> None: ...
+    def move(self, handle: Any, rect: layout.Rect) -> None: ...
+    def focus(self, handle: Any) -> None: ...
+    def hide(self, handle: Any) -> None: ...
+    def show(self, handle: Any) -> None: ...
+    def destroy(self, handle: Any) -> None: ...
+    def spawn(self, command: Sequence[str]) -> bool: ...
+    def run(self) -> None: ...
+    def quit(self) -> None: ...
+
+
+def normalize_address(text: Optional[str], engine: Optional[str] = None) -> tuple[Optional[str], Optional[str]]:
+    """What the address bar's text means: a page to open, a search, or nothing at all.
+
+    Two shared rules, in the order the phone applies them. :func:`phormi_desktop.policy.resolve_navigation`
+    decides whether the text is an address or a query — and a typed non-web scheme is a *query*,
+    never a navigation, so nothing but http and https can reach the webview.
+    :func:`phormi_desktop.policy.search_destination` then decides where a query goes: the engine
+    the user chose, defaulting the way the phone defaults. The engine is a parameter rather than a
+    constant because no surface may pick one for the user — the omnibox, a new tab and a private
+    window all ask, and all get the same answer.
+
+    ``None`` for the address means nothing was typed, so there is nothing to do; callers decide
+    whether that is a new tab on the start page or an Enter pressed in an empty field.
+    """
+    target = policy.resolve_navigation(text or "")
+    if target is None:
+        return None, None
+    if target.kind == policy.KIND_ADDRESS:
+        return target.value, None
+    return policy.search_destination(engine, target.value) or BLANK, None
+
+
+class Browser:
+    """The browser: what is open, where it belongs, and what the chrome window shows."""
+
+    def __init__(self, backend: Backend, session: session_module.Session,
+                 start_url: Optional[str] = None) -> None:
+        self.backend = backend
+        self.session = session
+        self.start_url = start_url or START_PAGE
+        self.tabs: list[Tab] = []
+        self.active: int = -1
+        self.next_id = 1
+        self.control: Any = None
+        self.panel_open = False
+        self.notices: list[str] = []
+        self.profile_folder = session_module.profile_folder(session)
+        self.record = persistence.SessionRecord() if session.ghost else persistence.read(self.profile_folder)
+        #: Read by every window, including a private one; written by none that is private.
+        self.settings = settings_module.read(session.base_dir)
+
+    # --- what this system can do ------------------------------------------------------
+    @property
+    def capabilities(self) -> Capabilities:
+        return self.session.capabilities
+
+    @property
+    def standing_choice(self) -> Optional[str]:
+        """The "new tabs open here" choice, when it is one this system can honour."""
+        return self.settings.standing_choice(self.capabilities.profile_folders)
+
+    @property
+    def search_engine(self) -> str:
+        """The engine a typed query goes to, shared by every window of this installation."""
+        return self.settings.engine()
+
+    @property
+    def environment_label(self) -> str:
+        return self.session.environment_label
+
+    # --- start-up ---------------------------------------------------------------------
+    def start(self) -> Outcome:
+        """Prepare storage, then open the chrome bar and the tabs this process is for."""
+        refusal = session_module.start_refusal(self.session)
+        if refusal:
+            return Outcome(False, refusal)
+        if self.session.close_and_delete:
+            return self._close_and_delete()
+        if self.session.ghost:
+            erase = storage.prepare_private(self.profile_folder, self.session.fresh)
+            if not erase.ok:
+                # A private session that cannot start clean does not start: the alternative is a
+                # window labelled private that is reading the last session's cookies.
+                return Outcome(False, erase.reason or "The private directory could not be prepared.")
+            if erase.removed:
+                self.notices.append("A private directory left over from an earlier session was erased before this one started.")
+        if not self.capabilities.profile_folders:
+            reason = self.capabilities.environment_reason()
+            if reason:
+                self.notices.append(reason)
+        self._create_control_window()
+        restored = self._initial_urls()
+        for url in restored:
+            self._create_tab(url, self.environment_label, activate=False)
+        if not self.tabs:
+            self._create_tab(self.start_url, self.environment_label, activate=False)
+        self.active = 0
+        self.arrange()
+        return Outcome(True, f"{len(self.tabs)} {'tab' if len(self.tabs) == 1 else 'tabs'} open in {self.environment_label}.")
+
+    def _initial_urls(self) -> list[str]:
+        if self.session.urls:
+            # A command line is not more trusted than the address bar: it is resolved by the same
+            # rule, so a target another program handed us cannot become a `javascript:` or `file:`
+            # navigation either. A phrase becomes a search with the engine the user chose.
+            return [
+                resolved
+                for resolved in (self._resolve_target(url) for url in self.session.urls)
+                if resolved
+            ]
+        if self.session.ghost or not self.record.tabs:
+            return []
+        # A restored window comes back to what was open; a private one never does.
+        return [tab.url or BLANK for tab in self.record.tabs]
+
+    def _resolve_target(self, raw: str) -> Optional[str]:
+        address, _ = normalize_address(raw, self.search_engine)
+        return address
+
+    def _create_control_window(self) -> None:
+        width, height = self.backend.screen()
+        self.control = self.backend.create_window(
+            title=self._control_title(),
+            html=self.backend.control_html(),
+            js_api=self,
+            rect=layout.control_rect(width, height),
+            frameless=True,
+            on_top=True,
+            resizable=False,
+        )
+
+    def _control_title(self) -> str:
+        badge = policy.BADGE_GLYPH + " " if self.environment_label != policy.DEFAULT else ""
+        return f"Phormi — {badge}{self.environment_label}"
+
+    # --- tabs -------------------------------------------------------------------------
+    def open_tab(self, url: Optional[str] = None, requested: Optional[str] = None,
+                 opener: Optional[str] = None) -> Outcome:
+        """Open a tab, in the environment it belongs to — starting one if that is not this one."""
+        address, problem = normalize_address(url, self.search_engine)
+        if problem:
+            return Outcome(False, problem)
+        environment = policy.new_tab_environment(
+            requested=requested,
+            standing=self.standing_choice,
+            opener=opener or (self.active_tab().environment if self.active_tab() else None),
+            ghost=self.session.ghost,
+        )
+        if environment != self.environment_label:
+            return self._open_elsewhere(environment, address or self.start_url)
+        # Nothing typed means "a new tab", which opens the start page rather than a blank one.
+        tab = self._create_tab(address or self.start_url, environment, activate=True)
+        self.arrange()
+        self.persist()
+        return Outcome(True, f"Opened {tab.label} in {environment}.")
+
+    def _open_elsewhere(self, environment: str, url: str) -> Outcome:
+        """A tab that belongs to another profile is opened by that profile's process.
+
+        Not a limitation to apologise for: the other environment's cookies and site data live in
+        a directory this process cannot point a webview at, and pretending otherwise is how a
+        tab ends up signed in as somebody else.
+        """
+        command = session_module.command_line(
+            self.session, environment=None if environment == policy.GHOST else environment,
+            ghost=environment == policy.GHOST, url=url,
+        )
+        started = self.backend.spawn(command)
+        if not started:
+            return Outcome(False, f"Phormi could not start a window for {environment}.")
+        return Outcome(
+            True,
+            f"Opened in {environment}, in its own window: each environment keeps its own cookies and site data.",
+            spawned=command,
+        )
+
+    def _create_tab(self, url: str, environment: str, activate: bool) -> Tab:
+        width, height = self.backend.screen()
+        handle = self.backend.create_window(
+            title=policy.tab_label("", url, self.next_id),
+            url=url,
+            rect=layout.content_rect(width, height),
+        )
+        tab = Tab(tab_id=self.next_id, url=url, handle=handle, environment=environment)
+        self.next_id += 1
+        self.tabs.append(tab)
+        if activate:
+            self.active = len(self.tabs) - 1
+        return tab
+
+    def active_tab(self) -> Optional[Tab]:
+        if 0 <= self.active < len(self.tabs):
+            return self.tabs[self.active]
+        return None
+
+    def activate(self, tab_id: int) -> Outcome:
+        index = next((i for i, tab in enumerate(self.tabs) if tab.tab_id == tab_id), -1)
+        if index < 0:
+            return Outcome(False, "That tab is not open.")
+        self.active = index
+        self.arrange()
+        return Outcome(True, self.tabs[index].label)
+
+    def navigate(self, tab_id: int, url: Optional[str]) -> Outcome:
+        """Take the address bar's text to a page."""
+        index = next((i for i, tab in enumerate(self.tabs) if tab.tab_id == tab_id), -1)
+        if index < 0:
+            return Outcome(False, "That tab is not open.")
+        address, problem = normalize_address(url, self.search_engine)
+        if problem:
+            return Outcome(False, problem)
+        if address is None:
+            # An empty field and Enter is nothing to do, which is what the phone does with it.
+            return Outcome(True, "")
+        tab = self.tabs[index]
+        tab.url = address
+        self.backend.load_url(tab.handle, tab.url)
+        self.active = index
+        self.arrange()
+        self.persist()
+        return Outcome(True, tab.url)
+
+    def close_tab(self, tab_id: int) -> Outcome:
+        index = next((i for i, tab in enumerate(self.tabs) if tab.tab_id == tab_id), -1)
+        if index < 0:
+            return Outcome(False, "That tab is not open.")
+        tab = self.tabs.pop(index)
+        if tab.handle is not None:
+            self.backend.destroy(tab.handle)
+        remaining = len(self.tabs)
+        self.active = policy.next_active_index(index, remaining)
+        if self.active >= 0:
+            self.backend.focus(self.tabs[self.active].handle)
+        self.arrange()
+        self.persist()
+        if remaining == 0:
+            return Outcome(True, "The last tab closed.")
+        return Outcome(True, f"Closed {tab.label}.")
+
+    # --- geometry ---------------------------------------------------------------------
+    def arrange(self) -> None:
+        """Put the bar on top and the active tab underneath it; hide the rest.
+
+        Hidden rather than closed, so a background tab keeps its page — and hidden is also how a
+        tab stops being visible to a site that is playing video in it.
+        """
+        width, height = self.backend.screen()
+        if self.control is not None:
+            self.backend.move(self.control, layout.control_rect(width, height))
+        content = layout.content_rect(width, height)
+        for index, tab in enumerate(self.tabs):
+            if tab.handle is None:
+                continue
+            if index == self.active:
+                self.backend.move(tab.handle, content)
+                self.backend.show(tab.handle)
+            else:
+                self.backend.hide(tab.handle)
+
+    # --- the environments drop-down ----------------------------------------------------
+    def panel(self, open_panel: bool) -> None:
+        """Grow or shrink the bar's window to show the environments screen.
+
+        The page underneath is left where it is: a drop-down covers, it does not squeeze, so the
+        website's own layout does not jump while the user reads a list.
+        """
+        self.panel_open = bool(open_panel)
+        if self.control is None:
+            return
+        width, height = self.backend.screen()
+        self.backend.move(self.control, layout.control_rect(width, height, panel=self.panel_open))
+
+    def delete_plan(self, name: str) -> dict:
+        """What a delete would cost, without deleting anything.
+
+        Asked separately from :meth:`delete_environment` so the confirmation can show the real
+        price — the shared policy's ``action`` and ``warning`` — before the click, and so a
+        refusal is read out instead of being discovered afterwards.
+        """
+        normalized = policy.normalize(name)
+        plan = policy.delete_plan(normalized, self._open_tab_count(normalized))
+        return {
+            "name": normalized,
+            "refusal": plan.refusal,
+            "tabsToClose": plan.tabs_to_close,
+            "warning": plan.warning,
+            "action": plan.action,
+        }
+
+    def _open_tab_count(self, normalized: str) -> int:
+        folder = self._folder_for(normalized)
+        return persistence.tab_count(folder) if folder else 0
+
+    def _folder_for(self, normalized: str) -> Optional[str]:
+        """The directory a named environment's data lives in, or ``None`` for Default."""
+        if normalized == self.environment_label:
+            return self.profile_folder
+        if not policy.is_managed(normalized):
+            return None
+        return storage.environment_folder(self.session.base_dir, normalized)
+
+    # --- persistence ------------------------------------------------------------------
+    def persist(self) -> None:
+        """Remember what is open — never for a private session.
+
+        A Ghost window that writes its tab list into a directory that outlives it has left a
+        record of the pages it visited, which is the mark a private session must not leave.
+        """
+        if self.session.ghost:
+            return
+        self.record.tabs = [
+            persistence.StoredTab(url=tab.url, title=tab.title) for tab in self.tabs
+        ]
+        self.record.active = max(self.active, 0)
+        persistence.write(self.profile_folder, self.record)
+
+    def on_window_closing(self) -> None:
+        """Called while a window is still alive and about to go away.
+
+        Only the things that must happen *before* the webview lets go of a window belong here.
+        Erasing a private directory is not one of them: on Windows the webview's own child
+        process still holds those files while the window exists, so the erase runs after the GUI
+        loop has returned, in :meth:`shutdown`.
+        """
+        self.persist()
+
+    def shutdown(self, destroy_windows: bool = True) -> Outcome:
+        """Close the windows, and for a private session forget the directory.
+
+        ``destroy_windows`` is False when the platform has already closed them, which is the
+        usual case: a window the user closed does not need closing again, and asking a webview
+        to destroy a window it has disposed of is how a clean exit turns into a traceback.
+        """
+        self.persist()
+        if destroy_windows:
+            for tab in self.tabs:
+                if tab.handle is not None:
+                    self.backend.destroy(tab.handle)
+            if self.control is not None:
+                self.backend.destroy(self.control)
+        self.tabs = []
+        self.active = -1
+        if not self.session.ghost:
+            return Outcome(True, "Closed.")
+        erase = storage.forget(self.profile_folder)
+        if not erase.ok:
+            # Said out loud rather than reported as a clean exit: the user was promised a session
+            # that leaves nothing behind.
+            return Outcome(False, erase.reason or "The private directory could not be erased.")
+        return Outcome(True, "The private session was forgotten.")
+
+    # --- environments -----------------------------------------------------------------
+    def environments(self) -> list[str]:
+        """The environments a chooser may offer, from disk and from the platform's answer."""
+        known = storage.environment_folders(self.session.base_dir) if self.session.base_dir else []
+        return policy.environments(known, self.capabilities.profile_folders)
+
+    def choose_new_tab_environment(self, name: Optional[str]) -> Outcome:
+        """Set — or with an empty name, take back — the standing "new tabs open here" choice."""
+        refusal = self._settings_refusal()
+        if refusal:
+            return Outcome(False, refusal)
+        if not name or not str(name).strip():
+            self.settings.new_tabs = None
+            return self._save_settings("New tabs open in the environment of the tab they came from.")
+        problem = policy.name_problem(name, self.environments())
+        if problem:
+            return Outcome(False, problem)
+        if not self.capabilities.profile_folders:
+            return Outcome(False, self.capabilities.environment_reason() or "This webview cannot hold separate environments.")
+        self.settings.new_tabs = policy.normalize(name)
+        return self._save_settings(f"New tabs open in {self.settings.new_tabs}.")
+
+    def choose_search_engine(self, name: Optional[str]) -> Outcome:
+        """Set — or with an empty name, return to the default — the engine a search goes to."""
+        refusal = self._settings_refusal()
+        if refusal:
+            return Outcome(False, refusal)
+        engine, problem = settings_module.choose_engine(name)
+        if problem:
+            return Outcome(False, problem)
+        self.settings.search_engine = engine
+        return self._save_settings(f"Searches go to {self.search_engine}.")
+
+    def _settings_refusal(self) -> Optional[str]:
+        """Why a private window changes no settings.
+
+        The choice would outlive the session that made it, in a file outside the directory the
+        session erases — which is a mark, and the one thing a private window promises not to
+        leave. Reading the user's choices is fine and is what makes a private search go to the
+        engine they picked; writing them back is not.
+        """
+        if self.session.ghost:
+            return "A private window uses your settings but does not change them."
+        return None
+
+    def _save_settings(self, message: str) -> Outcome:
+        stored = settings_module.write(self.session.base_dir, self.settings, private=self.session.ghost)
+        if not stored:
+            return Outcome(
+                False,
+                "Phormi could not write its settings file, so this choice will not survive "
+                "closing the window.",
+            )
+        return Outcome(True, message)
+
+    def open_environment(self, name: str) -> Outcome:
+        if not self.capabilities.profile_folders and not policy.is_default(name):
+            return Outcome(False, self.capabilities.environment_reason() or "This webview cannot hold separate environments.")
+        return self._open_elsewhere(policy.normalize(name), self.start_url)
+
+    def open_ghost(self, url: Optional[str] = None) -> Outcome:
+        """Open a private window — or say why this system cannot have one."""
+        if not self.capabilities.private_sessions:
+            return Outcome(False, self.capabilities.private_reason() or "This webview cannot hold a private session.")
+        address, _ = normalize_address(url, self.search_engine)
+        return self._open_elsewhere(policy.GHOST, address or self.start_url)
+
+    def delete_environment(self, name: str) -> tuple[policy.DeletePlan, Outcome]:
+        """What deleting an environment takes, and then taking it.
+
+        The plan is the shared policy's, so the sentence the user reads is the sentence the phone
+        shows. Executing it belongs to the process that owns the tabs: on the desktop that is the
+        environment's own process, which is started with ``--close-and-delete`` rather than being
+        asked to give up windows it is not running.
+        """
+        normalized = policy.normalize(name)
+        folder = self._folder_for(normalized)
+        open_tabs = persistence.tab_count(folder) if folder else 0
+        plan = policy.delete_plan(normalized, open_tabs)
+        if plan.refusal:
+            return plan, Outcome(False, plan.refusal)
+        if normalized == self.environment_label:
+            for tab in list(self.tabs):
+                self.close_tab(tab.tab_id)
+            erase = storage.forget(folder)
+            if not erase.ok:
+                return plan, Outcome(False, storage.platform_failure(normalized, erase.reason))
+            return plan, Outcome(True, f"{normalized} was deleted.")
+        command = session_module.command_line(self.session, environment=normalized) + [
+            session_module.CLOSE_AND_DELETE_FLAG
+        ]
+        if not self.backend.spawn(command):
+            return plan, Outcome(False, f"Phormi could not start the window that deletes {normalized}.")
+        return plan, Outcome(
+            True,
+            f"{plan.action}: {normalized} closes its {policy.count_label(open_tabs)} and deletes itself."
+            if open_tabs
+            else f"{normalized} deletes itself.",
+            spawned=command,
+        )
+
+    def _close_and_delete(self) -> Outcome:
+        """What a process does when it was started only to delete its own profile.
+
+        The shared plan is consulted again here rather than trusted from the command line: a flag
+        is not a decision. Default and Ghost are undeletable in the policy, so they stay
+        undeletable even when something spawns this process with the flag by hand — and the
+        sentence that comes back is the same one the confirmation dialog would have shown.
+        """
+        folder = self.profile_folder
+        closed = persistence.tab_count(folder)
+        plan = policy.delete_plan(self.environment_label, closed)
+        if plan.refusal:
+            self.backend.quit()
+            return Outcome(False, plan.refusal)
+        erase = storage.forget(folder)
+        if not erase.ok:
+            return Outcome(False, storage.platform_failure(self.environment_label, erase.reason))
+        self.backend.quit()
+        return Outcome(
+            True,
+            f"{self.environment_label} closed {policy.count_label(closed)} and was deleted.",
+        )
+
+    # --- the chrome window's own API (called from its page over the js bridge) --------
+    def sync_from_backend(self) -> None:
+        """Take each page's own title and address from the webview.
+
+        A page names itself after it loads, so the strip would otherwise keep showing the address
+        it was opened with. Read on demand rather than pushed by events: pywebview's events fire
+        on their own threads, and this way the tab list is only ever read from one place.
+        """
+        for tab in self.tabs:
+            if tab.handle is None:
+                continue
+            title = self.backend.title_of(tab.handle)
+            if title:
+                tab.title = title
+            url = self.backend.current_url(tab.handle)
+            if url:
+                tab.url = url
+
+    def state(self) -> dict:
+        """Everything the chrome bar draws, as plain data."""
+        self.sync_from_backend()
+        return {
+            "environment": self.environment_label,
+            "badge": policy.BADGE_GLYPH,
+            "ghost": self.session.ghost,
+            "webview": self.capabilities.webview_name,
+            "renderer": self.capabilities.renderer,
+            "profileFolder": self.profile_folder,
+            "canHaveEnvironments": self.capabilities.profile_folders,
+            "canHaveGhost": self.capabilities.private_sessions,
+            "environmentReason": self.capabilities.environment_reason(),
+            "ghostReason": self.capabilities.private_reason(),
+            "environments": self.environments(),
+            "newTabs": self.standing_choice,
+            "searchEngine": self.search_engine,
+            "searchEngines": policy.offered_names(),
+            "panelOpen": self.panel_open,
+            "notices": list(self.notices),
+            "active": self.active_tab().tab_id if self.active_tab() else None,
+            "tabs": [
+                {
+                    "id": tab.tab_id,
+                    "label": tab.label,
+                    "url": tab.url,
+                    "environment": tab.environment,
+                    "active": index == self.active,
+                }
+                for index, tab in enumerate(self.tabs)
+            ],
+        }
+
+    # Aliases the chrome page calls, named the way a button reads.
+    def new_tab(self, url: Optional[str] = None) -> dict:
+        return self._as_dict(self.open_tab(url=url))
+
+    def select_tab(self, tab_id: int) -> dict:
+        return self._as_dict(self.activate(int(tab_id)))
+
+    def close_selected_tab(self, tab_id: int) -> dict:
+        return self._as_dict(self.close_tab(int(tab_id)))
+
+    def go(self, tab_id: int, url: str) -> dict:
+        return self._as_dict(self.navigate(int(tab_id), url))
+
+    def ghost_window(self, url: Optional[str] = None) -> dict:
+        return self._as_dict(self.open_ghost(url))
+
+    def environment_window(self, name: str) -> dict:
+        return self._as_dict(self.open_environment(name))
+
+    def standing_environment(self, name: Optional[str]) -> dict:
+        return self._as_dict(self.choose_new_tab_environment(name))
+
+    def search_engine_choice(self, name: Optional[str]) -> dict:
+        return self._as_dict(self.choose_search_engine(name))
+
+    def delete_selected_environment(self, name: str) -> dict:
+        plan, outcome = self.delete_environment(name)
+        payload = self._as_dict(outcome)
+        payload["plan"] = {
+            "refusal": plan.refusal,
+            "tabsToClose": plan.tabs_to_close,
+            "warning": plan.warning,
+            "action": plan.action,
+        }
+        return payload
+
+    def quit_browser(self) -> dict:
+        outcome = self.shutdown()
+        self.backend.quit()
+        return self._as_dict(outcome)
+
+    @staticmethod
+    def _as_dict(outcome: Outcome) -> dict:
+        return {"ok": outcome.ok, "message": outcome.message, "spawned": outcome.spawned}

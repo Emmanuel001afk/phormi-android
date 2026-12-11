@@ -1,0 +1,1662 @@
+{
+  "browseUrl": [
+    {
+      "expected": null,
+      "provider": null,
+      "query": ""
+    },
+    {
+      "expected": null,
+      "provider": null,
+      "query": "   "
+    },
+    {
+      "expected": null,
+      "provider": null,
+      "query": "hello world"
+    },
+    {
+      "expected": null,
+      "provider": null,
+      "query": "a*b~c"
+    },
+    {
+      "expected": null,
+      "provider": null,
+      "query": "café"
+    },
+    {
+      "expected": null,
+      "provider": null,
+      "query": "100% & more"
+    },
+    {
+      "expected": null,
+      "provider": null,
+      "query": "+plus+"
+    },
+    {
+      "expected": null,
+      "provider": null,
+      "query": "🎉 party"
+    },
+    {
+      "expected": null,
+      "provider": null,
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": null,
+      "provider": null,
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": null,
+      "provider": "",
+      "query": ""
+    },
+    {
+      "expected": null,
+      "provider": "",
+      "query": "   "
+    },
+    {
+      "expected": null,
+      "provider": "",
+      "query": "hello world"
+    },
+    {
+      "expected": null,
+      "provider": "",
+      "query": "a*b~c"
+    },
+    {
+      "expected": null,
+      "provider": "",
+      "query": "café"
+    },
+    {
+      "expected": null,
+      "provider": "",
+      "query": "100% & more"
+    },
+    {
+      "expected": null,
+      "provider": "",
+      "query": "+plus+"
+    },
+    {
+      "expected": null,
+      "provider": "",
+      "query": "🎉 party"
+    },
+    {
+      "expected": null,
+      "provider": "",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": null,
+      "provider": "",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": null,
+      "provider": "   ",
+      "query": ""
+    },
+    {
+      "expected": null,
+      "provider": "   ",
+      "query": "   "
+    },
+    {
+      "expected": null,
+      "provider": "   ",
+      "query": "hello world"
+    },
+    {
+      "expected": null,
+      "provider": "   ",
+      "query": "a*b~c"
+    },
+    {
+      "expected": null,
+      "provider": "   ",
+      "query": "café"
+    },
+    {
+      "expected": null,
+      "provider": "   ",
+      "query": "100% & more"
+    },
+    {
+      "expected": null,
+      "provider": "   ",
+      "query": "+plus+"
+    },
+    {
+      "expected": null,
+      "provider": "   ",
+      "query": "🎉 party"
+    },
+    {
+      "expected": null,
+      "provider": "   ",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": null,
+      "provider": "   ",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://www.google.com/search?q=",
+      "provider": "Google",
+      "query": ""
+    },
+    {
+      "expected": "https://www.google.com/search?q=+++",
+      "provider": "Google",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.google.com/search?q=hello+world",
+      "provider": "Google",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.google.com/search?q=a*b%7Ec",
+      "provider": "Google",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.google.com/search?q=caf%C3%A9",
+      "provider": "Google",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.google.com/search?q=100%25+%26+more",
+      "provider": "Google",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%2Bplus%2B",
+      "provider": "Google",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%F0%9F%8E%89+party",
+      "provider": "Google",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.google.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Google",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.google.com/search?q=what+does+the+fox+say%3F",
+      "provider": "Google",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": null,
+      "provider": " google ",
+      "query": ""
+    },
+    {
+      "expected": null,
+      "provider": " google ",
+      "query": "   "
+    },
+    {
+      "expected": null,
+      "provider": " google ",
+      "query": "hello world"
+    },
+    {
+      "expected": null,
+      "provider": " google ",
+      "query": "a*b~c"
+    },
+    {
+      "expected": null,
+      "provider": " google ",
+      "query": "café"
+    },
+    {
+      "expected": null,
+      "provider": " google ",
+      "query": "100% & more"
+    },
+    {
+      "expected": null,
+      "provider": " google ",
+      "query": "+plus+"
+    },
+    {
+      "expected": null,
+      "provider": " google ",
+      "query": "🎉 party"
+    },
+    {
+      "expected": null,
+      "provider": " google ",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": null,
+      "provider": " google ",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=",
+      "provider": "Bing",
+      "query": ""
+    },
+    {
+      "expected": "https://www.bing.com/search?q=+++",
+      "provider": "Bing",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.bing.com/search?q=hello+world",
+      "provider": "Bing",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=a*b%7Ec",
+      "provider": "Bing",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=caf%C3%A9",
+      "provider": "Bing",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=100%25+%26+more",
+      "provider": "Bing",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=%2Bplus%2B",
+      "provider": "Bing",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=%F0%9F%8E%89+party",
+      "provider": "Bing",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Bing",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=what+does+the+fox+say%3F",
+      "provider": "Bing",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=",
+      "provider": "DuckDuckGo",
+      "query": ""
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=+++",
+      "provider": "DuckDuckGo",
+      "query": "   "
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=hello+world",
+      "provider": "DuckDuckGo",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=a*b%7Ec",
+      "provider": "DuckDuckGo",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=caf%C3%A9",
+      "provider": "DuckDuckGo",
+      "query": "café"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=100%25+%26+more",
+      "provider": "DuckDuckGo",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=%2Bplus%2B",
+      "provider": "DuckDuckGo",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=%F0%9F%8E%89+party",
+      "provider": "DuckDuckGo",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "DuckDuckGo",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=what+does+the+fox+say%3F",
+      "provider": "DuckDuckGo",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=",
+      "provider": "YouTube",
+      "query": ""
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=+++",
+      "provider": "YouTube",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=hello+world",
+      "provider": "YouTube",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=a*b%7Ec",
+      "provider": "YouTube",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=caf%C3%A9",
+      "provider": "YouTube",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=100%25+%26+more",
+      "provider": "YouTube",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=%2Bplus%2B",
+      "provider": "YouTube",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=%F0%9F%8E%89+party",
+      "provider": "YouTube",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "YouTube",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=what+does+the+fox+say%3F",
+      "provider": "YouTube",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": null,
+      "provider": "Phormi Search",
+      "query": ""
+    },
+    {
+      "expected": null,
+      "provider": "Phormi Search",
+      "query": "   "
+    },
+    {
+      "expected": null,
+      "provider": "Phormi Search",
+      "query": "hello world"
+    },
+    {
+      "expected": null,
+      "provider": "Phormi Search",
+      "query": "a*b~c"
+    },
+    {
+      "expected": null,
+      "provider": "Phormi Search",
+      "query": "café"
+    },
+    {
+      "expected": null,
+      "provider": "Phormi Search",
+      "query": "100% & more"
+    },
+    {
+      "expected": null,
+      "provider": "Phormi Search",
+      "query": "+plus+"
+    },
+    {
+      "expected": null,
+      "provider": "Phormi Search",
+      "query": "🎉 party"
+    },
+    {
+      "expected": null,
+      "provider": "Phormi Search",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": null,
+      "provider": "Phormi Search",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": null,
+      "provider": "Unknown Engine",
+      "query": ""
+    },
+    {
+      "expected": null,
+      "provider": "Unknown Engine",
+      "query": "   "
+    },
+    {
+      "expected": null,
+      "provider": "Unknown Engine",
+      "query": "hello world"
+    },
+    {
+      "expected": null,
+      "provider": "Unknown Engine",
+      "query": "a*b~c"
+    },
+    {
+      "expected": null,
+      "provider": "Unknown Engine",
+      "query": "café"
+    },
+    {
+      "expected": null,
+      "provider": "Unknown Engine",
+      "query": "100% & more"
+    },
+    {
+      "expected": null,
+      "provider": "Unknown Engine",
+      "query": "+plus+"
+    },
+    {
+      "expected": null,
+      "provider": "Unknown Engine",
+      "query": "🎉 party"
+    },
+    {
+      "expected": null,
+      "provider": "Unknown Engine",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": null,
+      "provider": "Unknown Engine",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://www.google.com/search?q=",
+      "provider": "Google",
+      "query": ""
+    },
+    {
+      "expected": "https://www.google.com/search?q=+++",
+      "provider": "Google",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.google.com/search?q=hello+world",
+      "provider": "Google",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.google.com/search?q=a*b%7Ec",
+      "provider": "Google",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.google.com/search?q=caf%C3%A9",
+      "provider": "Google",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.google.com/search?q=100%25+%26+more",
+      "provider": "Google",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%2Bplus%2B",
+      "provider": "Google",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%F0%9F%8E%89+party",
+      "provider": "Google",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.google.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Google",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.google.com/search?q=what+does+the+fox+say%3F",
+      "provider": "Google",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=",
+      "provider": "Bing",
+      "query": ""
+    },
+    {
+      "expected": "https://www.bing.com/search?q=+++",
+      "provider": "Bing",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.bing.com/search?q=hello+world",
+      "provider": "Bing",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=a*b%7Ec",
+      "provider": "Bing",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=caf%C3%A9",
+      "provider": "Bing",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=100%25+%26+more",
+      "provider": "Bing",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=%2Bplus%2B",
+      "provider": "Bing",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=%F0%9F%8E%89+party",
+      "provider": "Bing",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Bing",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=what+does+the+fox+say%3F",
+      "provider": "Bing",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=",
+      "provider": "DuckDuckGo",
+      "query": ""
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=+++",
+      "provider": "DuckDuckGo",
+      "query": "   "
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=hello+world",
+      "provider": "DuckDuckGo",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=a*b%7Ec",
+      "provider": "DuckDuckGo",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=caf%C3%A9",
+      "provider": "DuckDuckGo",
+      "query": "café"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=100%25+%26+more",
+      "provider": "DuckDuckGo",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=%2Bplus%2B",
+      "provider": "DuckDuckGo",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=%F0%9F%8E%89+party",
+      "provider": "DuckDuckGo",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "DuckDuckGo",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=what+does+the+fox+say%3F",
+      "provider": "DuckDuckGo",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://search.brave.com/search?q=",
+      "provider": "Brave",
+      "query": ""
+    },
+    {
+      "expected": "https://search.brave.com/search?q=+++",
+      "provider": "Brave",
+      "query": "   "
+    },
+    {
+      "expected": "https://search.brave.com/search?q=hello+world",
+      "provider": "Brave",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://search.brave.com/search?q=a*b%7Ec",
+      "provider": "Brave",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://search.brave.com/search?q=caf%C3%A9",
+      "provider": "Brave",
+      "query": "café"
+    },
+    {
+      "expected": "https://search.brave.com/search?q=100%25+%26+more",
+      "provider": "Brave",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://search.brave.com/search?q=%2Bplus%2B",
+      "provider": "Brave",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://search.brave.com/search?q=%F0%9F%8E%89+party",
+      "provider": "Brave",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://search.brave.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Brave",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://search.brave.com/search?q=what+does+the+fox+say%3F",
+      "provider": "Brave",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://search.yahoo.com/search?p=",
+      "provider": "Yahoo",
+      "query": ""
+    },
+    {
+      "expected": "https://search.yahoo.com/search?p=+++",
+      "provider": "Yahoo",
+      "query": "   "
+    },
+    {
+      "expected": "https://search.yahoo.com/search?p=hello+world",
+      "provider": "Yahoo",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://search.yahoo.com/search?p=a*b%7Ec",
+      "provider": "Yahoo",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://search.yahoo.com/search?p=caf%C3%A9",
+      "provider": "Yahoo",
+      "query": "café"
+    },
+    {
+      "expected": "https://search.yahoo.com/search?p=100%25+%26+more",
+      "provider": "Yahoo",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://search.yahoo.com/search?p=%2Bplus%2B",
+      "provider": "Yahoo",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://search.yahoo.com/search?p=%F0%9F%8E%89+party",
+      "provider": "Yahoo",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://search.yahoo.com/search?p=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Yahoo",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://search.yahoo.com/search?p=what+does+the+fox+say%3F",
+      "provider": "Yahoo",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://www.ecosia.org/search?q=",
+      "provider": "Ecosia",
+      "query": ""
+    },
+    {
+      "expected": "https://www.ecosia.org/search?q=+++",
+      "provider": "Ecosia",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.ecosia.org/search?q=hello+world",
+      "provider": "Ecosia",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.ecosia.org/search?q=a*b%7Ec",
+      "provider": "Ecosia",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.ecosia.org/search?q=caf%C3%A9",
+      "provider": "Ecosia",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.ecosia.org/search?q=100%25+%26+more",
+      "provider": "Ecosia",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.ecosia.org/search?q=%2Bplus%2B",
+      "provider": "Ecosia",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.ecosia.org/search?q=%F0%9F%8E%89+party",
+      "provider": "Ecosia",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.ecosia.org/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Ecosia",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.ecosia.org/search?q=what+does+the+fox+say%3F",
+      "provider": "Ecosia",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://www.mojeek.com/search?q=",
+      "provider": "Mojeek",
+      "query": ""
+    },
+    {
+      "expected": "https://www.mojeek.com/search?q=+++",
+      "provider": "Mojeek",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.mojeek.com/search?q=hello+world",
+      "provider": "Mojeek",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.mojeek.com/search?q=a*b%7Ec",
+      "provider": "Mojeek",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.mojeek.com/search?q=caf%C3%A9",
+      "provider": "Mojeek",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.mojeek.com/search?q=100%25+%26+more",
+      "provider": "Mojeek",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.mojeek.com/search?q=%2Bplus%2B",
+      "provider": "Mojeek",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.mojeek.com/search?q=%F0%9F%8E%89+party",
+      "provider": "Mojeek",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.mojeek.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Mojeek",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.mojeek.com/search?q=what+does+the+fox+say%3F",
+      "provider": "Mojeek",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://www.startpage.com/sp/search?query=",
+      "provider": "Startpage",
+      "query": ""
+    },
+    {
+      "expected": "https://www.startpage.com/sp/search?query=+++",
+      "provider": "Startpage",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.startpage.com/sp/search?query=hello+world",
+      "provider": "Startpage",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.startpage.com/sp/search?query=a*b%7Ec",
+      "provider": "Startpage",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.startpage.com/sp/search?query=caf%C3%A9",
+      "provider": "Startpage",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.startpage.com/sp/search?query=100%25+%26+more",
+      "provider": "Startpage",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.startpage.com/sp/search?query=%2Bplus%2B",
+      "provider": "Startpage",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.startpage.com/sp/search?query=%F0%9F%8E%89+party",
+      "provider": "Startpage",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.startpage.com/sp/search?query=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Startpage",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.startpage.com/sp/search?query=what+does+the+fox+say%3F",
+      "provider": "Startpage",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://www.qwant.com/?q=&t=web",
+      "provider": "Qwant",
+      "query": ""
+    },
+    {
+      "expected": "https://www.qwant.com/?q=+++&t=web",
+      "provider": "Qwant",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.qwant.com/?q=hello+world&t=web",
+      "provider": "Qwant",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.qwant.com/?q=a*b%7Ec&t=web",
+      "provider": "Qwant",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.qwant.com/?q=caf%C3%A9&t=web",
+      "provider": "Qwant",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.qwant.com/?q=100%25+%26+more&t=web",
+      "provider": "Qwant",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.qwant.com/?q=%2Bplus%2B&t=web",
+      "provider": "Qwant",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.qwant.com/?q=%F0%9F%8E%89+party&t=web",
+      "provider": "Qwant",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.qwant.com/?q=site%3Aexample.com%2Fpage%3Fq%3D1&t=web",
+      "provider": "Qwant",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.qwant.com/?q=what+does+the+fox+say%3F&t=web",
+      "provider": "Qwant",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://yandex.com/search/?text=",
+      "provider": "Yandex",
+      "query": ""
+    },
+    {
+      "expected": "https://yandex.com/search/?text=+++",
+      "provider": "Yandex",
+      "query": "   "
+    },
+    {
+      "expected": "https://yandex.com/search/?text=hello+world",
+      "provider": "Yandex",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://yandex.com/search/?text=a*b%7Ec",
+      "provider": "Yandex",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://yandex.com/search/?text=caf%C3%A9",
+      "provider": "Yandex",
+      "query": "café"
+    },
+    {
+      "expected": "https://yandex.com/search/?text=100%25+%26+more",
+      "provider": "Yandex",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://yandex.com/search/?text=%2Bplus%2B",
+      "provider": "Yandex",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://yandex.com/search/?text=%F0%9F%8E%89+party",
+      "provider": "Yandex",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://yandex.com/search/?text=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Yandex",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://yandex.com/search/?text=what+does+the+fox+say%3F",
+      "provider": "Yandex",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://swisscows.com/en/web?query=",
+      "provider": "Swisscows",
+      "query": ""
+    },
+    {
+      "expected": "https://swisscows.com/en/web?query=+++",
+      "provider": "Swisscows",
+      "query": "   "
+    },
+    {
+      "expected": "https://swisscows.com/en/web?query=hello+world",
+      "provider": "Swisscows",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://swisscows.com/en/web?query=a*b%7Ec",
+      "provider": "Swisscows",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://swisscows.com/en/web?query=caf%C3%A9",
+      "provider": "Swisscows",
+      "query": "café"
+    },
+    {
+      "expected": "https://swisscows.com/en/web?query=100%25+%26+more",
+      "provider": "Swisscows",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://swisscows.com/en/web?query=%2Bplus%2B",
+      "provider": "Swisscows",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://swisscows.com/en/web?query=%F0%9F%8E%89+party",
+      "provider": "Swisscows",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://swisscows.com/en/web?query=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Swisscows",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://swisscows.com/en/web?query=what+does+the+fox+say%3F",
+      "provider": "Swisscows",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=",
+      "provider": "YouTube",
+      "query": ""
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=+++",
+      "provider": "YouTube",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=hello+world",
+      "provider": "YouTube",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=a*b%7Ec",
+      "provider": "YouTube",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=caf%C3%A9",
+      "provider": "YouTube",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=100%25+%26+more",
+      "provider": "YouTube",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=%2Bplus%2B",
+      "provider": "YouTube",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=%F0%9F%8E%89+party",
+      "provider": "YouTube",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "YouTube",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=what+does+the+fox+say%3F",
+      "provider": "YouTube",
+      "query": "what does the fox say?"
+    }
+  ],
+  "encode": [
+    {
+      "expected": "",
+      "query": ""
+    },
+    {
+      "expected": "+++",
+      "query": "   "
+    },
+    {
+      "expected": "hello+world",
+      "query": "hello world"
+    },
+    {
+      "expected": "a*b%7Ec",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "caf%C3%A9",
+      "query": "café"
+    },
+    {
+      "expected": "100%25+%26+more",
+      "query": "100% & more"
+    },
+    {
+      "expected": "%2Bplus%2B",
+      "query": "+plus+"
+    },
+    {
+      "expected": "%F0%9F%8E%89+party",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "site%3Aexample.com%2Fpage%3Fq%3D1",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "what+does+the+fox+say%3F",
+      "query": "what does the fox say?"
+    }
+  ],
+  "offeredNames": [
+    "Google",
+    "Bing",
+    "DuckDuckGo",
+    "Brave",
+    "Yahoo",
+    "Ecosia",
+    "Mojeek",
+    "Startpage",
+    "Qwant",
+    "Yandex",
+    "Swisscows",
+    "YouTube"
+  ],
+  "searchDestination": [
+    {
+      "expected": "",
+      "provider": null,
+      "query": ""
+    },
+    {
+      "expected": "",
+      "provider": null,
+      "query": "   "
+    },
+    {
+      "expected": "https://www.google.com/search?q=hello+world",
+      "provider": null,
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.google.com/search?q=a*b%7Ec",
+      "provider": null,
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.google.com/search?q=caf%C3%A9",
+      "provider": null,
+      "query": "café"
+    },
+    {
+      "expected": "https://www.google.com/search?q=100%25+%26+more",
+      "provider": null,
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%2Bplus%2B",
+      "provider": null,
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%F0%9F%8E%89+party",
+      "provider": null,
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.google.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": null,
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.google.com/search?q=what+does+the+fox+say%3F",
+      "provider": null,
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "",
+      "provider": "",
+      "query": ""
+    },
+    {
+      "expected": "",
+      "provider": "",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.google.com/search?q=hello+world",
+      "provider": "",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.google.com/search?q=a*b%7Ec",
+      "provider": "",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.google.com/search?q=caf%C3%A9",
+      "provider": "",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.google.com/search?q=100%25+%26+more",
+      "provider": "",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%2Bplus%2B",
+      "provider": "",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%F0%9F%8E%89+party",
+      "provider": "",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.google.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.google.com/search?q=what+does+the+fox+say%3F",
+      "provider": "",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "",
+      "provider": "   ",
+      "query": ""
+    },
+    {
+      "expected": "",
+      "provider": "   ",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.google.com/search?q=hello+world",
+      "provider": "   ",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.google.com/search?q=a*b%7Ec",
+      "provider": "   ",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.google.com/search?q=caf%C3%A9",
+      "provider": "   ",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.google.com/search?q=100%25+%26+more",
+      "provider": "   ",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%2Bplus%2B",
+      "provider": "   ",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%F0%9F%8E%89+party",
+      "provider": "   ",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.google.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "   ",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.google.com/search?q=what+does+the+fox+say%3F",
+      "provider": "   ",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "",
+      "provider": "Google",
+      "query": ""
+    },
+    {
+      "expected": "",
+      "provider": "Google",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.google.com/search?q=hello+world",
+      "provider": "Google",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.google.com/search?q=a*b%7Ec",
+      "provider": "Google",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.google.com/search?q=caf%C3%A9",
+      "provider": "Google",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.google.com/search?q=100%25+%26+more",
+      "provider": "Google",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%2Bplus%2B",
+      "provider": "Google",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%F0%9F%8E%89+party",
+      "provider": "Google",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.google.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Google",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.google.com/search?q=what+does+the+fox+say%3F",
+      "provider": "Google",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "",
+      "provider": " google ",
+      "query": ""
+    },
+    {
+      "expected": "",
+      "provider": " google ",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.google.com/search?q=hello+world",
+      "provider": " google ",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.google.com/search?q=a*b%7Ec",
+      "provider": " google ",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.google.com/search?q=caf%C3%A9",
+      "provider": " google ",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.google.com/search?q=100%25+%26+more",
+      "provider": " google ",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%2Bplus%2B",
+      "provider": " google ",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%F0%9F%8E%89+party",
+      "provider": " google ",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.google.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": " google ",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.google.com/search?q=what+does+the+fox+say%3F",
+      "provider": " google ",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "",
+      "provider": "Bing",
+      "query": ""
+    },
+    {
+      "expected": "",
+      "provider": "Bing",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.bing.com/search?q=hello+world",
+      "provider": "Bing",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=a*b%7Ec",
+      "provider": "Bing",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=caf%C3%A9",
+      "provider": "Bing",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=100%25+%26+more",
+      "provider": "Bing",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=%2Bplus%2B",
+      "provider": "Bing",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=%F0%9F%8E%89+party",
+      "provider": "Bing",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Bing",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.bing.com/search?q=what+does+the+fox+say%3F",
+      "provider": "Bing",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "",
+      "provider": "DuckDuckGo",
+      "query": ""
+    },
+    {
+      "expected": "",
+      "provider": "DuckDuckGo",
+      "query": "   "
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=hello+world",
+      "provider": "DuckDuckGo",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=a*b%7Ec",
+      "provider": "DuckDuckGo",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=caf%C3%A9",
+      "provider": "DuckDuckGo",
+      "query": "café"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=100%25+%26+more",
+      "provider": "DuckDuckGo",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=%2Bplus%2B",
+      "provider": "DuckDuckGo",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=%F0%9F%8E%89+party",
+      "provider": "DuckDuckGo",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "DuckDuckGo",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://duckduckgo.com/?q=what+does+the+fox+say%3F",
+      "provider": "DuckDuckGo",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "",
+      "provider": "YouTube",
+      "query": ""
+    },
+    {
+      "expected": "",
+      "provider": "YouTube",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=hello+world",
+      "provider": "YouTube",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=a*b%7Ec",
+      "provider": "YouTube",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=caf%C3%A9",
+      "provider": "YouTube",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=100%25+%26+more",
+      "provider": "YouTube",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=%2Bplus%2B",
+      "provider": "YouTube",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=%F0%9F%8E%89+party",
+      "provider": "YouTube",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "YouTube",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.youtube.com/results?search_query=what+does+the+fox+say%3F",
+      "provider": "YouTube",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "",
+      "provider": "Phormi Search",
+      "query": ""
+    },
+    {
+      "expected": "",
+      "provider": "Phormi Search",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.google.com/search?q=hello+world",
+      "provider": "Phormi Search",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.google.com/search?q=a*b%7Ec",
+      "provider": "Phormi Search",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.google.com/search?q=caf%C3%A9",
+      "provider": "Phormi Search",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.google.com/search?q=100%25+%26+more",
+      "provider": "Phormi Search",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%2Bplus%2B",
+      "provider": "Phormi Search",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%F0%9F%8E%89+party",
+      "provider": "Phormi Search",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.google.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Phormi Search",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.google.com/search?q=what+does+the+fox+say%3F",
+      "provider": "Phormi Search",
+      "query": "what does the fox say?"
+    },
+    {
+      "expected": "",
+      "provider": "Unknown Engine",
+      "query": ""
+    },
+    {
+      "expected": "",
+      "provider": "Unknown Engine",
+      "query": "   "
+    },
+    {
+      "expected": "https://www.google.com/search?q=hello+world",
+      "provider": "Unknown Engine",
+      "query": "hello world"
+    },
+    {
+      "expected": "https://www.google.com/search?q=a*b%7Ec",
+      "provider": "Unknown Engine",
+      "query": "a*b~c"
+    },
+    {
+      "expected": "https://www.google.com/search?q=caf%C3%A9",
+      "provider": "Unknown Engine",
+      "query": "café"
+    },
+    {
+      "expected": "https://www.google.com/search?q=100%25+%26+more",
+      "provider": "Unknown Engine",
+      "query": "100% & more"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%2Bplus%2B",
+      "provider": "Unknown Engine",
+      "query": "+plus+"
+    },
+    {
+      "expected": "https://www.google.com/search?q=%F0%9F%8E%89+party",
+      "provider": "Unknown Engine",
+      "query": "🎉 party"
+    },
+    {
+      "expected": "https://www.google.com/search?q=site%3Aexample.com%2Fpage%3Fq%3D1",
+      "provider": "Unknown Engine",
+      "query": "site:example.com/page?q=1"
+    },
+    {
+      "expected": "https://www.google.com/search?q=what+does+the+fox+say%3F",
+      "provider": "Unknown Engine",
+      "query": "what does the fox say?"
+    }
+  ]
+}

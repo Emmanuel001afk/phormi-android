@@ -1,0 +1,780 @@
+{
+  "availability": [
+    {
+      "blocked": true,
+      "canOffer": false,
+      "canRun": false,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 21,
+      "storageReady": true
+    },
+    {
+      "blocked": true,
+      "canOffer": false,
+      "canRun": false,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 21,
+      "storageReady": true
+    },
+    {
+      "blocked": true,
+      "canOffer": false,
+      "canRun": false,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 21,
+      "storageReady": false
+    },
+    {
+      "blocked": true,
+      "canOffer": false,
+      "canRun": false,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 21,
+      "storageReady": false
+    },
+    {
+      "blocked": true,
+      "canOffer": false,
+      "canRun": false,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 26,
+      "storageReady": true
+    },
+    {
+      "blocked": true,
+      "canOffer": false,
+      "canRun": false,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 26,
+      "storageReady": true
+    },
+    {
+      "blocked": true,
+      "canOffer": false,
+      "canRun": false,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 26,
+      "storageReady": false
+    },
+    {
+      "blocked": true,
+      "canOffer": false,
+      "canRun": false,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 26,
+      "storageReady": false
+    },
+    {
+      "blocked": true,
+      "canOffer": false,
+      "canRun": false,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 27,
+      "storageReady": true
+    },
+    {
+      "blocked": true,
+      "canOffer": false,
+      "canRun": false,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 27,
+      "storageReady": true
+    },
+    {
+      "blocked": true,
+      "canOffer": false,
+      "canRun": false,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 27,
+      "storageReady": false
+    },
+    {
+      "blocked": true,
+      "canOffer": false,
+      "canRun": false,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 27,
+      "storageReady": false
+    },
+    {
+      "blocked": false,
+      "canOffer": true,
+      "canRun": true,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 28,
+      "storageReady": true
+    },
+    {
+      "blocked": false,
+      "canOffer": true,
+      "canRun": true,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 28,
+      "storageReady": true
+    },
+    {
+      "blocked": true,
+      "canOffer": true,
+      "canRun": false,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 28,
+      "storageReady": false
+    },
+    {
+      "blocked": true,
+      "canOffer": true,
+      "canRun": false,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 28,
+      "storageReady": false
+    },
+    {
+      "blocked": false,
+      "canOffer": true,
+      "canRun": true,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 29,
+      "storageReady": true
+    },
+    {
+      "blocked": false,
+      "canOffer": true,
+      "canRun": true,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 29,
+      "storageReady": true
+    },
+    {
+      "blocked": true,
+      "canOffer": true,
+      "canRun": false,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 29,
+      "storageReady": false
+    },
+    {
+      "blocked": true,
+      "canOffer": true,
+      "canRun": false,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 29,
+      "storageReady": false
+    },
+    {
+      "blocked": false,
+      "canOffer": true,
+      "canRun": true,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 34,
+      "storageReady": true
+    },
+    {
+      "blocked": false,
+      "canOffer": true,
+      "canRun": true,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 34,
+      "storageReady": true
+    },
+    {
+      "blocked": true,
+      "canOffer": true,
+      "canRun": false,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 34,
+      "storageReady": false
+    },
+    {
+      "blocked": true,
+      "canOffer": true,
+      "canRun": false,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 34,
+      "storageReady": false
+    },
+    {
+      "blocked": false,
+      "canOffer": true,
+      "canRun": true,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 36,
+      "storageReady": true
+    },
+    {
+      "blocked": false,
+      "canOffer": true,
+      "canRun": true,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 36,
+      "storageReady": true
+    },
+    {
+      "blocked": true,
+      "canOffer": true,
+      "canRun": false,
+      "isolation": "profile",
+      "multiProfile": true,
+      "sdkInt": 36,
+      "storageReady": false
+    },
+    {
+      "blocked": true,
+      "canOffer": true,
+      "canRun": false,
+      "isolation": "data-directory",
+      "multiProfile": false,
+      "sdkInt": 36,
+      "storageReady": false
+    }
+  ],
+  "incomingUrl": [
+    {
+      "expected": null,
+      "raw": null
+    },
+    {
+      "expected": null,
+      "raw": ""
+    },
+    {
+      "expected": null,
+      "raw": "  "
+    },
+    {
+      "expected": null,
+      "raw": "example.com"
+    },
+    {
+      "expected": "https://example.com/x",
+      "raw": "https://example.com/x"
+    },
+    {
+      "expected": "http://example.com",
+      "raw": "http://example.com"
+    },
+    {
+      "expected": "HTTP://Example.com",
+      "raw": "HTTP://Example.com"
+    },
+    {
+      "expected": null,
+      "raw": "file:///sdcard/x.pdf"
+    },
+    {
+      "expected": null,
+      "raw": "javascript:alert(1)"
+    },
+    {
+      "expected": null,
+      "raw": "content://x"
+    },
+    {
+      "expected": null,
+      "raw": "data:text/html,x"
+    },
+    {
+      "expected": "https://",
+      "raw": "https://"
+    }
+  ],
+  "nextActiveIndex": [
+    {
+      "closedIndex": -1,
+      "expected": -1,
+      "remaining": 0
+    },
+    {
+      "closedIndex": -1,
+      "expected": 0,
+      "remaining": 1
+    },
+    {
+      "closedIndex": -1,
+      "expected": 0,
+      "remaining": 2
+    },
+    {
+      "closedIndex": -1,
+      "expected": 0,
+      "remaining": 5
+    },
+    {
+      "closedIndex": 0,
+      "expected": -1,
+      "remaining": 0
+    },
+    {
+      "closedIndex": 0,
+      "expected": 0,
+      "remaining": 1
+    },
+    {
+      "closedIndex": 0,
+      "expected": 0,
+      "remaining": 2
+    },
+    {
+      "closedIndex": 0,
+      "expected": 0,
+      "remaining": 5
+    },
+    {
+      "closedIndex": 1,
+      "expected": -1,
+      "remaining": 0
+    },
+    {
+      "closedIndex": 1,
+      "expected": 0,
+      "remaining": 1
+    },
+    {
+      "closedIndex": 1,
+      "expected": 0,
+      "remaining": 2
+    },
+    {
+      "closedIndex": 1,
+      "expected": 0,
+      "remaining": 5
+    },
+    {
+      "closedIndex": 2,
+      "expected": -1,
+      "remaining": 0
+    },
+    {
+      "closedIndex": 2,
+      "expected": 0,
+      "remaining": 1
+    },
+    {
+      "closedIndex": 2,
+      "expected": 1,
+      "remaining": 2
+    },
+    {
+      "closedIndex": 2,
+      "expected": 1,
+      "remaining": 5
+    },
+    {
+      "closedIndex": 5,
+      "expected": -1,
+      "remaining": 0
+    },
+    {
+      "closedIndex": 5,
+      "expected": 0,
+      "remaining": 1
+    },
+    {
+      "closedIndex": 5,
+      "expected": 1,
+      "remaining": 2
+    },
+    {
+      "closedIndex": 5,
+      "expected": 4,
+      "remaining": 5
+    }
+  ],
+  "privateDataDirectory": [
+    {
+      "dataDir": null,
+      "expected": null,
+      "suffix": null
+    },
+    {
+      "dataDir": null,
+      "expected": null,
+      "suffix": ""
+    },
+    {
+      "dataDir": null,
+      "expected": null,
+      "suffix": " "
+    },
+    {
+      "dataDir": null,
+      "expected": null,
+      "suffix": "ghost"
+    },
+    {
+      "dataDir": null,
+      "expected": null,
+      "suffix": "GHOST"
+    },
+    {
+      "dataDir": null,
+      "expected": null,
+      "suffix": " ghost "
+    },
+    {
+      "dataDir": null,
+      "expected": null,
+      "suffix": "other"
+    },
+    {
+      "dataDir": null,
+      "expected": null,
+      "suffix": "gh/ost"
+    },
+    {
+      "dataDir": null,
+      "expected": null,
+      "suffix": "gh.ost"
+    },
+    {
+      "dataDir": null,
+      "expected": null,
+      "suffix": "gh\\ost"
+    },
+    {
+      "dataDir": "",
+      "expected": null,
+      "suffix": null
+    },
+    {
+      "dataDir": "",
+      "expected": null,
+      "suffix": ""
+    },
+    {
+      "dataDir": "",
+      "expected": null,
+      "suffix": " "
+    },
+    {
+      "dataDir": "",
+      "expected": null,
+      "suffix": "ghost"
+    },
+    {
+      "dataDir": "",
+      "expected": null,
+      "suffix": "GHOST"
+    },
+    {
+      "dataDir": "",
+      "expected": null,
+      "suffix": " ghost "
+    },
+    {
+      "dataDir": "",
+      "expected": null,
+      "suffix": "other"
+    },
+    {
+      "dataDir": "",
+      "expected": null,
+      "suffix": "gh/ost"
+    },
+    {
+      "dataDir": "",
+      "expected": null,
+      "suffix": "gh.ost"
+    },
+    {
+      "dataDir": "",
+      "expected": null,
+      "suffix": "gh\\ost"
+    },
+    {
+      "dataDir": "  ",
+      "expected": null,
+      "suffix": null
+    },
+    {
+      "dataDir": "  ",
+      "expected": null,
+      "suffix": ""
+    },
+    {
+      "dataDir": "  ",
+      "expected": null,
+      "suffix": " "
+    },
+    {
+      "dataDir": "  ",
+      "expected": null,
+      "suffix": "ghost"
+    },
+    {
+      "dataDir": "  ",
+      "expected": null,
+      "suffix": "GHOST"
+    },
+    {
+      "dataDir": "  ",
+      "expected": null,
+      "suffix": " ghost "
+    },
+    {
+      "dataDir": "  ",
+      "expected": null,
+      "suffix": "other"
+    },
+    {
+      "dataDir": "  ",
+      "expected": null,
+      "suffix": "gh/ost"
+    },
+    {
+      "dataDir": "  ",
+      "expected": null,
+      "suffix": "gh.ost"
+    },
+    {
+      "dataDir": "  ",
+      "expected": null,
+      "suffix": "gh\\ost"
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi",
+      "expected": null,
+      "suffix": null
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi",
+      "expected": null,
+      "suffix": ""
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi",
+      "expected": null,
+      "suffix": " "
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi",
+      "expected": "/data/user/0/com.uong.phormi/app_webview/ghost",
+      "suffix": "ghost"
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi",
+      "expected": null,
+      "suffix": "GHOST"
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi",
+      "expected": "/data/user/0/com.uong.phormi/app_webview/ghost",
+      "suffix": " ghost "
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi",
+      "expected": null,
+      "suffix": "other"
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi",
+      "expected": null,
+      "suffix": "gh/ost"
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi",
+      "expected": null,
+      "suffix": "gh.ost"
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi",
+      "expected": null,
+      "suffix": "gh\\ost"
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi/",
+      "expected": null,
+      "suffix": null
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi/",
+      "expected": null,
+      "suffix": ""
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi/",
+      "expected": null,
+      "suffix": " "
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi/",
+      "expected": "/data/user/0/com.uong.phormi/app_webview/ghost",
+      "suffix": "ghost"
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi/",
+      "expected": null,
+      "suffix": "GHOST"
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi/",
+      "expected": "/data/user/0/com.uong.phormi/app_webview/ghost",
+      "suffix": " ghost "
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi/",
+      "expected": null,
+      "suffix": "other"
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi/",
+      "expected": null,
+      "suffix": "gh/ost"
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi/",
+      "expected": null,
+      "suffix": "gh.ost"
+    },
+    {
+      "dataDir": "/data/user/0/com.uong.phormi/",
+      "expected": null,
+      "suffix": "gh\\ost"
+    },
+    {
+      "dataDir": "  /data/data/app  ",
+      "expected": null,
+      "suffix": null
+    },
+    {
+      "dataDir": "  /data/data/app  ",
+      "expected": null,
+      "suffix": ""
+    },
+    {
+      "dataDir": "  /data/data/app  ",
+      "expected": null,
+      "suffix": " "
+    },
+    {
+      "dataDir": "  /data/data/app  ",
+      "expected": "/data/data/app/app_webview/ghost",
+      "suffix": "ghost"
+    },
+    {
+      "dataDir": "  /data/data/app  ",
+      "expected": null,
+      "suffix": "GHOST"
+    },
+    {
+      "dataDir": "  /data/data/app  ",
+      "expected": "/data/data/app/app_webview/ghost",
+      "suffix": " ghost "
+    },
+    {
+      "dataDir": "  /data/data/app  ",
+      "expected": null,
+      "suffix": "other"
+    },
+    {
+      "dataDir": "  /data/data/app  ",
+      "expected": null,
+      "suffix": "gh/ost"
+    },
+    {
+      "dataDir": "  /data/data/app  ",
+      "expected": null,
+      "suffix": "gh.ost"
+    },
+    {
+      "dataDir": "  /data/data/app  ",
+      "expected": null,
+      "suffix": "gh\\ost"
+    }
+  ],
+  "staleProfiles": [
+    {
+      "existing": [
+        "PhormiGhost_abc123",
+        "PhormiGhost_def456",
+        "Work",
+        "Default"
+      ],
+      "expected": [
+        "PhormiGhost_def456"
+      ],
+      "restored": "PhormiGhost_abc123"
+    },
+    {
+      "existing": [
+        "PhormiGhost_abc123",
+        "phormighost_xyz"
+      ],
+      "expected": [
+        "PhormiGhost_abc123",
+        "phormighost_xyz"
+      ],
+      "restored": null
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": [],
+      "restored": "PhormiGhost_abc123"
+    },
+    {
+      "existing": [],
+      "expected": [],
+      "restored": null
+    }
+  ],
+  "tabLabel": [
+    {
+      "address": "https://example.com/",
+      "expected": "Example Domain",
+      "id": 1,
+      "title": "Example Domain"
+    },
+    {
+      "address": "https://news.example.org/story",
+      "expected": "news.example.org",
+      "id": 2,
+      "title": "  "
+    },
+    {
+      "address": "",
+      "expected": "Ghost tab 3",
+      "id": 3,
+      "title": ""
+    },
+    {
+      "address": "about:blank",
+      "expected": "Ghost tab 4",
+      "id": 4,
+      "title": "about:blank"
+    },
+    {
+      "address": "https://www.example.com/path",
+      "expected": "www.example.com/path",
+      "id": 5,
+      "title": "www.example.com/path"
+    }
+  ]
+}

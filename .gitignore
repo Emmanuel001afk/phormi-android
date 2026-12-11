@@ -5,3 +5,8 @@ build/
 local.properties
 __pycache__/
 *.pyc
+
+# Desktop build output: the .exe is a CI artifact, never a committed file.
+desktop/dist/
+desktop/build/
+desktop/*.egg-info/

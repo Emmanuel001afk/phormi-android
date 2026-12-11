@@ -1,0 +1,287 @@
+"""The real adapter: :class:`phormi_desktop.browser.Backend` over pywebview.
+
+This is the only module in the package that imports ``webview``, and it is imported only when a
+window is actually opened. Everything that decides anything — which environment a tab belongs to,
+what a delete costs, when a private session may start — lives in modules that need no display,
+which is why the desktop suite runs on a headless CI job.
+
+Three facts about pywebview 6.2.1 shaped this file, all read out of the library rather than
+assumed:
+
+**Windows must exist before ``start``.** ``webview.start`` raises ``WebViewException('You must
+create a window first before calling this function.')`` when ``windows`` is empty
+(``webview/__init__.py:242-243``). So the chrome bar and the first page are created first, and
+``run`` comes last.
+
+**The renderer is published only once the GUI is resolved.** ``webview.start`` sets
+``renderer = guilib.renderer`` (``webview/__init__.py:248-249``) — too late to refuse a private
+window before handing it ``private_mode``. But reading ``webview.screens`` does the same thing
+lazily (``webview/__init__.py:512-521``), and every platform's ``setup_app()`` is idempotent
+(``platforms/winforms.py:760-768`` guards on ``_already_set_up_app``, ``platforms/gtk.py:751-757``
+on ``_app``, ``platforms/cocoa.py:1400`` does nothing), so resolving it early is free and
+``start`` repeating it is a no-op. That resolution is :func:`phormi_desktop.platform.current_renderer`.
+
+**Geometry calls block until a window is shown.** ``move``, ``resize``, ``show``, ``hide``,
+``destroy`` and ``set_title`` are wrapped in ``_shown_call``, which waits up to 20 s on the
+``shown`` event and then raises ``WebViewException('Main window failed to start')``
+(``webview/window.py:32-56``). Calling them from the main thread before ``start`` would therefore
+hang for twenty seconds per call and then fail. Each window here keeps a queue of pending
+operations and flushes it from its own ``shown`` handler — the browser can lay itself out before
+anything is on screen, and the layout arrives the moment it can.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import threading
+from typing import Any, Callable, Optional, Sequence
+
+from . import chrome, layout, platform as platform_policy, session as session_module
+
+#: ``DETACHED_PROCESS``: a spawned profile window outlives the window that opened it, and closing
+#: a browser must not take a private session down with it.
+DETACHED_PROCESS = 0x00000008
+
+
+class _Managed:
+    """A pywebview window plus the operations that have to wait for it to be shown."""
+
+    def __init__(self, window: Any) -> None:
+        self.window = window
+        self.pending: list[Callable[[], None]] = []
+        self.ready = threading.Event()
+        self.closed = False
+
+    def act(self, operation: Callable[[], None]) -> None:
+        if self.ready.is_set():
+            operation()
+        else:
+            self.pending.append(operation)
+
+    def flush(self) -> None:
+        self.ready.set()
+        queued, self.pending = self.pending, []
+        for operation in queued:
+            try:
+                operation()
+            except Exception:  # noqa: BLE001 - a failed geometry call must not kill the browser
+                continue
+
+
+class PyWebViewBackend:
+    """Asks the operating system's webview to do the browser's bidding."""
+
+    def __init__(self, session: session_module.Session, debug: bool = False,
+                 module: Any = None) -> None:
+        self.session = session
+        self.debug = debug
+        self._webview = module
+        self._managed: dict[int, _Managed] = {}
+        self._lock = threading.Lock()
+
+    # --- import ---------------------------------------------------------------------
+    @property
+    def webview(self) -> Any:
+        """The pywebview module, imported on first use.
+
+        Importing it is what pulls in pythonnet and WinForms on Windows, PyObjC on macOS and GTK
+        on Linux, so it is deliberately not done at module scope: a machine without a webview
+        should get Phormi's sentence about it, not a traceback.
+        """
+        if self._webview is None:
+            import webview as module  # noqa: PLC0415 - imported here on purpose
+
+            self._webview = module
+        return self._webview
+
+    # --- backend protocol ------------------------------------------------------------
+    def renderer(self) -> Optional[str]:
+        return platform_policy.current_renderer()
+
+    def screen(self) -> tuple[int, int]:
+        """The primary screen's usable size, in the units pywebview places windows in."""
+        try:
+            screens = self.webview.screens
+        except Exception:  # noqa: BLE001 - no screens means no window either way
+            return (1280, 800)
+        if not screens:
+            return (1280, 800)
+        primary = screens[0]
+        return (int(primary.width), int(primary.height))
+
+    def control_html(self) -> str:
+        return chrome.chrome_html()
+
+    def create_window(self, *, title: str, url: Optional[str] = None, html: Optional[str] = None,
+                      js_api: Any = None, rect: layout.Rect, frameless: bool = False,
+                      on_top: bool = False, resizable: bool = True) -> Any:
+        window = self.webview.create_window(
+            title=title,
+            url=url,
+            html=html,
+            js_api=js_api,
+            x=rect.x,
+            y=rect.y,
+            width=rect.width,
+            height=rect.height,
+            resizable=resizable,
+            frameless=frameless,
+            on_top=on_top,
+            background_color="#FFFDF7",
+        )
+        managed = _Managed(window)
+        with self._lock:
+            self._managed[id(window)] = managed
+        window.events.shown += managed.flush
+        window.events.closed += lambda: self._mark_closed(window)
+        return managed
+
+    def _mark_closed(self, window: Any) -> None:
+        with self._lock:
+            managed = self._managed.get(id(window))
+        if managed is not None:
+            managed.closed = True
+
+    def _managed_for(self, handle: Any) -> Optional[_Managed]:
+        return handle if isinstance(handle, _Managed) else None
+
+    def load_url(self, handle: Any, url: str) -> None:
+        managed = self._managed_for(handle)
+        if managed:
+            managed.act(lambda: managed.window.load_url(url))
+
+    def current_url(self, handle: Any) -> Optional[str]:
+        managed = self._managed_for(handle)
+        if not managed or not managed.ready.is_set():
+            return None
+        try:
+            return managed.window.get_current_url()
+        except Exception:  # noqa: BLE001
+            return None
+
+    def title_of(self, handle: Any) -> Optional[str]:
+        managed = self._managed_for(handle)
+        if not managed or not managed.ready.is_set():
+            return None
+        try:
+            return managed.window.title
+        except Exception:  # noqa: BLE001
+            return None
+
+    def set_title(self, handle: Any, title: str) -> None:
+        managed = self._managed_for(handle)
+        if managed:
+            managed.act(lambda: managed.window.set_title(title))
+
+    def move(self, handle: Any, rect: layout.Rect) -> None:
+        """Place and size a window.
+
+        Two calls, because pywebview keeps them apart: ``move(x, y)`` and
+        ``resize(width, height)``, the latter anchored to the north-west corner by default
+        (``window.py:376-389``), which is the anchor a top bar wants.
+        """
+        managed = self._managed_for(handle)
+        if not managed:
+            return
+
+        def apply() -> None:
+            managed.window.move(rect.x, rect.y)
+            managed.window.resize(rect.width, rect.height)
+
+        managed.act(apply)
+
+    def focus(self, handle: Any) -> None:
+        """Bring a page to the front, as far as the platform allows.
+
+        pywebview has no "activate this window" call, so this is a ``show`` plus a script-level
+        ``window.focus()``. What actually makes one page the visible one is that every other page
+        is hidden — hiding is a real state change, front-most is a request.
+        """
+        managed = self._managed_for(handle)
+        if not managed:
+            return
+
+        def apply() -> None:
+            managed.window.show()
+            try:
+                managed.window.evaluate_js("window.focus()")
+            except Exception:  # noqa: BLE001 - the page may still be loading
+                pass
+
+        managed.act(apply)
+
+    def hide(self, handle: Any) -> None:
+        managed = self._managed_for(handle)
+        if managed:
+            managed.act(managed.window.hide)
+
+    def show(self, handle: Any) -> None:
+        managed = self._managed_for(handle)
+        if managed:
+            managed.act(managed.window.show)
+
+    def destroy(self, handle: Any) -> None:
+        managed = self._managed_for(handle)
+        if not managed:
+            return
+        if managed.closed:
+            with self._lock:
+                self._managed.pop(id(managed.window), None)
+            return
+        managed.act(managed.window.destroy)
+        with self._lock:
+            self._managed.pop(id(managed.window), None)
+
+    def spawn(self, command: Sequence[str]) -> bool:
+        arguments = list(command)
+        try:
+            environment = session_module.child_environment()
+            if os.name == "nt":
+                subprocess.Popen(arguments, close_fds=True, env=environment,
+                                 creationflags=DETACHED_PROCESS)
+            else:
+                subprocess.Popen(arguments, close_fds=True, env=environment,
+                                 start_new_session=True)
+            return True
+        except OSError:
+            return False
+
+    def run(self) -> None:
+        """Hand the windows to the operating system's webview and block until they close.
+
+        Must be called from the main thread — ``webview.start`` raises otherwise
+        (``webview/__init__.py:239-240``).
+        """
+        private_mode, storage_path = session_module.webview_storage(self.session)
+        self.webview.start(private_mode=private_mode, storage_path=storage_path, debug=self.debug)
+
+    def quit(self) -> None:
+        """Close every window, which is how a pywebview GUI loop ends."""
+        with self._lock:
+            managed = list(self._managed.values())
+        for window in managed:
+            if window.closed:
+                continue
+            try:
+                window.window.destroy()
+            except Exception:  # noqa: BLE001 - a window that will not close is closing anyway
+                continue
+        self._managed.clear()
+
+    # --- wiring the entry point needs --------------------------------------------------
+    def attach(self, handle: Any, event: str, handler: Callable[[], Any]) -> None:
+        """Subscribe to one of pywebview's window events (``closing``, ``closed``, ``loaded``)."""
+        managed = self._managed_for(handle)
+        if managed is None:
+            return
+        events = managed.window.events
+        # pywebview's Event defines `__add__` (appending the handler and returning itself), not
+        # `__iadd__`, so the subscription is written back explicitly.
+        setattr(events, event, getattr(events, event) + handler)
+
+    def attach_to_first(self, event: str, handler: Callable[[], Any]) -> None:
+        with self._lock:
+            managed = next(iter(self._managed.values()), None)
+        if managed is not None:
+            self.attach(managed, event, handler)

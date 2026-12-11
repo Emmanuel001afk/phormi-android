@@ -371,3 +371,123 @@ it, and a fifth searched for `commitText("\n"` with a string whose escape had be
 the way into the audit, so it looked for a newline instead of the two characters. All five
 are matched in place now — member-scoped, and raw-string — which is the only reason the
 count above means anything.
+
+## The desktop `.exe`, on the operating system's webview (2026-11-29)
+
+Phormi for Android renders through Android WebView: Chromium the platform provides and updates,
+with the app's own chrome drawn around it and no engine bundled. The desktop build is the same
+arrangement on a different platform — `desktop/` is a Windows `.exe` (and a Linux/macOS binary from
+the same source) that renders through the webview the operating system hands it: **WebView2** on
+Windows, WebKitGTK on Linux, WKWebView on macOS, reached through pywebview 6.2.1, which asks the OS
+for a webview instead of shipping one. The deliverable is `PhormiDesktop.exe`, built by
+`.github/workflows/desktop-exe.yml` on `windows-latest` and published as the
+`PhormiDesktop-windows` artifact. `docs/DESKTOP_WEBVIEW_BUILD.md` is the investigation with the
+evidence; `desktop/README.md` is the package.
+
+| What was true | What is true now |
+| --- | --- |
+| **A desktop replica existed only as a four-file prototype that could not be built anywhere** | `desktop/windows/Phormi.Desktop/` is a WinForms + WebView2 shell — five tabs, an address bar, no isolation — with no CI job that compiles it and no .NET toolchain in this repository's pipeline. `desktop/phormi_desktop/` is a full browser package with 115 checks that run headless, a PyInstaller spec, a build script that smokes the *built binary*, and a workflow that produces the `.exe`. The prototype stays in the tree as the Windows-native reference and the README says exactly what it lacks. |
+| **The rules would have been retyped for a second platform, and would have drifted** | They are not retyped. `tools/policy_vectors/` holds **1,170 decisions in four tables generated from the shipping Kotlin** — `PhormiEnvironmentPolicy`, `PhormiGhostPolicy`, `PhormiTabOverview`, `PhormiSearchProviders`, `PhormiNavigation` — and two suites read the same files: `desktop/tests/test_policy_parity.py` asks the Python port, `app/src/test/java/com/uong/phormi/PhormiDesktopParityTest.kt` asks the Kotlin originals inside `testDebugUnitTest`. Change a rule on one side and one of the two goes red, which is the only thing that stops a generated table becoming documentation. |
+| **A second implementation could have searched somewhere the user never chose** | The engine table is ported whole, with `java.net.URLEncoder` reimplemented byte for byte (Java keeps `*` and escapes `~`; Python's quoter does the opposite), and the omnibox heuristic with it: `javascript:alert(1)`, `data:text/html,x` and `file:///etc/passwd` come back as searches, never navigations, so nothing but http and https can reach the webview. The stricter host test is pinned case by case — `version 1.5` is a phrase, `what.is` is a host, `192.168.0.1` is a phrase, `-lead.com` is a host. No engine URL appears anywhere outside `policy.py`; `tools/audit_desktop_exe.py` fails if one does. |
+| **The desktop's answer to "can you isolate storage" would have been guessed at** | It is read out of pywebview's own platform modules and pinned to the line it came from: WebView2 sets `props.UserDataFolder` and `props.set_IsInPrivateModeEnabled`, so it gets environments *and* honest private windows; WebKitGTK's `WebsiteDataManager(base_data_directory=…)` sits in an `if private_mode: … elif storage_path:` with `WebContext.new_ephemeral()`, so it gets both but never at once; WKWebView uses `WKWebsiteDataStore.defaultDataStore()` and its private mode clears every data type from that shared store, so it gets **neither** — a private window there would log the user out of their normal browsing, which is the exact failure the Ghost pass removed on Android. MSHTML reads neither setting, so it gets nothing. Qt and CEF carry their own Chromium and are never selected. An unknown renderer is the weakest case, not a guess. |
+| **A refusal on a windowed `.exe` would have gone nowhere** | `console=False`, because a browser must not open a terminal — and a windowed Windows binary has no stdout, so the sentences this app exists to say would have been invisible. `phormi_desktop/notify.py` sends a report to the first destination that exists: the console, then the operating system's own dialog, then nothing but the exit code; a stream that exists and raises counts as no stream. Every private refusal ends with **"Nothing was erased and normal browsing is unchanged."** |
+| **Two profiles in one process would have been attempted** | They cannot exist: pywebview writes `private_mode` and `storage_path` into module state once per process, so **one window is one profile** — the desktop version of the phone's `:ghost` process split. A tab that belongs to another environment spawns that environment's process; a Ghost window spawns a private one, detached, so closing a browser does not take a private session with it. |
+| **A destructive flag could have been trusted because a dialog had already priced it** | `--close-and-delete` consults the shared delete plan *again* in the process that receives it, because a flag on a command line is not a decision: Default and Ghost stay undeletable even when something asks by hand. The packaged binary is smoke-tested on that exact point, and on the point that a refused private session creates nothing on disk. |
+| **User choices would have been deleted along with an environment** | The search engine and the standing new-tab environment live in `<base>/settings.json`, outside every profile directory — so deleting an environment does not delete them, and a private window can *read* them (a private search goes to the engine the user picked) without ever *writing* them, which `settings.write(…, private=True)` refuses rather than leaving to the caller's memory. |
+| **A refusal could have hung the build that was supposed to prove it** | The `.exe` is windowed, so a report that cannot reach a console opens the operating system's own dialog — right for a person and fatal for a runner: a modal message box with nobody to click it away sits until the job times out, and a hung check is indistinguishable from a slow one. `PHORMI_NO_DIALOG` lets a caller that started the process *in order to read its exit code* say so, and two do: the smoke runner, whose machine has no interactive desktop, and `session.spawn`, because a window started by a bar that is already on screen reports into that bar rather than stacking a dialog over it. The variable is read rather than the window station guessed at, since "is somebody watching this screen" is not a question a process can answer reliably — and a wrong guess in the unsafe direction is the worst failure available here. |
+| **The build that verifies the binary held a runner for six hours and proved nothing** | The first Windows run spent 04:49:39 → 10:49:21Z inside the build-and-smoke step and was cancelled by GitHub's default job limit. The cause was a timeout that was not one: `subprocess.run(capture_output=True, timeout=180)` kills the direct child when the budget expires and then **drains the pipes a second time with no timeout at all**, waiting for an end-of-file that never arrives — and a onefile PyInstaller binary is a bootloader that unpacks itself and starts the real process, so there is always a grandchild holding the write end. Every case had a 180 s budget and none of them bounded anything. Output now goes to temporary **files**, which nothing has to wait on; a budget expiry kills the whole tree (`taskkill /F /T /PID` on Windows, `killpg` elsewhere); and all three stages have budgets — suite 600 s, PyInstaller 2700 s, each case 300 s — with `timeout-minutes` on every job and step so the ceiling is ours rather than GitHub's. The suite also moved into a subprocess, because an in-process suite has no timeout that means anything: once the interpreter is inside a test, nothing is left to enforce one. |
+| **A superseded commit kept the runner it was not going to need** | The workflow queued rather than cancelled, so pushing a fix left the previous commit's build running to its ceiling — an hour of the scarcest runner this workflow uses, spent producing an artifact nobody would download and rediscovering a defect already fixed. It cancels in-progress runs now, because each commit on a branch supersedes the one before it. |
+| **Every commit was built twice on Windows** | The push trigger named a working branch alongside `main`, and the pull-request trigger covers the same commits, so each push produced two identical Windows builds and two identical artifacts. It builds `main` on push and everything else through its pull request now, and the audit fails if a working branch is named in the workflow again — a trigger pinned to one branch stops making sense the moment the branch is gone. |
+| **The packaged binary answered nothing at all, and the log that said so was out of reach** | With the stages bounded and named, the smoke step failed in thirty minutes instead of six hours, and the annotations said why: **five cases in a row burned their entire 300 s budget**. The first of those cases is `--version`, so the fault is not in the browser, the capability map or the dialogs — it is below the Python, in the bundle or its bootloader. Two things follow. The diagnostics moved into **annotations**, because a job log lives on a blob host that is not reachable from wherever a failure is being diagnosed while annotations come back through the ordinary API — a build whose only explanation sits behind an unreachable URL has no explanation. And the job gained a **control step** that asks the *unfrozen* source the same three questions, because "the code hangs" and "the bundle hangs" need opposite fixes and one step's timing cannot tell them apart. |
+| **The bundle was built from a script that cannot be run as a script** | PyInstaller runs the file named in `Analysis` as a top-level module **with no parent package**, and the spec named `phormi_desktop/__main__.py` — whose first line of substance is a relative import. So the packaged binary raised `ImportError: attempted relative import with no known parent package` before reaching argv, and answered nothing at all, while `python -m phormi_desktop`, the 115 tests and the runner's control step all worked: none of them runs that file as a script. The fix is `desktop/launcher.py`, an entry script outside the package that imports it by name — and that also catches a failure to import the package, since the frame that reports such a failure cannot live in the module that failed. The defect is reproducible on any platform in milliseconds with `python3 phormi_desktop/__main__.py`, so it is now a test rather than a three-cycle investigation on a Windows runner. |
+| **The packager had its own modal dialog, and nothing this app does could decline it** | `disable_windowed_traceback=False` is PyInstaller's default, and in a `console=False` build it answers an unhandled exception with a **message box that waits for a person**. That is the same defect `notify.py` exists to avoid, one layer down, and `PHORMI_NO_DIALOG` cannot reach it because the dialog is the packager's rather than the app's. It explains everything the run showed: a binary that answered nothing at all, not even `--version`, because an exception during import never reaches argv — and a 12.4 MiB bundle, so slow extraction was never the explanation. The control step is what localised it: the *unfrozen* source answered all three questions correctly on the same runner, so the fault was in the packaging and not in the code. Tracebacks are now an exit code and text on stderr, which the smoke runner captures and annotates, and the entry point's last frame reports an uncaught error as a sentence instead of letting one escape — while still re-raising an exit the app asked for. |
+| **A dead binary was asked all fifteen questions** | If it cannot answer `--version` it will not answer the fourteen harder ones either, so the smoke stage stops after two consecutive cases that gave no verdict — seventy more minutes of identical timeouts is not diligence. And it reports how many cases it **asked**, not how many it planned: `ran=15 failed=2` reads as "thirteen passed", which is the one thing a build log must never imply. |
+| **A green build threw away the one line that said it was green** | A step keeps its **first ten annotations**. The smoke step emitted eighteen, and the eight that were dropped were the last seven case verdicts and the summary — so on a passing run the only line stating that the artifact is any good was the first thing lost, and what survived was the least useful. Per-case successes now go to the job log, which has no such limit and which nobody reads on a green build; annotations carry the verdict and the failures, and eighteen became four. And because a stage can now be *read* as complete when it is not, `smoke` reports what it asked **and** what it planned, and the build fails if the first is smaller than the second while nothing failed. |
+| **The guards eventually broke the filesystem they ran on** | Each test needs a profile root and each audit a scratch directory, and none of them removed it. 65 006 accumulated in one session, and ext4 refuses to create another subdirectory once a parent holds 65 000 — after which `mkdtemp` raises `OSError: Too many links`, the audit reports failure and the suite reports 70 errors, **with nothing wrong in either**. A guard that fails for a reason other than the code is worse than no guard, so the cleanup is pinned: tests make their directories through one `scratch()` helper that registers its own removal, and a bare `mkdtemp` in a test file is forbidden. |
+| **A hung stage could not be named** | One step ran everything, so all the API could say was "the build step". It is four steps now — suite, build, smoke, bundle — each with its own ceiling, because per-step start and end times are readable from the API even when the log archive host is not, which is how this was diagnosed in the first place. Each smoke case is also announced *before* it runs, so the last line of a log names the case that never came back. |
+| **A packaged binary would have been "verified" by reading its output** | It is verified by exit code and by effects on disk, because a smoke test that greps a windowed binary's output is a smoke test that always passes: 15 checks, including a private window refused on `mshtml`, `wkwebview`, `qt` and `cef` with nothing created, a profile deleted by its own process, and the default environment surviving a delete asked for by hand. A crash is neither a pass nor a refusal and is reported as such. `build_exe.py --skip-build` with no binary present exits non-zero, and CI asserts that it does, so the smoke stage cannot silently detach from the artifact. |
+
+New and changed tests: `desktop/tests/` — `test_policy_parity.py` (30 checks over the four vector
+tables), `test_browser.py` (57 checks over tabs, geometry, environments, deletes, Ghost, the
+settings file and the chrome-page state, against a recording backend in `fake_backend.py`),
+`test_entry_point.py` (24 checks over the flags, the refusals and the reporting fallbacks) — plus
+`PhormiDesktopParityTest.kt` (14 checks) on the Android side, all running on a plain JVM or a plain
+Python with no display, no webview and no packaging. `tools/audit_desktop_exe.py` is the twelfth
+audit and the only one that imports what it guards: it asks the capability map, the session, the
+settings writer and the encoder questions rather than only looking for strings, so a construct that
+is kept but gutted still fails.
+
+What no CI job can prove is that a real window opens — the Windows runner has no interactive
+desktop, and a GUI launch that hangs is worse than a check that is missing. The windowed path is
+verified against the recording backend instead, and running the `.exe` on a real machine stays a
+human step. The artifact is unsigned and there is no installer, so SmartScreen will warn; signing
+needs a certificate this repository does not have.
+
+**Teeth-tested against 88 injected defects**, all caught: every claim above was broken in the tree
+— a bundled engine given capabilities, WKWebView claimed to be private, a renderer string
+misspelled, an unknown webview guessed at, a suppressed report still offering a modal dialog, the smoke runner leaving that dialog switched
+on, a spawned window handed its parent's environment unchanged, a timed-out child killed while its
+grandchild kept running, PyInstaller given a budget that never ends, the suite put back in-process
+where no timeout can reach it, a onefile binary handed a pipe to hold open, the build and the smoke
+merged back into one unnamed step, the smoke step's ceiling deleted, a superseded commit left holding the runner, every commit built twice because the
+push trigger named a working branch as well as `main`, a binary that never answers still asked all
+fifteen questions, a smoke count that reported the plan instead of the work, an annotation carrying
+a binary's output unescaped, a launched binary inheriting the runner's stdin, the control
+step deleted, the control asking the module rather than the frozen entry point, a per-case success
+crowding out the verdict, a short stage allowed to report success, a traceback turned
+back into a modal dialog, the last frame raising instead of
+reporting, an exit the app asked for swallowed by that frame, the packaged entry point wired
+straight to `main`, the control step left failing for passing, and a wrong verdict reported without
+what the binary said, a private session writing its
+tab list, a window created
+before the session was asked whether it may exist, a delete that stopped consulting the plan, the
+omnibox hard-coding an engine and then abandoning the shared navigation rule, a named environment
+started in private mode, MSHTML handed a folder it cannot read, a non-web target carried into a
+private window, a private session writing settings, an unknown engine stored, settings moved inside
+the profiles, a standing choice naming Default honoured, `forget(None)` reporting success, the
+private directory joined locally instead of asked of the guard, an environment folder created before
+its name was refused, a restored session erased underneath itself, the encoder replaced by Python's
+quoter, a `javascript:` URL turned into a navigation, an engine dropped from the table, the fallback
+engine moved, a closing window erasing files the webview still holds, the entry point printing
+instead of reporting, the dialog offered where a console exists, `--renderer` leaking into a spawned
+command line, a vector table going missing, the non-ASCII queries corrupted to `?`, the Kotlin
+parity suite deleted and then blinded to one table, the `.exe` given a console, the platform modules
+left out of the bundle, a bundled engine allowed back in, the build skipping the suite, a failed
+smoke check demoted to a notice, a crash counted as a verdict, the `.exe` built on Linux, the binary
+unpublished, the workflow no longer gating pull requests, this audit unwired from code quality, and
+both documents losing the sentences they are pinned on. Detection meant "not green" — the audit or
+the suite failing — and the tree was restored byte-identically after each injection, verified with
+`filecmp` on every mutated path including the three that delete a file. The runner is committed as
+`tools/teeth_desktop_exe.py` rather than kept as a scratch script, so the number above is a claim
+anybody can repeat — and the audit fails if the runner disappears, if its injection count drops
+below 50, or if any workflow runs it, because a tool that edits the tree on purpose must never be
+wired into a build.
+
+Committing it found the last defect, and it was in the teeth test itself. A syntax error in the
+audit — a regex whose escaping ate a quote — made every injection look caught, and the runner
+reported **54 of 54** against a tree that could not even be parsed. A teeth runner whose baseline is
+already red is not a weak guard, it is a *false* one: it prints the most reassuring number it has.
+So the runner now runs both guards against the clean tree first and refuses to start if either
+fails, and the audit pins that refusal. The refusal was then verified by breaking the audit on
+purpose and watching the runner decline — a guard nobody has seen fire is a guard nobody can trust.
+The runner also reports an injection it could not apply as loudly as a survivor, which is how a
+drifted anchor in `session.py` was caught rather than quietly scored as a pass.
+
+Six survivals in the first run were the guards' fault, not the injections', and all six are matched
+in place now: pins that matched a token *anywhere* in a file — the private directory's guard and the
+environment name's guard were both still named in a docstring after the call was deleted,
+`console=False` was still asserted in the spec's own prose after the flag became `console=True`,
+`run_suite()` still existed as a definition after the build stopped calling it,
+`actions/upload-artifact` still matched after the version was downgraded to one that does not exist,
+and the prototype section still named its folder after it stopped saying it is not what ships. Two
+more injections could not be applied at all — the corrupted-`café` case matched 33 times in the
+vector table, the blinded Kotlin suite matched four — so the runner now distinguishes "replace this
+one place" from "replace everywhere", and reports an anchor it could not find as loudly as a
+survivor, because an injection that never ran is not a guard that held.
+
+A later round found one more of the same species, in a pin added *for* a survivor: the smoke
+runner's no-dialog promise was pinned by the variable's name, so setting it to `"0"` — one of
+`notify`'s off-values — passed the pin while leaving the dialog switched on. It is pinned by value
+now, and by order, because a promise set after the binary starts is a promise about nothing. That is
+the lesson these runs keep teaching: a pin on a name is a pin on a comment, and the only pins that
+hold are the ones matching the construct where it lives.
