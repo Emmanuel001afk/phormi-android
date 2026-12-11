@@ -25,7 +25,9 @@ class KeyboardTestActivity : Activity() {
             intentMultiLine = multiline
             val type = intent.getIntExtra("input_type", InputType.TYPE_CLASS_TEXT)
             setSingleLine(!multiline)
-            if (multiline) { maxLines = 4; isHorizontallyScrolling = false }
+            // A multi-line box does not need setHorizontallyScrolling(false) - and TextView has
+            // no getter for it, so the property form does not compile: the setter is one-way.
+            if (multiline) maxLines = 4
             // Set last: setSingleLine rewrites the input type, and the keyboard reads this one.
             inputType = if (multiline) type or InputType.TYPE_TEXT_FLAG_MULTI_LINE else type
             imeOptions = intent.getIntExtra("ime_action", EditorInfo.IME_ACTION_DONE)
