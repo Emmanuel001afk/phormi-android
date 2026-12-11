@@ -2,7 +2,11 @@ name: Phormi desktop exe
 
 concurrency:
   group: phormi-desktop-${{ github.ref }}
-  cancel-in-progress: false
+  # Cancel, because each commit on a branch supersedes the one before it and the artifact of a
+  # superseded commit is one nobody will download. On a Windows runner that is not a cheap
+  # mistake: building a commit whose defects are already fixed spends an hour of the scarcest
+  # runner this workflow uses to rediscover them.
+  cancel-in-progress: true
 
 on:
   push:

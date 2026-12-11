@@ -237,7 +237,9 @@ does the opposite — which is why the table includes `a*b~c`.
   `.exe` plus a zip with a README). Four steps rather than one command is a diagnostic choice: when
   a stage hangs, per-step start and end times name it, and those are readable from the API even when
   the log archive host is not — which is how the six-hour hang above was diagnosed. Every job is
-  bounded too, because the alternative ceiling is GitHub's six hours.
+  bounded too, because the alternative ceiling is GitHub's six hours, and in-progress runs are
+  cancelled, because each commit on a branch supersedes the last and a superseded artifact is one
+  nobody downloads.
 - **`code-quality.yml`** — runs the same audit alongside the other eleven, and runs
   `PhormiDesktopParityTest` inside `testDebugUnitTest`, which is the Android side of the contract.
 

@@ -653,6 +653,9 @@ else:
     require(workflow, "windows-latest", "the .exe has to be built on Windows")
     require(workflow, "build_exe.py", "the workflow must run the build script")
     require(workflow, "actions/upload-artifact@v4", "the workflow must publish the binary")
+    require(workflow, "cancel-in-progress: true",
+            "a superseded commit must give up the runner: building one spends an hour of the "
+            "scarcest runner this workflow uses to produce an artifact nobody will download")
     require(workflow, "timeout-minutes: 20",
             "the rules job must be bounded: it needs no display and no packaging")
     # Split into stages, because when one hangs the per-step start and end times say which — and
