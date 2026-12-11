@@ -675,6 +675,9 @@ else:
     require(workflow, "Ask the unfrozen source the same questions",
             "the .exe job needs a control: without one, 'the code hangs' and 'the bundle hangs' "
             "are indistinguishable, and they need opposite fixes")
+    require(workflow, "the unfrozen source did not answer",
+            "the control step must assert what the unfrozen source answered, not print it: a "
+            "control that ends on a refusal exits 1 by design, so it looks failed either way")
     require(workflow, "cancel-in-progress: true",
             "a superseded commit must give up the runner: building one spends an hour of the "
             "scarcest runner this workflow uses to produce an artifact nobody will download")

@@ -114,16 +114,26 @@ jobs:
         # neither answers, the fault is in the code or in the runner. Reading one step's timing
         # cannot tell those apart.
         timeout-minutes: 5
-        continue-on-error: true
         run: |
           $env:PHORMI_NO_DIALOG = "1"
           cd desktop
+          # Asserted rather than printed, and annotated rather than only logged: a control that
+          # merely prints its exit codes cannot be read from anywhere but the job log, and one that
+          # ends on a refusal exits 1 by design -- so it would look failed whether it worked or not.
           python -m phormi_desktop --version
-          Write-Output "unfrozen --version exit: $LASTEXITCODE"
+          $version = $LASTEXITCODE
+          Write-Output "::notice::unfrozen --version exit $version"
           python -m phormi_desktop --capabilities --renderer edgechromium
-          Write-Output "unfrozen --capabilities exit: $LASTEXITCODE"
+          $caps = $LASTEXITCODE
+          Write-Output "::notice::unfrozen --capabilities exit $caps"
           python -m phormi_desktop --renderer wkwebview --ghost --base-dir "$env:RUNNER_TEMP/control"
-          Write-Output "unfrozen private refusal exit: $LASTEXITCODE"
+          $ghost = $LASTEXITCODE
+          Write-Output "::notice::unfrozen private refusal exit $ghost, where 1 is the right answer"
+          if ($version -ne 0 -or $caps -ne 0 -or $ghost -ne 1) {
+            Write-Output "::error::the unfrozen source did not answer the same questions the bundle is about to be asked, so the fault is in the code or the runner and not in the packaging"
+            exit 1
+          }
+          Write-Output "::notice::the unfrozen source answers, so anything the bundle fails to answer is the packaging"
       - name: Smoke the built binary
         timeout-minutes: 30
         run: python desktop/build_exe.py --skip-tests --skip-build
