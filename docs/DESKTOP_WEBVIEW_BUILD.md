@@ -134,6 +134,15 @@ system's own message dialog (`MessageBoxW`, topmost, with the error icon for a f
 nothing, with the exit code still carrying the verdict. It also treats a stream that *exists but
 raises* as no stream, which is what a windowed build's stub does.
 
+A dialog is for a person who can click it, so a caller that started the process in order to read
+its exit code says so: `PHORMI_NO_DIALOG`. Two callers set it. The build's smoke runner, whose CI
+machine has no interactive desktop at all — a modal `MessageBoxW` there is not a message but a
+six-hour hang, and a hung check is indistinguishable from a slow one. And `session.spawn`, because a
+window started by a bar that is already on screen reports *into* that bar rather than stacking a
+dialog on top of it. The variable is read rather than the window station guessed at: "is somebody
+watching this screen" is not a question a process can answer reliably, and a wrong guess in the
+unsafe direction is the worst failure available here.
+
 That decision then shapes the smoke test, which is the part of the build worth reading:
 
 ```
@@ -198,7 +207,7 @@ does the opposite — which is why the table includes `a*b~c`.
 
 `.github/workflows/desktop-exe.yml`:
 
-- **`desktop-rules` (ubuntu-latest)** — `tools/audit_desktop_exe.py`, then the 106-check desktop
+- **`desktop-rules` (ubuntu-latest)** — `tools/audit_desktop_exe.py`, then the 109-check desktop
   suite, then a negative check that `build_exe.py --skip-build` *fails* when there is no binary to
   smoke (so the smoke stage cannot silently detach from the artifact).
 - **`windows-exe` (windows-latest)** — installs pywebview + pythonnet + PyInstaller, audits again,
@@ -223,7 +232,7 @@ does not have.
 | Path | What it is |
 | --- | --- |
 | `desktop/phormi_desktop/` | the product (see `desktop/README.md` for the module table) |
-| `desktop/tests/` | 106 checks: parity, browser behaviour, layout, settings, entry point |
+| `desktop/tests/` | 109 checks: parity, browser behaviour, layout, settings, entry point |
 | `desktop/PhormiDesktop.spec` | the PyInstaller build |
 | `desktop/build_exe.py` | suite → build → smoke → bundle, with the artifact's sha256 |
 | `desktop/assets/phormi.ico` | the `.exe` icon, generated from the shipping launcher PNG |

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Sequence
 
+from .notify import NO_DIALOG_VARIABLE
 from . import platform as platform_policy
 from . import policy, storage
 
@@ -219,6 +220,19 @@ def launcher_prefix() -> list[str]:
     return [sys.executable, "-m", "phormi_desktop"]
 
 
+def child_environment() -> dict[str, str]:
+    """The environment a spawned window inherits.
+
+    Carries :data:`phormi_desktop.notify.NO_DIALOG_VARIABLE`, because the child was started by a
+    window that is already on screen: its refusal belongs in the bar that asked for it, not in a
+    modal dialog stacked on top of that bar — and on a windowed ``.exe`` a dialog with nobody to
+    dismiss it is a hang rather than a message.
+    """
+    environment = dict(os.environ)
+    environment[NO_DIALOG_VARIABLE] = "1"
+    return environment
+
+
 def spawn(session: Session, command: Sequence[str], popen=None) -> bool:  # noqa: ARG001
     """Start another profile's process without waiting for it.
 
@@ -231,10 +245,12 @@ def spawn(session: Session, command: Sequence[str], popen=None) -> bool:  # noqa
     starter = popen or subprocess.Popen
     arguments = list(command)
     try:
+        environment = child_environment()
         if os.name == "nt":
-            starter(arguments, close_fds=True, creationflags=0x00000008)  # DETACHED_PROCESS
+            starter(arguments, close_fds=True, env=environment,
+                    creationflags=0x00000008)  # DETACHED_PROCESS
         else:
-            starter(arguments, close_fds=True, start_new_session=True)
+            starter(arguments, close_fds=True, env=environment, start_new_session=True)
         return True
     except OSError:
         return False

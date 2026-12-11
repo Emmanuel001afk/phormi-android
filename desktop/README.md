@@ -61,7 +61,7 @@ shape — a refusal is displayed exactly as it was worded.
 | `browser.py` | Tabs, navigation, environments, Ghost — written against an injectable `Backend`, so it is testable with no display. |
 | `layout.py` | Where the bar and the page sit. Arithmetic, so a test can check it without a screen. |
 | `chrome.py` | The chrome bar's HTML/CSS/JS, as one self-contained string. |
-| `notify.py` | How a sentence reaches the user when a windowed `.exe` has no console. |
+| `notify.py` | How a sentence reaches the user when a windowed `.exe` has no console — and how it knows when nobody is there to read one. |
 | `backend_pywebview.py` | The only module that imports `webview`. |
 | `__main__.py` | The entry point: resolve the webview, decide whether the process may start, create windows, run, then forget a private directory. |
 
@@ -113,7 +113,7 @@ python3 -m phormi_desktop --environment Work https://example.com
 python3 -m phormi_desktop --ghost                 # a private window, in its own process
 python3 -m phormi_desktop --capabilities          # what this system's webview can do
 python3 -m phormi_desktop --renderer wkwebview --ghost   # refuse, in WKWebView's words
-python3 -m unittest discover -s tests -t .        # 106 checks, no display needed
+python3 -m unittest discover -s tests -t .        # 109 checks, no display needed
 ```
 
 Profiles live under `%APPDATA%\Phormi\profiles\<Name>` on Windows,
@@ -131,7 +131,13 @@ python3 build_exe.py --zip      # suite, then PyInstaller, then smoke the built 
 ```
 
 `build_exe.py` has three stages, each of which can fail the build: the suite, PyInstaller with
-`PhormiDesktop.spec`, and a **smoke test of the built binary**. The smoke stage checks exit codes
+`PhormiDesktop.spec`, and a **smoke test of the built binary**. The smoke runner starts the binary
+with `PHORMI_NO_DIALOG=1`, because the binary is windowed and a build machine has nobody to click a
+dialog away: a report that cannot reach a console would otherwise open a modal message box and sit
+there until the timeout, and a hung check is indistinguishable from a slow one. The same variable is
+what a spawned profile window inherits, for the same reason from the other side — its answer belongs
+in the bar that asked for it, not stacked on top of it. The dialog path itself is tested with an
+injected presenter, which needs no screen and no person. The smoke stage checks exit codes
 and effects on disk, never printed text, because the `.exe` is windowed and has no stdout to read —
 a smoke test that greps a windowed binary's output is a smoke test that always passes. What it
 asserts is what the app promises: a private window is refused on `mshtml`, `wkwebview`, `qt` and

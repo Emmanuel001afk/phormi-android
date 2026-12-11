@@ -236,10 +236,13 @@ class PyWebViewBackend:
     def spawn(self, command: Sequence[str]) -> bool:
         arguments = list(command)
         try:
+            environment = session_module.child_environment()
             if os.name == "nt":
-                subprocess.Popen(arguments, close_fds=True, creationflags=DETACHED_PROCESS)
+                subprocess.Popen(arguments, close_fds=True, env=environment,
+                                 creationflags=DETACHED_PROCESS)
             else:
-                subprocess.Popen(arguments, close_fds=True, start_new_session=True)
+                subprocess.Popen(arguments, close_fds=True, env=environment,
+                                 start_new_session=True)
             return True
         except OSError:
             return False

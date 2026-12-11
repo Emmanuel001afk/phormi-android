@@ -9,6 +9,7 @@ paths of ``main`` run to a verdict without ever touching a display.
 from __future__ import annotations
 
 import io
+import os
 import sys
 import tempfile
 import unittest
@@ -32,10 +33,14 @@ class _RaisingStream:
 class NotifyTest(unittest.TestCase):
     def setUp(self) -> None:
         self.stdout, self.stderr = sys.stdout, sys.stderr
+        self.environ = dict(os.environ)
+        os.environ.pop(notify.NO_DIALOG_VARIABLE, None)
         self.shown: list[tuple[str, str, bool]] = []
 
     def tearDown(self) -> None:
         sys.stdout, sys.stderr = self.stdout, self.stderr
+        os.environ.clear()
+        os.environ.update(self.environ)
 
     def presenter(self, title: str, message: str, error: bool) -> None:
         self.shown.append((title, message, error))
@@ -101,6 +106,56 @@ class NotifyTest(unittest.TestCase):
             self.assertFalse(notify.report("message", True, presenter=broken))
         finally:
             sys.platform = original
+
+    def test_a_process_started_to_be_read_gets_no_dialog(self) -> None:
+        """A modal dialog with nobody to click it away is a hang, not a message.
+
+        This is what the build's smoke runner and a spawned profile window both say: they start a
+        process in order to read its exit code, so the report has to end at the exit code.
+        """
+        sys.stdout = sys.stderr = None
+        os.environ[notify.NO_DIALOG_VARIABLE] = "1"
+        original = sys.platform
+        sys.platform = "win32"
+        try:
+            reached = notify.report("A private window would log you out.", False,
+                                    presenter=self.presenter)
+        finally:
+            sys.platform = original
+        self.assertFalse(reached, "a suppressed report reached nobody, and says so")
+        self.assertEqual([], self.shown)
+
+    def test_a_disabled_variable_does_not_suppress_the_dialog(self) -> None:
+        """So an empty or switched-off value cannot silently take the dialog away from a user."""
+        sys.stdout = sys.stderr = None
+        original = sys.platform
+        sys.platform = "win32"
+        try:
+            for value in ("0", "false", "off", ""):
+                with self.subTest(value=value):
+                    self.shown.clear()
+                    os.environ[notify.NO_DIALOG_VARIABLE] = value
+                    notify.report("message", True, presenter=self.presenter)
+                    self.assertEqual(1, len(self.shown))
+        finally:
+            sys.platform = original
+
+    def test_a_spawned_window_is_told_there_is_no_dialog_to_click(self) -> None:
+        """The child of a window that is already on screen reports into that window, not over it."""
+        environment = session_module.child_environment()
+        self.assertEqual("1", environment[notify.NO_DIALOG_VARIABLE])
+        self.assertEqual(os.environ.get("PATH"), environment.get("PATH"),
+                         "the child keeps the rest of its environment")
+
+        started: dict[str, object] = {}
+
+        def popen(arguments, **kwargs):
+            started["arguments"] = arguments
+            started.update(kwargs)
+
+        session = session_module.parse_args(["--base-dir", tempfile.mkdtemp(prefix="phormi-env-")])
+        self.assertTrue(session_module.spawn(session, ["PhormiDesktop.exe", "--ghost"], popen=popen))
+        self.assertEqual("1", started["env"][notify.NO_DIALOG_VARIABLE])
 
     def test_the_dialog_is_only_offered_where_a_windowed_build_has_no_stdout(self) -> None:
         sys.stdout = sys.stderr = None

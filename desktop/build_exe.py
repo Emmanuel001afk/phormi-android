@@ -128,10 +128,22 @@ def present(path: Path, message: str) -> Callable[[], None]:
 
 
 def run(binary: Path, arguments: list[str], timeout: int = 180) -> int:
+    """Run one case and return its exit code.
+
+    The child is told there is no dialog to show, because a build machine has nobody to click it
+    away: the binary is windowed, so a report that cannot reach a console would otherwise open a
+    modal ``MessageBoxW`` and sit there until the timeout — and a hung check is indistinguishable
+    from a slow one. What is still proved is the verdict and its effect on disk, which is what the
+    smoke stage exists for; the dialog path itself is proved in ``tests/test_entry_point.py`` with
+    an injected presenter, which needs no screen and no person.
+    """
+    environment = dict(os.environ)
+    environment["PHORMI_NO_DIALOG"] = "1"
     completed = subprocess.run(
         [str(binary), *arguments],
         cwd=str(tempfile.gettempdir()),
         capture_output=True,
+        env=environment,
         timeout=timeout,
         check=False,
     )

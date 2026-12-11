@@ -386,7 +386,7 @@ evidence; `desktop/README.md` is the package.
 
 | What was true | What is true now |
 | --- | --- |
-| **A desktop replica existed only as a four-file prototype that could not be built anywhere** | `desktop/windows/Phormi.Desktop/` is a WinForms + WebView2 shell — five tabs, an address bar, no isolation — with no CI job that compiles it and no .NET toolchain in this repository's pipeline. `desktop/phormi_desktop/` is a full browser package with 106 checks that run headless, a PyInstaller spec, a build script that smokes the *built binary*, and a workflow that produces the `.exe`. The prototype stays in the tree as the Windows-native reference and the README says exactly what it lacks. |
+| **A desktop replica existed only as a four-file prototype that could not be built anywhere** | `desktop/windows/Phormi.Desktop/` is a WinForms + WebView2 shell — five tabs, an address bar, no isolation — with no CI job that compiles it and no .NET toolchain in this repository's pipeline. `desktop/phormi_desktop/` is a full browser package with 109 checks that run headless, a PyInstaller spec, a build script that smokes the *built binary*, and a workflow that produces the `.exe`. The prototype stays in the tree as the Windows-native reference and the README says exactly what it lacks. |
 | **The rules would have been retyped for a second platform, and would have drifted** | They are not retyped. `tools/policy_vectors/` holds **1,170 decisions in four tables generated from the shipping Kotlin** — `PhormiEnvironmentPolicy`, `PhormiGhostPolicy`, `PhormiTabOverview`, `PhormiSearchProviders`, `PhormiNavigation` — and two suites read the same files: `desktop/tests/test_policy_parity.py` asks the Python port, `app/src/test/java/com/uong/phormi/PhormiDesktopParityTest.kt` asks the Kotlin originals inside `testDebugUnitTest`. Change a rule on one side and one of the two goes red, which is the only thing that stops a generated table becoming documentation. |
 | **A second implementation could have searched somewhere the user never chose** | The engine table is ported whole, with `java.net.URLEncoder` reimplemented byte for byte (Java keeps `*` and escapes `~`; Python's quoter does the opposite), and the omnibox heuristic with it: `javascript:alert(1)`, `data:text/html,x` and `file:///etc/passwd` come back as searches, never navigations, so nothing but http and https can reach the webview. The stricter host test is pinned case by case — `version 1.5` is a phrase, `what.is` is a host, `192.168.0.1` is a phrase, `-lead.com` is a host. No engine URL appears anywhere outside `policy.py`; `tools/audit_desktop_exe.py` fails if one does. |
 | **The desktop's answer to "can you isolate storage" would have been guessed at** | It is read out of pywebview's own platform modules and pinned to the line it came from: WebView2 sets `props.UserDataFolder` and `props.set_IsInPrivateModeEnabled`, so it gets environments *and* honest private windows; WebKitGTK's `WebsiteDataManager(base_data_directory=…)` sits in an `if private_mode: … elif storage_path:` with `WebContext.new_ephemeral()`, so it gets both but never at once; WKWebView uses `WKWebsiteDataStore.defaultDataStore()` and its private mode clears every data type from that shared store, so it gets **neither** — a private window there would log the user out of their normal browsing, which is the exact failure the Ghost pass removed on Android. MSHTML reads neither setting, so it gets nothing. Qt and CEF carry their own Chromium and are never selected. An unknown renderer is the weakest case, not a guess. |
@@ -394,12 +394,13 @@ evidence; `desktop/README.md` is the package.
 | **Two profiles in one process would have been attempted** | They cannot exist: pywebview writes `private_mode` and `storage_path` into module state once per process, so **one window is one profile** — the desktop version of the phone's `:ghost` process split. A tab that belongs to another environment spawns that environment's process; a Ghost window spawns a private one, detached, so closing a browser does not take a private session with it. |
 | **A destructive flag could have been trusted because a dialog had already priced it** | `--close-and-delete` consults the shared delete plan *again* in the process that receives it, because a flag on a command line is not a decision: Default and Ghost stay undeletable even when something asks by hand. The packaged binary is smoke-tested on that exact point, and on the point that a refused private session creates nothing on disk. |
 | **User choices would have been deleted along with an environment** | The search engine and the standing new-tab environment live in `<base>/settings.json`, outside every profile directory — so deleting an environment does not delete them, and a private window can *read* them (a private search goes to the engine the user picked) without ever *writing* them, which `settings.write(…, private=True)` refuses rather than leaving to the caller's memory. |
+| **A refusal could have hung the build that was supposed to prove it** | The `.exe` is windowed, so a report that cannot reach a console opens the operating system's own dialog — right for a person and fatal for a runner: a modal message box with nobody to click it away sits until the job times out, and a hung check is indistinguishable from a slow one. `PHORMI_NO_DIALOG` lets a caller that started the process *in order to read its exit code* say so, and two do: the smoke runner, whose machine has no interactive desktop, and `session.spawn`, because a window started by a bar that is already on screen reports into that bar rather than stacking a dialog over it. The variable is read rather than the window station guessed at, since "is somebody watching this screen" is not a question a process can answer reliably — and a wrong guess in the unsafe direction is the worst failure available here. |
 | **A packaged binary would have been "verified" by reading its output** | It is verified by exit code and by effects on disk, because a smoke test that greps a windowed binary's output is a smoke test that always passes: 15 checks, including a private window refused on `mshtml`, `wkwebview`, `qt` and `cef` with nothing created, a profile deleted by its own process, and the default environment surviving a delete asked for by hand. A crash is neither a pass nor a refusal and is reported as such. `build_exe.py --skip-build` with no binary present exits non-zero, and CI asserts that it does, so the smoke stage cannot silently detach from the artifact. |
 
 New and changed tests: `desktop/tests/` — `test_policy_parity.py` (30 checks over the four vector
 tables), `test_browser.py` (57 checks over tabs, geometry, environments, deletes, Ghost, the
 settings file and the chrome-page state, against a recording backend in `fake_backend.py`),
-`test_entry_point.py` (19 checks over the flags, the refusals and the reporting fallbacks) — plus
+`test_entry_point.py` (22 checks over the flags, the refusals and the reporting fallbacks) — plus
 `PhormiDesktopParityTest.kt` (14 checks) on the Android side, all running on a plain JVM or a plain
 Python with no display, no webview and no packaging. `tools/audit_desktop_exe.py` is the twelfth
 audit and the only one that imports what it guards: it asks the capability map, the session, the
@@ -412,9 +413,11 @@ verified against the recording backend instead, and running the `.exe` on a real
 human step. The artifact is unsigned and there is no installer, so SmartScreen will warn; signing
 needs a certificate this repository does not have.
 
-**Teeth-tested against 47 injected defects**, all caught: every claim above was broken in the tree
+**Teeth-tested against 51 injected defects**, all caught: every claim above was broken in the tree
 — a bundled engine given capabilities, WKWebView claimed to be private, a renderer string
-misspelled, an unknown webview guessed at, a private session writing its tab list, a window created
+misspelled, an unknown webview guessed at, a suppressed report still offering a modal dialog, the smoke runner leaving that dialog switched
+on, a spawned window handed its parent's environment unchanged, a private session writing its tab
+list, a window created
 before the session was asked whether it may exist, a delete that stopped consulting the plan, the
 omnibox hard-coding an engine and then abandoning the shared navigation rule, a named environment
 started in private mode, MSHTML handed a folder it cannot read, a non-web target carried into a
@@ -434,14 +437,21 @@ both documents losing the sentences they are pinned on. Detection meant "not gre
 the suite failing — and the tree was restored byte-identically after each injection, verified with
 `filecmp` on every mutated path including the two that delete a file.
 
-Seven survivals in the first run were the guards' fault, not the injections', and all seven are
-matched in place now. Six were pins that matched a token *anywhere* in a file — the private
-directory's guard and the environment name's guard were both still named in a docstring after the
-call was deleted, `console=False` was still asserted in the spec's own prose after the flag became
-`console=True`, `run_suite()` still existed as a definition after the build stopped calling it,
+Six survivals in the first run were the guards' fault, not the injections', and all six are matched
+in place now: pins that matched a token *anywhere* in a file — the private directory's guard and the
+environment name's guard were both still named in a docstring after the call was deleted,
+`console=False` was still asserted in the spec's own prose after the flag became `console=True`,
+`run_suite()` still existed as a definition after the build stopped calling it,
 `actions/upload-artifact` still matched after the version was downgraded to one that does not exist,
-and the prototype section still named its folder after it stopped saying it is not what ships. The
-seventh was an injection that could not be applied at all: the corrupted-`café` case matched 33
-times in the vector table, so the runner now distinguishes "replace this one place" from "replace
-everywhere", and reports an anchor it could not find as loudly as a survivor — an injection that
-never ran is not a guard that held.
+and the prototype section still named its folder after it stopped saying it is not what ships. Two
+more injections could not be applied at all — the corrupted-`café` case matched 33 times in the
+vector table, the blinded Kotlin suite matched four — so the runner now distinguishes "replace this
+one place" from "replace everywhere", and reports an anchor it could not find as loudly as a
+survivor, because an injection that never ran is not a guard that held.
+
+A later round found one more of the same species, in a pin added *for* a survivor: the smoke
+runner's no-dialog promise was pinned by the variable's name, so setting it to `"0"` — one of
+`notify`'s off-values — passed the pin while leaving the dialog switched on. It is pinned by value
+now, and by order, because a promise set after the binary starts is a promise about nothing. That is
+the lesson these runs keep teaching: a pin on a name is a pin on a comment, and the only pins that
+hold are the ones matching the construct where it lives.

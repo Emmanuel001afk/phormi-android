@@ -457,6 +457,8 @@ require(chrome_source, "state.ghostReason",
 require(chrome_source, "#3659E3", "the chrome page must use the brand palette from colors.xml")
 
 # -----------------------------------------------------------------------------------------
+build_script = read(DESKTOP / "build_exe.py")
+
 # Reporting: a windowed .exe has no console, so a refusal needs somewhere to go.
 # -----------------------------------------------------------------------------------------
 
@@ -467,6 +469,31 @@ require(block(notify_source, "def report"), 'sys.platform != "win32"',
         "the dialog fallback is for the platform where a windowed build has no stdout")
 require(block(notify_source, "def writable"), "write",
         "a stream that exists but raises must count as no stream")
+require(notify_source, 'NO_DIALOG_VARIABLE = "PHORMI_NO_DIALOG"',
+        "a caller that reads the exit code must have a way to say there is nobody to click a dialog")
+require(block(notify_source, "def dialog_suppressed"), "os.environ.get",
+        "the dialog is suppressed by what the caller said, not by a guess at the window station")
+require(block(notify_source, "def report"), "dialog_suppressed()",
+        "a suppressed report must not offer a modal dialog: on a machine with nobody at the "
+        "keyboard that is a hang, not a message")
+require(block(session_source, "def child_environment"), "NO_DIALOG_VARIABLE",
+        "a spawned window must inherit the promise, or its refusal stacks a dialog on the bar "
+        "that asked for it")
+require(block(session_source, "def spawn"), "child_environment()",
+        "a spawned window must be started with the child environment")
+backend_source = read(PACKAGE / "backend_pywebview.py")
+require(block(backend_source, "def spawn"), "child_environment()",
+        "the backend's spawn must hand the child the same environment the session's does")
+run_block = block(build_script, "def run(")
+require(run_block, 'environment["PHORMI_NO_DIALOG"] = "1"',
+        "the smoke runner must tell the binary there is no dialog to show, because a CI machine "
+        "has nobody to click it away — and \"0\" is one of notify's off-values, so pinning the "
+        "variable's name alone would pass with the dialog left switched on")
+if run_block:
+    set_at = run_block.find('environment["PHORMI_NO_DIALOG"] = "1"')
+    run_at = run_block.find("subprocess.run(")
+    if set_at < 0 or run_at < 0 or set_at > run_at:
+        errors.append("the smoke runner must set the no-dialog promise before it starts the binary")
 require(block(main_source, "def take_renderer"), "del arguments",
         "--renderer must be taken out of the command line before it can reach a spawned window")
 
@@ -487,7 +514,6 @@ for banned in ("PyQt5", "PySide6", "PyGObject"):
     require(spec, banned, f"a bundled engine or toolkit ({banned}) must be excluded from the build")
 forbid(spec, "onefile=False", "the deliverable is one file, not a folder of DLLs")
 
-build_script = read(DESKTOP / "build_exe.py")
 main_block = block(build_script, "def main()")
 require(main_block, "= run_suite()",
         "the build script must run the suite before packaging — a definition in the file is not "
