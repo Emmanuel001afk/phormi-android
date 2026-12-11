@@ -593,6 +593,9 @@ require(smoke_block, "return asked, len(cases), failures",
 require(smoke_block, "smoke asked {asked} of {len(cases)} cases",
         "the stage must state its verdict in a single annotation: a step keeps only its first ten, "
         "so a verdict emitted after fifteen per-case notices is the first thing dropped")
+require(build_script, "smoke was skipped here, so this stage checked nothing",
+        "a stage that did not smoke must not report a smoke count: '0 smoke checks passed' reads as "
+        "a binary that failed every check rather than one that was never asked")
 require(build_script, "if smoked < planned:",
         "a stage that asked fewer questions than it planned must not report success, even when "
         "nothing failed")

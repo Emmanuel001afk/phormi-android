@@ -485,7 +485,14 @@ def main() -> int:
     if arguments.zip:
         make_zip(binary, digest)
 
-    say(f"::notice::PhormiDesktop built, {smoked} smoke checks passed, sha256 {digest[:16]}…")
+    # A report must not claim a count for work it did not do. Two of the CI stages build and bundle
+    # without smoking, and "0 smoke checks passed" from those reads as a binary that failed fifteen
+    # times rather than one that was never asked.
+    if arguments.skip_smoke:
+        checked = "smoke was skipped here, so this stage checked nothing"
+    else:
+        checked = f"{smoked} of {planned} smoke checks passed"
+    annotate("notice", f"PhormiDesktop built, {checked}, sha256 {digest[:16]}…")
     return 0
 
 
