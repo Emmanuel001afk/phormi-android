@@ -587,14 +587,23 @@ if smoke_block.count("elapsed:.1f") < 2:
     errors.append("both the passing and the failing smoke report must say how long the binary took")
 require(smoke_block, "no verdict in",
         "a case that runs out of budget must say so in words, not as a bare timeout")
+require(smoke_block, "return asked, len(cases), failures",
+        "the smoke stage must report both what it asked and what it planned: either number alone "
+        "lets a stage that stopped early read as a stage that finished")
+require(smoke_block, "smoke asked {asked} of {len(cases)} cases",
+        "the stage must state its verdict in a single annotation: a step keeps only its first ten, "
+        "so a verdict emitted after fifteen per-case notices is the first thing dropped")
+require(build_script, "if smoked < planned:",
+        "a stage that asked fewer questions than it planned must not report success, even when "
+        "nothing failed")
+forbid_code(smoke_block, 'annotate("notice", f"{case.name}',
+            "a per-case success notice must not be an annotation: a step keeps only its first ten, "
+            "so the chatter crowds out the summary that carries the verdict")
 require(smoke_block, "it said",
         "a wrong verdict must carry what the binary printed: a crash that happens to exit 1 is "
         "indistinguishable from a refusal otherwise")
 require(smoke_block, "if streak >= TIMEOUT_STREAK_LIMIT:",
         "the smoke stage must stop asking after a streak of cases that never answered")
-require(smoke_block, "return asked, failures",
-        "the smoke stage must report how many cases it asked, not how many it planned: reporting "
-        "the plan when it stopped early reads as 'the rest passed'")
 require(run_block, 'environment["PHORMI_NO_DIALOG"] = "1"',
         "the smoke runner must tell the binary there is no dialog to show, because a CI machine "
         "has nobody to click it away — and \"0\" is one of notify's off-values, so pinning the "

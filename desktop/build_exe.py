@@ -305,7 +305,7 @@ def run(binary: Path, arguments: list[str], timeout: int = CASE_TIMEOUT) -> tupl
     return code, elapsed, ((out or "") + (err or "")).strip()
 
 
-def smoke(binary: Path) -> tuple[int, int]:
+def smoke(binary: Path) -> tuple[int, int, int]:
     """Ask the built binary to be each webview, and check the verdict and the disk."""
     root = Path(tempfile.mkdtemp(prefix="phormi-smoke-"))
     cases: list[Smoke] = []
@@ -396,7 +396,10 @@ def smoke(binary: Path) -> tuple[int, int]:
                 continue
             if case.check is not None:
                 case.check()
-            annotate("notice", f"{case.name} ({elapsed:.1f}s)")
+            # To the log rather than to an annotation: a step keeps only its first ten, so a
+            # per-case success notice crowds out the summary that says whether the artifact is any
+            # good. Failures are annotated, because those are what someone is going to look for.
+            say(f"PASS {case.name} ({elapsed:.1f}s)")
         except AssertionError as error:
             streak = 0
             failures += 1
@@ -413,9 +416,10 @@ def smoke(binary: Path) -> tuple[int, int]:
                 break
     say(f"smoke took {time.monotonic() - smoke_started:.1f}s for {asked} of {len(cases)} cases")
     shutil.rmtree(root, ignore_errors=True)
-    # How many were asked, not how many were planned: reporting the plan when the stage stopped
-    # early reads as "the rest passed", which is the one thing a build log must never imply.
-    return asked, failures
+    # Both numbers go out. Reporting only the plan reads as "the rest passed" when the stage stopped
+    # early; reporting only what was asked hides that it stopped early at all.
+    annotate("notice", f"smoke asked {asked} of {len(cases)} cases, {asked - failures} passed")
+    return asked, len(cases), failures
 
 
 # -------------------------------------------------------------------------------- packaging ---
@@ -461,12 +465,21 @@ def main() -> int:
     binary = build(arguments.skip_build, required=needed)
     digest = describe(binary) if needed or binary.is_file() else ""
 
-    smoked = failures = 0
+    smoked = planned = failures = 0
     if not arguments.skip_smoke:
-        smoked, failures = smoke(binary)
-        say(f"smoke: ran={smoked} failed={failures}")
+        smoked, planned, failures = smoke(binary)
+        say(f"smoke: ran={smoked} of {planned} failed={failures}")
         if failures:
             say("::error::the built binary did not behave the way the rules say it must")
+            return 1
+        if smoked < planned:
+            # Nothing failed and the stage still did not ask everything it planned. Today only the
+            # timeout streak can do that and it always counts failures, so this cannot fire — which
+            # is exactly why it is here: a stage that quietly asks fewer questions than it planned
+            # must never be able to report success.
+            annotate("error",
+                     f"the smoke stage asked {smoked} of {planned} cases and reported no failure, "
+                     "which is not a result")
             return 1
 
     if arguments.zip:

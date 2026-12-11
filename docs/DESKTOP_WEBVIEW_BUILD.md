@@ -183,6 +183,28 @@ delete plan again rather than trusting the command line, and a *flag is not a de
 and Ghost stay undeletable even when something asks for them by hand. This was verified by
 injecting the defect (removing the plan check) and watching two smoke checks go red.
 
+### A step keeps its first ten annotations, so the verdict cannot come last
+
+The green run proved the cap as surely as the red ones did. The smoke step emitted eighteen
+annotations and ten came back — the first ten in emission order. Gone were the last seven case
+verdicts and the summary line that says whether the artifact is any good. The ten that survived were
+the least useful ones, and the one anyone would have looked for was the first thing dropped.
+
+So the annotation channel carries the verdict and the failures, and nothing else:
+
+| what | where | why |
+| --- | --- | --- |
+| a case that passed, and how long it took | job log | nobody reads a green build's log, and the log has no limit |
+| a case that failed, with what the binary said | annotation, `error` | this is what someone comes looking for |
+| the stage's verdict: asked N of M, P passed | annotation, `notice` | one line, emitted once, always inside the cap |
+| the artifact's size and digest | annotation, `notice` | the thing that was actually built |
+
+Eighteen became four. And since a stage can now be read as complete when it is not, `smoke` returns
+what it **asked** *and* what it **planned**, and `main` fails the build if the first is smaller than
+the second while nothing failed. Only the timeout streak can do that today, and it always counts
+failures — which is exactly why the check is there: a stage that quietly asks fewer questions than it
+planned must never be able to report success.
+
 ### The script a packager runs is not the package
 
 This is what the binary was actually failing on, and it is invisible from the source tree.
@@ -235,6 +257,8 @@ diagnosed. Annotations come back through the ordinary API. So the sentences that
 — the artifact's size and digest, each case's verdict and duration, the last thing a binary printed
 before it stopped answering — are emitted as annotations rather than only written to the log. A
 build whose only explanation sits behind an unreachable URL has no explanation.
+
+It has a limit, and the limit is small: see below. But it is still the only channel that worked.
 
 That mattered immediately. With the stages bounded and named, the smoke step failed in thirty
 minutes instead of six hours and said why: five cases in a row burned their entire 300 s budget, and
