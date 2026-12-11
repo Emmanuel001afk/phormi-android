@@ -63,7 +63,8 @@ shape — a refusal is displayed exactly as it was worded.
 | `chrome.py` | The chrome bar's HTML/CSS/JS, as one self-contained string. |
 | `notify.py` | How a sentence reaches the user when a windowed `.exe` has no console — and how it knows when nobody is there to read one. |
 | `backend_pywebview.py` | The only module that imports `webview`. |
-| `__main__.py` | The entry point: resolve the webview, decide whether the process may start, create windows, run, then forget a private directory. |
+| `launcher.py` | The entry point **of the `.exe` only**. A packager runs the script it is given with no parent package, so the package's own `__main__.py` cannot be that script: its relative imports would fail inside the bundle while working everywhere else. This imports the package by name and catches a failure to import it at all. |
+| `__main__.py` | The entry point of `python -m phormi_desktop`: resolve the webview, decide whether the process may start, create windows, run, then forget a private directory. |
 
 Everything that decides anything is importable without a display, which is why the suite runs on a
 headless CI job.
@@ -113,7 +114,7 @@ python3 -m phormi_desktop --environment Work https://example.com
 python3 -m phormi_desktop --ghost                 # a private window, in its own process
 python3 -m phormi_desktop --capabilities          # what this system's webview can do
 python3 -m phormi_desktop --renderer wkwebview --ghost   # refuse, in WKWebView's words
-python3 -m unittest discover -s tests -t .        # 111 checks, no display needed
+python3 -m unittest discover -s tests -t .        # 115 checks, no display needed
 ```
 
 Profiles live under `%APPDATA%\Phormi\profiles\<Name>` on Windows,

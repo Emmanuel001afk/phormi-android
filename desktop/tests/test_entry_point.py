@@ -10,14 +10,37 @@ from __future__ import annotations
 
 import io
 import os
+import runpy
 import sys
+import atexit
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+_SCRATCH: list[str] = []
+
+
+def scratch(prefix: str) -> str:
+    """A temp directory that is removed when the interpreter leaves, not left behind.
+
+    Each test here needs a profile root, and a root nobody removes is a directory that stays. They
+    add up: ext4 refuses to create another subdirectory once a parent holds 65 000 of them, and
+    every later ``mkdtemp`` then fails with ``OSError: Too many links`` — which looks exactly like a
+    broken audit and a broken suite while nothing is wrong with either.
+    """
+    path = tempfile.mkdtemp(prefix=prefix)
+    _SCRATCH.append(path)
+    atexit.register(shutil.rmtree, path, True)
+    return path
+
+
 from phormi_desktop import __main__ as entry, notify, persistence, policy, session as session_module, storage  # noqa: E402
+import launcher  # noqa: E402  - the packaged entry point, which lives outside the package
+
+_SENTINEL = object()
 
 
 class _RaisingStream:
@@ -153,7 +176,7 @@ class NotifyTest(unittest.TestCase):
             started["arguments"] = arguments
             started.update(kwargs)
 
-        session = session_module.parse_args(["--base-dir", tempfile.mkdtemp(prefix="phormi-env-")])
+        session = session_module.parse_args(["--base-dir", scratch("phormi-env-")])
         self.assertTrue(session_module.spawn(session, ["PhormiDesktop.exe", "--ghost"], popen=popen))
         self.assertEqual("1", started["env"][notify.NO_DIALOG_VARIABLE])
 
@@ -170,7 +193,7 @@ class NotifyTest(unittest.TestCase):
 
 class EntryPointTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.base = tempfile.mkdtemp(prefix="phormi-entry-")
+        self.base = scratch("phormi-entry-")
         self.stdout, self.stderr = sys.stdout, sys.stderr
         sys.stdout = io.StringIO()
         sys.stderr = io.StringIO()
@@ -283,6 +306,47 @@ class EntryPointTest(unittest.TestCase):
         self.assertEqual(["--environment", "Work", "--url", "https://x.example"], arguments)
         self.assertNotIn("--renderer", session_module.command_line(
             session_module.parse_args(arguments, renderer="mshtml"), environment="Play"))
+
+    def test_the_package_cannot_be_run_as_a_script_so_a_bundle_must_not_be_pointed_at_it(self) -> None:
+        """The packaged binary's whole failure, reproduced here on any platform in milliseconds.
+
+        A packager runs the script it is given as a top-level module with no parent package, which
+        is what ``runpy.run_path`` does too — and the package's own ``__main__.py`` starts with
+        relative imports, so it cannot survive that. Three CI cycles were spent on a Windows runner
+        finding out what this test states in one line.
+        """
+        package_main = Path(entry.__file__).with_name("__main__.py")
+        with self.assertRaises(ImportError) as caught:
+            runpy.run_path(str(package_main), run_name="__main__")
+        self.assertIn("no known parent package", str(caught.exception))
+
+    def test_the_frozen_entry_point_is_the_launcher_and_not_the_package(self) -> None:
+        spec = (Path(entry.__file__).resolve().parents[1] / "PhormiDesktop.spec").read_text(encoding="utf-8")
+        self.assertIn('os.path.join(HERE, "launcher.py")', spec)
+        self.assertNotIn('"phormi_desktop", "__main__.py"', spec)
+
+    def test_the_launcher_answers_the_same_questions_the_module_does(self) -> None:
+        """The frozen entry point must not be a second, weaker way in."""
+        self.assertEqual(0, launcher.run_argv(["--version"]))
+        self.assertEqual(0, launcher.run_argv(["--capabilities", "--renderer", "edgechromium"]))
+        self.assertEqual(1, launcher.run_argv(
+            ["--renderer", "wkwebview", "--ghost", "--base-dir", scratch("phormi-launcher-")]))
+
+    def test_the_launcher_reports_a_package_that_fails_to_import_at_all(self) -> None:
+        """A windowed build has no console for a traceback, and the packager's own fallback is a
+        dialog that waits for a person — so the launcher must be the frame that catches this. It
+        cannot live in the module that failed to import."""
+        saved = sys.modules.get("phormi_desktop.__main__", _SENTINEL)
+        sys.modules["phormi_desktop.__main__"] = None  # makes the import raise ImportError
+        try:
+            code = launcher.main()
+        finally:
+            if saved is _SENTINEL:
+                sys.modules.pop("phormi_desktop.__main__", None)
+            else:
+                sys.modules["phormi_desktop.__main__"] = saved
+        self.assertEqual(1, code)
+        self.assertIn("could not start", self.printed())
 
     def test_an_error_nothing_caught_becomes_a_sentence_and_not_a_traceback(self) -> None:
         """A windowed build has nowhere to print a traceback, and the packager's fallback for one

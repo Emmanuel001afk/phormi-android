@@ -14,8 +14,10 @@ kept but gutted, which is the harder thing to notice in review.
 """
 from __future__ import annotations
 
+import atexit
 import json
 import re
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -304,6 +306,7 @@ except Exception as exc:  # pragma: no cover
 
 if session_module is not None:
     base = tempfile.mkdtemp(prefix="phormi-audit-")
+    atexit.register(shutil.rmtree, base, True)
     for renderer, private in (("edgechromium", True), ("gtkwebkit2", True),
                               ("wkwebview", False), ("mshtml", False), (None, False)):
         ghost = session_module.parse_args(
@@ -378,6 +381,7 @@ elif ghost_at > write_at:
 
 if settings_module is not None:
     base = tempfile.mkdtemp(prefix="phormi-audit-settings-")
+    atexit.register(shutil.rmtree, base, True)
     settings_module.write(base, settings_module.Settings(search_engine="Mojeek"))
     if settings_module.read(base).search_engine != "Mojeek":
         errors.append("settings did not survive a write")
@@ -414,6 +418,7 @@ forbid(block(browser_source, "def on_window_closing"), "storage.forget",
 
 if storage_module is not None:
     base = tempfile.mkdtemp(prefix="phormi-audit-storage-")
+    atexit.register(shutil.rmtree, base, True)
     if storage_module.ghost_folder(base) != policy_module.private_data_directory(base, "ghost"):
         errors.append("ghost_folder must be the shared policy's answer, not a local path join")
     if storage_module.forget(None).ok:
@@ -436,6 +441,7 @@ if environment_folder_block:
         errors.append("an environment folder is built before its name is refused")
 if storage_module is not None:
     base = tempfile.mkdtemp(prefix="phormi-audit-names-")
+    atexit.register(shutil.rmtree, base, True)
     for name in ("../escape", "a/b", "a\\b", "a:b", 'a"b', "", "  "):
         try:
             storage_module.environment_folder(base, name)
@@ -642,6 +648,60 @@ require(spec, 'collect_submodules("webview")',
 require(spec, 'collect_data_files("webview")',
         "pywebview's injected JavaScript and interop assemblies must ship in the bundle")
 require(spec, "phormi.ico", "the .exe should carry the app icon")
+# A guard that fails for a reason other than the code is worse than no guard at all: these tools
+# each make temp directories, and 65 006 of them accumulated in one session until ext4 refused to
+# create another subdirectory — after which the audit reported failure and the suite reported 70
+# errors with nothing wrong in either. So the cleanup is pinned, not left to habit.
+for test_name, minimum in (("test_browser.py", 6), ("test_entry_point.py", 3)):
+    source = (DESKTOP / "tests" / test_name).read_text(encoding="utf-8")
+    require(source, "def scratch(prefix: str)",
+            f"{test_name} must make its temp directories through one helper that reclaims them")
+    require(source, "atexit.register(" + "shutil.rmtree, path, True)",
+            f"{test_name}'s temp directories must be removed when the interpreter leaves")
+    if source.count("scratch(") - 1 < minimum:
+        errors.append(f"{test_name} makes fewer than {minimum} reclaimed temp directories")
+    # The helper itself is the one place allowed to call mkdtemp, so take it out before forbidding.
+    forbid_code(source.replace("path = tempfile.mkdtemp(prefix=prefix)", ""),
+                "tempfile.mkdtemp(",
+                f"{test_name} creates a temp directory that nothing reclaims")
+# Assembled from two pieces, so these pins cannot satisfy themselves: a needle that appears intact
+# in the file it scans is found by the line that looks for it, and the guard then passes whatever is
+# done to the code it is guarding. The audit scans its own source here, and it also quotes this
+# needle while pinning the test files -- so both quotes are split, or the second one keeps the
+# first one satisfied no matter what is done to the cleanup.
+RECLAIM = "atexit.register(" + "shutil.rmtree"
+for tool_name in ("audit_desktop_exe.py", "teeth_desktop_exe.py"):
+    tool = (ROOT / "tools" / tool_name).read_text(encoding="utf-8")
+    require(tool, RECLAIM,
+            f"{tool_name} must remove the temp directories it makes, or running it repeatedly "
+            "eventually breaks the filesystem underneath every later run")
+
+launcher = (DESKTOP / "launcher.py").read_text(encoding="utf-8")
+require(launcher, "from phormi_desktop.__main__ import run",
+        "the frozen entry point must import the package by name: a packager runs the script it is "
+        "given as a top-level module with no parent package, so a relative import inside the "
+        "package cannot work frozen however well it works unfrozen")
+forbid_code(launcher, "from . import",
+            "the launcher lives outside the package on purpose; a relative import in it fails the "
+            "same way, and would fail only in the bundle")
+require(launcher, "except BaseException",
+        "the launcher must catch a failure to import the package at all: the frame that reports an "
+        "import error cannot live in the module that failed to import, and in a windowed build an "
+        "unhandled exception has nowhere to go but the packager's dialog")
+require(launcher, "sys.stderr.write",
+        "a windowed build has no console, but stderr still reaches whoever launched it, and the "
+        "smoke runner captures exactly that")
+require(launcher, "def run_argv(",
+        "a test cannot set the command line of a packaged process on another machine, so the "
+        "launcher needs a seam that takes argv explicitly")
+require(spec, 'os.path.join(HERE, "launcher.py")',
+        "the bundle must be built from the launcher, not from the package's own __main__.py")
+forbid_code(spec, '"phormi_desktop", "__main__.py"',
+            "pointing Analysis at the package's __main__.py is the defect itself: it runs with no "
+            "parent package and its first relative import fails, so the binary answers nothing")
+require(spec, 'collect_submodules("phormi_desktop")',
+        "the app's own modules must be collected, not left to whatever the analysis happens to "
+        "follow: a module missed here is a second ImportError of the same kind, in the bundle only")
 require(spec, "disable_windowed_traceback=True",
         "a windowed build must not answer an unhandled exception with a modal dialog: on a machine "
         "with nobody at the keyboard that is a hang, and it is not declineable from outside because "
@@ -693,6 +753,13 @@ else:
             "design — so without it the step reports failure for passing. Pinned as the two "
             "lines together: a bare exit 0 also ends the negative check, so a pin on "
             "either alone is satisfied by the other")
+    require(workflow, "python launcher.py --version",
+            "the control must ask the script the packager actually freezes: `python -m "
+            "phormi_desktop` proves the package imports, which was never the failure")
+    forbid_code(workflow, "python -m phormi_desktop",
+                "the control step asking the module instead of the launcher is how a defect that "
+                "only exists in the frozen entry point goes unasked. forbid_code rather than "
+                "forbid, because the step's own comment explains the ban and would match it")
     require(workflow, "the unfrozen source did not answer",
             "the control step must assert what the unfrozen source answered, not print it: a "
             "control that ends on a refusal exits 1 by design, so it looks failed either way")

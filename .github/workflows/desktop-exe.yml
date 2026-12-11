@@ -117,16 +117,18 @@ jobs:
         run: |
           $env:PHORMI_NO_DIALOG = "1"
           cd desktop
+          # The launcher, because that is the script the packager freezes: asking
+          # `python -m phormi_desktop` proves the package imports, which was never in doubt.
           # Asserted rather than printed, and annotated rather than only logged: a control that
           # merely prints its exit codes cannot be read from anywhere but the job log, and one that
           # ends on a refusal exits 1 by design -- so it would look failed whether it worked or not.
-          python -m phormi_desktop --version
+          python launcher.py --version
           $version = $LASTEXITCODE
           Write-Output "::notice::unfrozen --version exit $version"
-          python -m phormi_desktop --capabilities --renderer edgechromium
+          python launcher.py --capabilities --renderer edgechromium
           $caps = $LASTEXITCODE
           Write-Output "::notice::unfrozen --capabilities exit $caps"
-          python -m phormi_desktop --renderer wkwebview --ghost --base-dir "$env:RUNNER_TEMP/control"
+          python launcher.py --renderer wkwebview --ghost --base-dir "$env:RUNNER_TEMP/control"
           $ghost = $LASTEXITCODE
           Write-Output "::notice::unfrozen private refusal exit $ghost, where 1 is the right answer"
           if ($version -ne 0 -or $caps -ne 0 -or $ghost -ne 1) {

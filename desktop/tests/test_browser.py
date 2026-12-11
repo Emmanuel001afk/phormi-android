@@ -9,11 +9,30 @@ before it costs it.
 from __future__ import annotations
 
 import sys
+import atexit
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+_SCRATCH: list[str] = []
+
+
+def scratch(prefix: str) -> str:
+    """A temp directory that is removed when the interpreter leaves, not left behind.
+
+    Each test here needs a profile root, and a root nobody removes is a directory that stays. They
+    add up: ext4 refuses to create another subdirectory once a parent holds 65 000 of them, and
+    every later ``mkdtemp`` then fails with ``OSError: Too many links`` — which looks exactly like a
+    broken audit and a broken suite while nothing is wrong with either.
+    """
+    path = tempfile.mkdtemp(prefix=prefix)
+    _SCRATCH.append(path)
+    atexit.register(shutil.rmtree, path, True)
+    return path
+
 
 from tests.fake_backend import FakeBackend  # noqa: E402
 from phormi_desktop import browser, layout, persistence, policy, session as session_module, settings, storage  # noqa: E402
@@ -24,7 +43,7 @@ WINDOWS = {"APPDATA": "C:/Users/test/AppData/Roaming"}
 def make(renderer: str = "edgechromium", ghost: bool = False, urls=(), base: str | None = None,
          flags=()) -> tuple[FakeBackend, browser.Browser, str]:
     """A browser over a temp profile root, with a renderer the test chooses."""
-    base_dir = base or tempfile.mkdtemp(prefix="phormi-test-")
+    base_dir = base or scratch("phormi-test-")
     arguments: list[str] = []
     if ghost:
         arguments.append(session_module.GHOST_FLAG)
@@ -121,7 +140,7 @@ class StartUpTest(unittest.TestCase):
         self.assertEqual(browser.START_PAGE, app.tabs[0].url)
 
     def test_a_restored_window_comes_back_to_what_was_open(self) -> None:
-        base = tempfile.mkdtemp(prefix="phormi-restore-")
+        base = scratch("phormi-restore-")
         backend, app, _ = make(base=base)
         app.start()
         app.navigate(app.tabs[0].tab_id, "https://example.com/kept")
@@ -171,7 +190,7 @@ class StartUpTest(unittest.TestCase):
         self.assertIn(browser.START_PAGE, backend.spawned[0])
 
     def test_each_environment_writes_into_its_own_directory(self) -> None:
-        base = tempfile.mkdtemp(prefix="phormi-envs-")
+        base = scratch("phormi-envs-")
         for name in ("Default", "Work"):
             backend, app, _ = make(base=base)
             app.session = session_module.parse_args(
@@ -304,7 +323,7 @@ class EnvironmentTest(unittest.TestCase):
 
 class DeleteTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.base = tempfile.mkdtemp(prefix="phormi-delete-")
+        self.base = scratch("phormi-delete-")
 
     def _with_tabs(self, name: str, count: int) -> str:
         folder = storage.environment_folder(self.base, name)
@@ -401,7 +420,7 @@ class DeleteTest(unittest.TestCase):
 
 class GhostTest(unittest.TestCase):
     def setUp(self) -> None:
-        self.base = tempfile.mkdtemp(prefix="phormi-ghost-")
+        self.base = scratch("phormi-ghost-")
 
     def test_a_private_session_runs_in_private_with_its_own_directory(self) -> None:
         backend, app, _ = make(base=self.base, ghost=True)
@@ -546,7 +565,7 @@ class SettingsTest(unittest.TestCase):
     """The choices that belong to the user, not to one profile."""
 
     def setUp(self) -> None:
-        self.base = tempfile.mkdtemp(prefix="phormi-settings-")
+        self.base = scratch("phormi-settings-")
 
     def test_a_choice_made_in_one_window_is_the_choice_another_window_reads(self) -> None:
         backend, first, _ = make(base=self.base)

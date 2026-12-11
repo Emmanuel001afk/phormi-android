@@ -26,6 +26,7 @@ silently did nothing, and one of them was covering the rule it was written for.
 from __future__ import annotations
 
 import argparse
+import atexit
 import filecmp
 import shutil
 import subprocess
@@ -266,12 +267,50 @@ INJECTIONS: list[tuple] = [
      "desktop/build_exe.py",
      '                                  + (f"it said: {said[-900:]}" if said else "it said nothing"))',
      "                                  )"),
+    ("the bundle is built from the package's own __main__",
+     "desktop/PhormiDesktop.spec",
+     'os.path.join(HERE, "launcher.py")',
+     'os.path.join(HERE, "phormi_desktop", "__main__.py")'),
+    ("the app's own modules are left to whatever the analysis follows",
+     "desktop/PhormiDesktop.spec",
+     'collect_submodules("phormi_desktop") + ',
+     ""),
+    ("the launcher imports the package relatively",
+     "desktop/launcher.py",
+     "from phormi_desktop.__main__ import run",
+     "from .__main__ import run"),
+    ("the launcher lets a failure to import escape",
+     "desktop/launcher.py",
+     "except BaseException as exc:",
+     "except ValueError as exc:"),
+    ("the launcher does not say it could not start",
+     "desktop/launcher.py",
+     'sys.stderr.write(f"PhormiDesktop could not start: {exc!r}',
+     'sys.stderr.write(f"PhormiDesktop started: {exc!r}'),
+    ("the control asks the module rather than the frozen entry point",
+     ".github/workflows/desktop-exe.yml",
+     "python launcher.py",
+     "python -m phormi_desktop",
+     True),
+    ("a test leaves its profile root behind",
+     "desktop/tests/test_browser.py",
+     "atexit.register(shutil.rmtree, path, True)",
+     "pass"),
+    ("a test makes a temp directory nothing reclaims",
+     "desktop/tests/test_browser.py",
+     'scratch("phormi-test-")',
+     'tempfile.mkdtemp(prefix="phormi-test-")'),
+    ("a tool leaves the temp directories it made",
+     "tools/audit_desktop_exe.py",
+     "atexit.register(shutil.rmtree, base, True)",
+     "pass",
+     True),
     ("the .exe grows a console",
      "desktop/PhormiDesktop.spec",
      "console=False,", "console=True,"),
     ("the platform modules are left out of the bundle",
      "desktop/PhormiDesktop.spec",
-     'hiddenimports = collect_submodules("webview") + [',
+     'hiddenimports = collect_submodules("webview") + collect_submodules("phormi_desktop") + [',
      "hiddenimports = ["),
     ("a bundled engine is allowed back into the bundle",
      "desktop/PhormiDesktop.spec",
@@ -409,6 +448,7 @@ def main() -> int:
 
     paths = {injection[1] for injection in INJECTIONS}
     store = Path(tempfile.mkdtemp(prefix="phormi-teeth-"))
+    atexit.register(shutil.rmtree, str(store), True)
     backup(paths, store)
 
     survivors: list[str] = []

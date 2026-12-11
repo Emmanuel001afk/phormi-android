@@ -24,6 +24,11 @@ Excludes  Qt, GTK, Tk and anything numeric: a bundled browser engine or UI toolk
 stdout — a refusal the user cannot read is indistinguishable from a crash. The consequence for CI
 is that the packaged binary is smoke-tested by exit code and by what it did to the filesystem,
 never by what it printed; see ``build_exe.py``.
+
+The script handed to ``Analysis`` is ``launcher.py`` rather than ``phormi_desktop/__main__.py``.
+PyInstaller runs it as a top-level module with no parent package, so the package's own relative
+imports would fail inside the bundle while working perfectly outside it — the packaged binary would
+answer nothing at all, not even ``--version``, and would look hung rather than broken.
 """
 
 import os
@@ -34,7 +39,7 @@ HERE = os.path.abspath(SPECPATH)
 ICON = os.path.join(HERE, "assets", "phormi.ico")
 
 datas = collect_data_files("webview")
-hiddenimports = collect_submodules("webview") + [
+hiddenimports = collect_submodules("webview") + collect_submodules("phormi_desktop") + [
     "clr",
     "pythonnet",
     "proxy_tools",
@@ -43,7 +48,10 @@ hiddenimports = collect_submodules("webview") + [
 ]
 
 analysis = Analysis(
-    [os.path.join(HERE, "phormi_desktop", "__main__.py")],
+    # launcher.py, and not the package's own __main__.py: a packager runs the script it is given
+    # as a top-level module with no parent package, so the package's relative imports cannot work
+    # inside the bundle however well they work outside it. See desktop/launcher.py.
+    [os.path.join(HERE, "launcher.py")],
     pathex=[HERE],
     binaries=[],
     datas=datas,

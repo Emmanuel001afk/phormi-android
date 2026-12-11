@@ -183,6 +183,35 @@ delete plan again rather than trusting the command line, and a *flag is not a de
 and Ghost stay undeletable even when something asks for them by hand. This was verified by
 injecting the defect (removing the plan check) and watching two smoke checks go red.
 
+### The script a packager runs is not the package
+
+This is what the binary was actually failing on, and it is invisible from the source tree.
+
+PyInstaller runs the script named in `Analysis` as a **top-level module with no parent package**.
+Pointed at `phormi_desktop/__main__.py`, that makes the package's first relative import impossible:
+
+    ImportError: attempted relative import with no known parent package
+
+The package is correct. `python -m phormi_desktop` works, the 115 tests pass, and the control step
+answers all three questions on the runner — because none of those run `__main__.py` as a script. Only
+the bundle does. So the packaged binary answered nothing at all, not even `--version`, while every
+other way of asking the same question worked.
+
+The fix is `desktop/launcher.py`, a four-line entry script that lives *outside* the package and
+imports it by name. Making `__main__.py` use absolute imports instead was the wrong shape: the frame
+that reports a failure to import the package cannot live in the module that failed to import, so the
+launcher catches that too, writes it to stderr where the smoke runner will find it, and exits 1.
+
+And the whole defect is reproducible on any platform in milliseconds, without a packager:
+
+```console
+$ python3 phormi_desktop/__main__.py --version
+ImportError: attempted relative import with no known parent package
+```
+
+which is what `runpy.run_path` does in `test_entry_point.py`. Three CI cycles on a Windows runner
+found what one test states in a line.
+
 ### The packager has a dialog of its own
 
 `console=False` is not the only place a windowed build decides to speak to a person.
@@ -264,7 +293,7 @@ does the opposite — which is why the table includes `a*b~c`.
 
 `.github/workflows/desktop-exe.yml`:
 
-- **`desktop-rules` (ubuntu-latest)** — `tools/audit_desktop_exe.py`, then the 111-check desktop
+- **`desktop-rules` (ubuntu-latest)** — `tools/audit_desktop_exe.py`, then the 115-check desktop
   suite, then a negative check that `build_exe.py --skip-build` *fails* when there is no binary to
   smoke (so the smoke stage cannot silently detach from the artifact).
 - **`windows-exe` (windows-latest)** — installs pywebview + pythonnet + PyInstaller, audits again,
@@ -296,7 +325,8 @@ does not have.
 | Path | What it is |
 | --- | --- |
 | `desktop/phormi_desktop/` | the product (see `desktop/README.md` for the module table) |
-| `desktop/tests/` | 111 checks: parity, browser behaviour, layout, settings, entry point |
+| `desktop/tests/` | 115 checks: parity, browser behaviour, layout, settings, entry point |
+| `desktop/launcher.py` | the entry point of the `.exe` only — outside the package, because a packager runs its script with no parent package |
 | `desktop/PhormiDesktop.spec` | the PyInstaller build |
 | `desktop/build_exe.py` | suite → build → smoke → bundle, with the artifact's sha256 |
 | `desktop/assets/phormi.ico` | the `.exe` icon, generated from the shipping launcher PNG |
