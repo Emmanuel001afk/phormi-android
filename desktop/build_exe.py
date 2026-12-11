@@ -51,6 +51,18 @@ def say(message: str) -> None:
     sys.stdout.flush()
 
 
+def annotate(level: str, message: str) -> None:
+    """Put a sentence in the job's annotations as well as in its log.
+
+    Not a decorative duplicate. A job log lives on a blob host that is not always reachable from
+    wherever the failure is being diagnosed, while annotations come back through the ordinary API —
+    so the sentences that explain a failure are the ones that have to be annotations. Escaping is
+    the workflow-command escaping: percent, then the two line endings.
+    """
+    text = message.rstrip().replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    say(f"::{level}::{text}")
+
+
 # -------------------------------------------------------------------------------- stage 1 -----
 #: The suite's budget. It runs in a subprocess so a test that blocks cannot take the build with
 #: it: an in-process suite has no timeout that means anything, because nothing is left to enforce
@@ -111,8 +123,12 @@ def run_bounded(command: list[str], cwd: Path, timeout: int, environ: Optional[d
         out_file = tempfile.NamedTemporaryFile("w+", delete=False, suffix=".out")
         err_file = tempfile.NamedTemporaryFile("w+", delete=False, suffix=".err")
         handles = {"stdout": out_file, "stderr": err_file}
-    kwargs: dict[str, object] = {"cwd": str(cwd), "env": environ}
-    if os.name != "nt":
+    kwargs: dict[str, object] = {"cwd": str(cwd), "env": environ, "stdin": subprocess.DEVNULL}
+    if os.name == "nt":
+        # CREATE_NO_WINDOW: a child gets no console of its own, and inherits none of ours. Cheap,
+        # and it removes one more thing a launched binary could be waiting on.
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    else:
         kwargs["start_new_session"] = True  # so kill_tree can reach the whole group
     started = time.monotonic()
     process = subprocess.Popen(command, **handles, **kwargs)  # noqa: S603
@@ -132,8 +148,14 @@ def run_bounded(command: list[str], cwd: Path, timeout: int, environ: Optional[d
         err = Path(err_file.name).read_text(encoding="utf-8", errors="replace")
         Path(out_file.name).unlink(missing_ok=True)
         Path(err_file.name).unlink(missing_ok=True)
-    say(f"::notice::{command[0]} finished in {time.monotonic() - started:.1f}s"
+    say(f"{command[0]} finished in {time.monotonic() - started:.1f}s"
         + (" (timed out)" if timed_out else ""))
+    if timed_out:
+        # The output is annotated rather than only logged, because what a binary said before it
+        # stopped answering is the whole diagnosis, and the log may not be reachable.
+        tail = ((out or "") + (err or "")).strip()[-1200:]
+        annotate("error", f"{Path(command[0]).name} gave no verdict in {timeout}s"
+                          + (f"; last output: {tail}" if tail else "; it printed nothing at all"))
     return code, out, err, timed_out
 
 
@@ -200,8 +222,8 @@ def describe(target: Path) -> str:
     digest = hashlib.sha256(payload).hexdigest()
     size = len(payload)
     say(f"artifact: {target}")
-    say(f"size: {size} bytes ({size / (1024 * 1024):.1f} MiB)")
-    say(f"sha256: {digest}")
+    annotate("notice", f"artifact {target.name}: {size} bytes ({size / (1024 * 1024):.1f} MiB), "
+                       f"sha256 {digest[:16]}")
     if os.name == "nt" and payload[:2] != b"MZ":
         raise SystemExit(f"{target} is not a Windows executable (starts {payload[:2]!r})")
     if os.name == "nt":
@@ -240,6 +262,11 @@ def present(path: Path, message: str) -> Callable[[], None]:
 
     return check
 
+
+#: How many cases in a row may run out of budget before the smoke stage stops asking. A binary
+#: that cannot answer ``--version`` is not going to answer the fourteen harder questions either, and
+#: burning seventy minutes to learn that again is not diligence.
+TIMEOUT_STREAK_LIMIT = 2
 
 #: One case's budget. Generous on purpose: the artifact is a onefile bundle, so every launch
 #: unpacks the whole thing into a fresh temporary directory before it can run a line of Python,
@@ -344,6 +371,8 @@ def smoke(binary: Path) -> tuple[int, int]:
     )
 
     failures = 0
+    streak = 0
+    asked = 0
     # Every case reports how long it took. A onefile binary is slow to start and the slowness is
     # invisible in a pass/fail line, so without this a build log cannot say whether the smoke stage
     # spent its minutes unpacking the bundle or waiting on something that will never answer.
@@ -352,24 +381,37 @@ def smoke(binary: Path) -> tuple[int, int]:
         # Announced before it runs, not after: when a case never comes back, the last line of the
         # log is the name of the case that did it.
         say(f"[{number}/{len(cases)}] {case.name}")
+        asked += 1
         try:
             actual, elapsed = run(binary, case.arguments)
+            streak = 0
             if actual != case.returncode:
                 failures += 1
-                say(f"FAIL {case.name}: exit {actual}, expected {case.returncode} ({elapsed:.1f}s)")
+                annotate("error", f"{case.name}: exit {actual}, expected {case.returncode} "
+                                  f"({elapsed:.1f}s)")
                 continue
             if case.check is not None:
                 case.check()
-            say(f"PASS {case.name} ({elapsed:.1f}s)")
+            annotate("notice", f"{case.name} ({elapsed:.1f}s)")
         except AssertionError as error:
+            streak = 0
             failures += 1
-            say(f"FAIL {case.name}: {error}")
+            annotate("error", f"{case.name}: {error}")
         except subprocess.TimeoutExpired:
             failures += 1
-            say(f"FAIL {case.name}: no verdict in {CASE_TIMEOUT}s")
-    say(f"smoke took {time.monotonic() - smoke_started:.1f}s for {len(cases)} cases")
+            streak += 1
+            annotate("error", f"{case.name}: no verdict in {CASE_TIMEOUT}s")
+            if streak >= TIMEOUT_STREAK_LIMIT:
+                annotate("error",
+                         f"{streak} cases in a row gave no verdict, so the smoke stage stopped "
+                         f"asking: a binary that cannot answer the first of them will not answer "
+                         f"the rest, and seventy more minutes would only say so again")
+                break
+    say(f"smoke took {time.monotonic() - smoke_started:.1f}s for {asked} of {len(cases)} cases")
     shutil.rmtree(root, ignore_errors=True)
-    return len(cases), failures
+    # How many were asked, not how many were planned: reporting the plan when the stage stopped
+    # early reads as "the rest passed", which is the one thing a build log must never imply.
+    return asked, failures
 
 
 # -------------------------------------------------------------------------------- packaging ---

@@ -183,6 +183,26 @@ delete plan again rather than trusting the command line, and a *flag is not a de
 and Ghost stay undeletable even when something asks for them by hand. This was verified by
 injecting the defect (removing the plan check) and watching two smoke checks go red.
 
+### Where the explanation of a failure has to live
+
+A job log lives on a blob host that is not always reachable from wherever the failure is being
+diagnosed. Annotations come back through the ordinary API. So the sentences that explain a failure
+— the artifact's size and digest, each case's verdict and duration, the last thing a binary printed
+before it stopped answering — are emitted as annotations rather than only written to the log. A
+build whose only explanation sits behind an unreachable URL has no explanation.
+
+That mattered immediately. With the stages bounded and named, the smoke step failed in thirty
+minutes instead of six hours and said why: five cases in a row burned their entire 300 s budget, and
+the first of them is `--version`. So the fault is not in the browser, the capability map or the
+dialogs — it is below the Python, in the bundle or its bootloader. Which is why the job also runs a
+**control step** that asks the *unfrozen* source the same three questions: "the code hangs" and "the
+bundle hangs" need opposite fixes, and one step's timing cannot tell them apart.
+
+Two rules came out of it. A binary that cannot answer its first case is not asked the other
+fourteen — two consecutive cases with no verdict ends the stage, because seventy more minutes of
+identical timeouts is not diligence. And the stage reports how many cases it **asked**, not how many
+it planned, since `ran=15 failed=2` reads as "thirteen passed".
+
 ## 4. The shared rules, and how they are kept shared
 
 `tools/policy_vectors/` holds **1,170 decisions in four tables**, generated from the shipping

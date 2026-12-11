@@ -108,6 +108,22 @@ jobs:
       - name: Build PhormiDesktop.exe with PyInstaller
         timeout-minutes: 50
         run: python desktop/build_exe.py --skip-tests --skip-smoke
+      - name: Ask the unfrozen source the same questions
+        # A control, and the reason it is here is that the two failures it separates need opposite
+        # fixes. If the source answers and the bundle does not, the fault is in the packaging; if
+        # neither answers, the fault is in the code or in the runner. Reading one step's timing
+        # cannot tell those apart.
+        timeout-minutes: 5
+        continue-on-error: true
+        run: |
+          $env:PHORMI_NO_DIALOG = "1"
+          cd desktop
+          python -m phormi_desktop --version
+          Write-Output "unfrozen --version exit: $LASTEXITCODE"
+          python -m phormi_desktop --capabilities --renderer edgechromium
+          Write-Output "unfrozen --capabilities exit: $LASTEXITCODE"
+          python -m phormi_desktop --renderer wkwebview --ghost --base-dir "$env:RUNNER_TEMP/control"
+          Write-Output "unfrozen private refusal exit: $LASTEXITCODE"
       - name: Smoke the built binary
         timeout-minutes: 30
         run: python desktop/build_exe.py --skip-tests --skip-build

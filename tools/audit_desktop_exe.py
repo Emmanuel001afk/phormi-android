@@ -556,6 +556,16 @@ require(block(build_script, "def kill_tree"), "taskkill",
 require(block(build_script, "def run_suite"), "run_bounded",
         "the suite must run in a subprocess: an in-process suite has no timeout that means "
         "anything, because nothing is left to enforce it once the interpreter is inside a test")
+require(build_script, "TIMEOUT_STREAK_LIMIT = 2",
+        "a binary that cannot answer its first case must stop the smoke stage asking: seventy more "
+        "minutes of identical timeouts is not diligence")
+require(block(build_script, "def annotate"), "%25",
+        "an annotation carrying a binary's output must escape the workflow-command characters, or "
+        "the output is parsed as commands")
+require(block(build_script, "def run_bounded"), "subprocess.DEVNULL",
+        "a launched binary must never inherit this process's stdin")
+require(block(build_script, "def describe"), "annotate",
+        "the artifact's size and digest must be readable without the job log")
 require(block(build_script, "def build"), "required",
         "a skipped build is only an error when a later stage was going to use the binary")
 run_block = block(build_script, "def run(")
@@ -563,15 +573,19 @@ require(run_block, "return code, elapsed",
         "the smoke runner must report how long the binary took, or a build log cannot tell a slow "
         "onefile cold start from a process that will never answer")
 smoke_block = block(build_script, "def smoke(")
-# Pinned per branch, not once for the block: a pin that matches "elapsed" anywhere in smoke()
-# passes while one of the two reporting branches stops carrying it, which is exactly how a pin
-# ends up guarding the line that was never going to change.
-require(smoke_block, 'say(f"PASS {case.name} ({elapsed:.1f}s)")',
-        "a passing smoke case must print how long the binary took")
-require(smoke_block, 'say(f"FAIL {case.name}: exit {actual}, expected {case.returncode} ({elapsed:.1f}s)")',
-        "a failing smoke case must print how long the binary took too")
+# Counted per branch rather than matched once for the block: a pin that finds "elapsed" anywhere
+# in smoke() passes while one of the two reporting branches stops carrying it, which is exactly how
+# a pin ends up guarding the line that was never going to change. Counted rather than matched as
+# literal sentences, so rewording a report does not silently unpin it either.
+if smoke_block.count("elapsed:.1f") < 2:
+    errors.append("both the passing and the failing smoke report must say how long the binary took")
 require(smoke_block, "no verdict in",
         "a case that runs out of budget must say so in words, not as a bare timeout")
+require(smoke_block, "if streak >= TIMEOUT_STREAK_LIMIT:",
+        "the smoke stage must stop asking after a streak of cases that never answered")
+require(smoke_block, "return asked, failures",
+        "the smoke stage must report how many cases it asked, not how many it planned: reporting "
+        "the plan when it stopped early reads as 'the rest passed'")
 require(run_block, 'environment["PHORMI_NO_DIALOG"] = "1"',
         "the smoke runner must tell the binary there is no dialog to show, because a CI machine "
         "has nobody to click it away — and \"0\" is one of notify's off-values, so pinning the "
@@ -658,6 +672,9 @@ else:
     forbid(workflow, "arena/",
            "a workflow pinned to one working branch builds every commit twice, and stops making "
            "sense the moment that branch is gone")
+    require(workflow, "Ask the unfrozen source the same questions",
+            "the .exe job needs a control: without one, 'the code hangs' and 'the bundle hangs' "
+            "are indistinguishable, and they need opposite fixes")
     require(workflow, "cancel-in-progress: true",
             "a superseded commit must give up the runner: building one spends an hour of the "
             "scarcest runner this workflow uses to produce an artifact nobody will download")
