@@ -198,6 +198,13 @@ key was drawn as a letter key and lettered larger than the backspace key beside 
 read `PhormiKeyboardEnterKeys.isFunctionKey`, which matches word labels in any case, because
 an app writes `actionLabel` and may hand the keyboard `send`.
 
+Three keys change appearance as a result, each to match what it is: `↵` (a letter key at
+19.7sp before, now the pill-shaped function key its neighbour `⌫` already was, at the same
+14sp), the `123` page key on the symbols page (named by neither list, so it was drawn as a
+letter key while the `ABC` and `?123` keys beside it were pills), and a `Previous` action key.
+Lettering is unchanged for the last two: a three-or-more-character label lands in the same
+branch whichever list it is in, which is why that half of the drift went unnoticed.
+
 ## Validation
 
 ```bash
