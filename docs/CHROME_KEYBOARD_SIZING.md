@@ -142,6 +142,69 @@ re-take the split ratio and the quick-access grid.
   a gap" bug.
 - Floating keyboard stays a free Gboard-style panel that never resizes the app.
 
+### The bottom-right of the keyboard: a line break and an action are two keys
+
+One key used to do both jobs. It showed the action the field declared — `Send`, `Go`,
+`Search`, `Done` — and performed it, and it committed a line break *only* when there was no
+action to perform. So the one field that needs both, a multi-line message box that also
+declares `Send`, had no paragraph key: the only key on the bottom-right sent the message,
+and a second paragraph had to be written somewhere else and pasted in.
+
+`PhormiKeyboardEnterKeys.cluster(actionText, canPerformAction, multiLine, letterPage)` is
+the whole rule now, and both layouts that show it — the letter page's bottom row and the
+phone/date keypad — ask it instead of guessing:
+
+| The field | The keys on the row |
+| --- | --- |
+| multi-line **and** an action it can perform | `↵` *and* `Send` — the case that used to be impossible |
+| an action, single-line | the action key alone: a line break here commits a character the field strips |
+| multi-line, no action | `↵` alone, committing `"\n"` |
+| neither | `↵` sending `KEYCODE_ENTER`, as a hardware keyboard's Enter would |
+
+An action counts as performable only when tapping it would actually reach the app, so a
+field that sets `IME_FLAG_NO_ENTER_ACTION` is never shown a `Send` button that sends
+nothing. The two keys are also two behaviours in the service: `commitNewline()` commits
+text and never performs an action, `sendEditorAction()` performs the action and never
+commits text — its old line-break fallback is what made the two jobs mutually exclusive.
+
+**Why they never appeared together.** Two reasons, and the second is the platform's.
+`sendEditorAction()` committed a line break only in the branch it reached when there was no
+action to perform, so one key could not do both. And `TextView` adds
+`IME_FLAG_NO_ENTER_ACTION` to the `EditorInfo` of *every* multi-line field, which is Android
+telling a keyboard that Enter breaks a line there and the declared action is not the
+keyboard's to perform — so for an ordinary multi-line box the keyboard correctly showed `↵`
+and there was nothing to put beside it. The fields that declare an action *without* that flag
+— Compose's `imeAction = Send` on a multi-line field, a page's `<textarea
+enterkeyhint="send">` — were the ones left with a single key doing two jobs, and they now get
+both. The keyboard still honours the flag: a field that says Enter is not its action is never
+shown a button that would send nothing. The debug fixture used by the device test clears the
+flag for its multi-line field so that it can be such a composer at all.
+
+**The width comes out of the space bar.** The row's other keys are how the user changes
+page, punctuates and deletes, so they keep the sizes the hand already knows; the space key
+— the widest thing in the row by a factor of three — gives up 0.5 weight on the letter page
+(3.2 → 2.7) and 0.8 on the pages that also carry `⌫` (4.0 → 3.2). The letter page's bottom
+row therefore totals 9.7 weight units instead of 9.1, every key on it loses about 6% of its
+width, and the line break key keeps a letter's weight of 1.0, so it measures as wide as the
+letter keys in the rows above: `PhormiKeyboardEnterKeysTest` pins both the budget and the
+floor as literals, and the device test measures the key against the `q` key.
+
+**One list names the function keys.** Key styling (`PhormiKeyboardServiceV2.keyButton`) and
+key lettering (`PhormiKeyboardMetrics.keyTextSp`) each kept their own list of special
+labels, and the two had drifted: the keyboard named `=\<`, `123` and `Previous` and the
+lettering rule did not — latent, because a three-character label is lettered the same in
+either branch — and **neither list named `↵`**, which was not latent at all: the line break
+key was drawn as a letter key and lettered larger than the backspace key beside it. Both now
+read `PhormiKeyboardEnterKeys.isFunctionKey`, which matches word labels in any case, because
+an app writes `actionLabel` and may hand the keyboard `send`.
+
+Three keys change appearance as a result, each to match what it is: `↵` (a letter key at
+19.7sp before, now the pill-shaped function key its neighbour `⌫` already was, at the same
+14sp), the `123` page key on the symbols page (named by neither list, so it was drawn as a
+letter key while the `ABC` and `?123` keys beside it were pills), and a `Previous` action key.
+Lettering is unchanged for the last two: a three-or-more-character label lands in the same
+branch whichever list it is in, which is why that half of the drift went unnoticed.
+
 ## Validation
 
 ```bash
@@ -154,6 +217,13 @@ gradle connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.cl
 
 Device checks cover Chrome-order top bar, permanent refresh, no SwipeRefreshLayout by
 default, pull-to-refresh only installed after the user opts in, bottom-bar ownership,
-compact chrome height, readable letter keys and a real height-preset change.
+compact chrome height, readable letter keys, a real height-preset change, and a message box
+showing its `↵` and `Send` keys side by side — with a tap on `↵` proven to put a line break
+in the editor while the field is still declaring `Send`, and a single-line field proven not
+to offer one. The debug editor fixture takes `multiline` and `ime_action` extras so a test
+can build the field that needs both.
 `PhormiHoldToRefreshTest` covers the two-finger hold on the JVM: one second fires once,
-a moving/pinching gesture never fires, and lifting re-arms.
+a moving/pinching gesture never fires, and lifting re-arms. `PhormiKeyboardEnterKeysTest`
+covers the bottom-right cluster on the JVM: both keys at once for every action word, one key
+for each of the three fields that need only one, no `Send` button for a field that forbids
+Enter as its action, the width budget, and the lettering of the glyph.

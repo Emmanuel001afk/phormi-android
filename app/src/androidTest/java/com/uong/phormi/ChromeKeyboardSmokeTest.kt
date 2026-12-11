@@ -238,6 +238,98 @@ class ChromeKeyboardSmokeTest {
         return height
     }
 
+    /**
+     * A key on the keyboard, waited for like every other lookup here: a bare find answers for
+     * the frame on screen right now, and the IME is still settling when a test asks this early.
+     */
+    private fun keyboardKey(description: String): androidx.test.uiautomator.UiObject2 {
+        assertTrue("Keyboard must be shown", device.wait(Until.hasObject(By.desc("Backspace")), 7000))
+        device.waitForIdle()
+        val key = device.wait(Until.findObject(By.desc(description)), 7000)
+        assertNotNull("Key \"$description\" must be on the keyboard", key)
+        return key!!
+    }
+
+    /**
+     * The paragraph key and the send key used to be the same key, so a message box that declared
+     * `Send` had no way to start a second paragraph: the only key on the bottom-right sent the
+     * message. Both are commands the field asks for at once, so both have to be on the row.
+     */
+    @Test fun messageBoxShowsTheLineBreakAndTheSendKeyTogether() {
+        enableKeyboard()
+        ActivityScenario.launch<KeyboardTestActivity>(
+            Intent(context, KeyboardTestActivity::class.java)
+                .putExtra("input_type", InputType.TYPE_CLASS_TEXT)
+                .putExtra("multiline", true)
+                .putExtra("ime_action", EditorInfo.IME_ACTION_SEND)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ).use { scenario ->
+            // The field first, because the whole test is about what a field asks for: a
+            // multi-line editor that declares Send. `TextView` adds IME_FLAG_NO_ENTER_ACTION to
+            // a multi-line field by itself, and the debug fixture clears it again so that it can
+            // be the composer this test is about - if that ever stops happening, these two
+            // assertions say so instead of the key assertions below failing for a reason that
+            // lives in the fixture.
+            scenario.onActivity { activity ->
+                assertTrue("the fixture must be a multi-line field, got inputType=${activity.editor.inputType}",
+                    (activity.editor.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0)
+                assertEquals("the fixture must declare Send, got imeOptions=${activity.editor.imeOptions}",
+                    EditorInfo.IME_ACTION_SEND, activity.editor.imeOptions and EditorInfo.IME_MASK_ACTION)
+            }
+            val newline = keyboardKey("New line")
+            val send = keyboardKey("Send")
+
+            // Two keys, not one key wearing two labels: different objects, different pixels,
+            // side by side on the same row of the keyboard.
+            val left = newline.visibleBounds
+            val right = send.visibleBounds
+            assertTrue("Line break must have a real size: $left", left.width() > 0 && left.height() > 0)
+            assertTrue("Send must have a real size: $right", right.width() > 0 && right.height() > 0)
+            assertTrue("The two keys must not overlap: $left vs $right", right.left >= left.right)
+            assertTrue("The two keys must sit on the same row: $left vs $right",
+                kotlin.math.abs(left.centerY() - right.centerY()) <= left.height())
+            // The line break stays a tappable key, not a sliver squeezed in at the end: as
+            // wide as a letter key in the rows above, which is what its weight of 1.0 buys it.
+            // (The letter page's bottom row carries no backspace key, so a letter is the
+            // reference that exists on this page.)
+            val letter = device.wait(Until.findObject(By.desc(Pattern.compile("q", Pattern.CASE_INSENSITIVE))), 7000)
+            assertNotNull("Letter q must be visible", letter)
+            val letterBox = letter!!.visibleBounds
+            assertTrue("Line break ($left) must be as wide as a letter key ($letterBox)",
+                left.width() >= letterBox.width() * 0.85)
+
+            // And it does what it says: a paragraph break reaches the editor while the field is
+            // still declaring Send. Tapping Send here would have ended the test's typing.
+            letter.click()
+            device.waitForIdle()
+            // Looked up again after the keystroke: the object from before the tap can go stale
+            // when the keyboard redraws, and a stale object reads as a crash in the app.
+            keyboardKey("New line").click()
+            device.waitForIdle()
+            var text = ""
+            scenario.onActivity { activity -> text = activity.editor.text.toString() }
+            assertTrue("The line break key must insert a line break, got \"$text\"", text.contains("\n"))
+            device.takeScreenshot(java.io.File(context.getExternalFilesDir(null), "keyboard-message-box.png"))
+        }
+
+        // The single-line field must not gain a line break it would strip: there the action key
+        // stays alone, which is the other half of the same rule.
+        ActivityScenario.launch<KeyboardTestActivity>(
+            Intent(context, KeyboardTestActivity::class.java)
+                .putExtra("input_type", InputType.TYPE_CLASS_TEXT)
+                // A different action word on purpose: waiting for `Go` is what proves the
+                // keyboard re-rendered for this field, so the absence below is an answer and not
+                // a leftover from the message box.
+                .putExtra("ime_action", EditorInfo.IME_ACTION_GO)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ).use {
+            keyboardKey("Go")
+            device.waitForIdle()
+            assertFalse("A single-line field strips a line break, so the key must not be offered",
+                device.hasObject(By.desc("New line")))
+        }
+    }
+
     @Test fun keyboardLetterKeysAreReadableAndHeightPresetIsReal() {
         PhormiKeyboardPreferences.setHeightScale(context, 0.90f)
         enableKeyboard()

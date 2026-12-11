@@ -305,3 +305,18 @@ Improve omnibox/loading/errors, lazy tab restoration, dependable search, saved-p
 Static Python/XML checks confirmed: the 347dp fixed tab-header width; the raw-pixel/dp tab-card mismatch; 41 declared keyboard subtypes; both renderer definitions; malformed Datamuse query parameters; three local test files and zero instrumentation test files. Call sites were traced with repository search. These checks are not Android build, UI or endpoint tests.
 
 Only this audit document was added; application behavior was not changed.
+
+## Repair note — K7's editor-action policy
+
+K7 asked for "a proper policy" where multiline input met the action an application
+requests, because the keyboard chose one of the two. That policy now exists as
+`PhormiKeyboardEnterKeys`, and the two are no longer alternatives: a multi-line field that
+declares an action gets **both** keys, `↵` beside `Send`. The line break commits text and
+never performs an action; the action key performs the action and never commits text; a
+field that sets `IME_FLAG_NO_ENTER_ACTION` is not shown an action key at all; a single-line
+field is not shown a line break it would strip. `docs/CHROME_KEYBOARD_SIZING.md`, section
+"The bottom-right of the keyboard", carries the rule, the width budget and the tests.
+
+K8's crowded bottom row is why the second key's width comes out of the space bar rather
+than out of the row's other keys: the page keys, the punctuation and the period keep the
+sizes the hand already knows, and the letter page's bottom row grows by about 6% in total.
