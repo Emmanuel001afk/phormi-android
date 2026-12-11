@@ -112,6 +112,10 @@ REQUIRED_SECTIONS = {
     "search.json": {"browseUrl", "encode", "offeredNames", "searchDestination"},
     "navigation.json": {"looksLikeHostName", "resolve"},
 }
+#: The teeth runner breaks at least this many rules on purpose. A floor rather than an exact
+#: count, so adding an injection never needs an audit edit — but deleting them does.
+MINIMUM_INJECTIONS = 50
+
 MINIMUM_CASES = {
     ("environment.json", "newTabEnvironment"): 400,
     ("environment.json", "nameProblem"): 60,
@@ -484,7 +488,23 @@ require(block(session_source, "def spawn"), "child_environment()",
 backend_source = read(PACKAGE / "backend_pywebview.py")
 require(block(backend_source, "def spawn"), "child_environment()",
         "the backend's spawn must hand the child the same environment the session's does")
+require(build_script, "CASE_TIMEOUT = 300",
+        "each smoke case needs a budget: a onefile binary unpacks itself before it can answer, so "
+        "a budget that is too tight reports a failure that is not one")
 run_block = block(build_script, "def run(")
+require(run_block, "return completed.returncode, elapsed",
+        "the smoke runner must report how long the binary took, or a build log cannot tell a slow "
+        "onefile cold start from a process that will never answer")
+smoke_block = block(build_script, "def smoke(")
+# Pinned per branch, not once for the block: a pin that matches "elapsed" anywhere in smoke()
+# passes while one of the two reporting branches stops carrying it, which is exactly how a pin
+# ends up guarding the line that was never going to change.
+require(smoke_block, 'say(f"PASS {case.name} ({elapsed:.1f}s)")',
+        "a passing smoke case must print how long the binary took")
+require(smoke_block, 'say(f"FAIL {case.name}: exit {actual}, expected {case.returncode} ({elapsed:.1f}s)")',
+        "a failing smoke case must print how long the binary took too")
+require(smoke_block, "no verdict in",
+        "a case that runs out of budget must say so in words, not as a bare timeout")
 require(run_block, 'environment["PHORMI_NO_DIALOG"] = "1"',
         "the smoke runner must tell the binary there is no dialog to show, because a CI machine "
         "has nobody to click it away — and \"0\" is one of notify's off-values, so pinning the "
@@ -496,6 +516,34 @@ if run_block:
         errors.append("the smoke runner must set the no-dialog promise before it starts the binary")
 require(block(main_source, "def take_renderer"), "del arguments",
         "--renderer must be taken out of the command line before it can reach a spawned window")
+
+# -----------------------------------------------------------------------------------------
+# The teeth runner: the file that proves the guards above have teeth.
+# -----------------------------------------------------------------------------------------
+
+teeth_path = ROOT / "tools" / "teeth_desktop_exe.py"
+if not teeth_path.is_file():
+    errors.append("tools/teeth_desktop_exe.py is missing, so the teeth claim in the documents "
+                  "cannot be repeated by anybody")
+else:
+    teeth_source = read(teeth_path)
+    injections = len(re.findall(r'(?m)^    \("', teeth_source))
+    if injections < MINIMUM_INJECTIONS:
+        errors.append(f"the teeth runner injects {injections} defects; at least "
+                      f"{MINIMUM_INJECTIONS} are needed to cover the rules it claims to")
+    require(teeth_source, "anchor_misses",
+            "the teeth runner must report an injection it could not apply: one that never ran is "
+            "not a guard that held")
+    require(teeth_source, "filecmp.cmp",
+            "the teeth runner must prove the tree came back byte-identically")
+    require(teeth_source, "already red before",
+            "the teeth runner must refuse to run against a tree that is already failing: with a "
+            "broken audit every injection looks caught, and a runner that reports a perfect score "
+            "while proving nothing is worse than no runner at all")
+    # It edits real files, so a workflow that ran it would break the build it was checking.
+    for name in ("desktop-exe.yml", "code-quality.yml", "build-apk.yml"):
+        forbid(read(WORKFLOWS / name), "teeth_desktop_exe",
+               f"{name} must not run the teeth runner: it mutates the working tree on purpose")
 
 # -----------------------------------------------------------------------------------------
 # Packaging and CI.
@@ -538,6 +586,11 @@ else:
     require(workflow, "windows-latest", "the .exe has to be built on Windows")
     require(workflow, "build_exe.py", "the workflow must run the build script")
     require(workflow, "actions/upload-artifact@v4", "the workflow must publish the binary")
+    require(workflow, "timeout-minutes: 20",
+            "the rules job must be bounded: it needs no display and no packaging")
+    require(workflow, "timeout-minutes: 60",
+            "the .exe job must be bounded — without a ceiling a stuck PyInstaller holds a runner "
+            "for the six hours GitHub allows by default, which is a worse answer than a red job")
     require(workflow, "if-no-files-found: error",
             "a build that produced no binary must fail the job rather than publish nothing")
     require(workflow, "PhormiDesktop", "the published artifact must be named for the product")

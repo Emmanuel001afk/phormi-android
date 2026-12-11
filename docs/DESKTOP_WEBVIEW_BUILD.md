@@ -239,5 +239,6 @@ does not have.
 | `desktop/assets/phormi.png` | the 256 px source that `.ico` was made from, kept so the icon can be regenerated |
 | `tools/policy_vectors/` | the generated contract |
 | `tools/audit_desktop_exe.py` | the guardrails, including semantic checks that import the package |
+| `tools/teeth_desktop_exe.py` | 56 defects injected on purpose, to prove those guardrails bite. Edits the tree, so no workflow runs it, and it refuses to start against a tree that is already red |
 | `.github/workflows/desktop-exe.yml` | the build |
 | `desktop/windows/Phormi.Desktop/` | the earlier C# + WebView2 prototype, kept as the Windows-native reference |

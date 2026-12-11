@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -127,8 +128,17 @@ def present(path: Path, message: str) -> Callable[[], None]:
     return check
 
 
-def run(binary: Path, arguments: list[str], timeout: int = 180) -> int:
-    """Run one case and return its exit code.
+#: One case's budget. Generous on purpose: the artifact is a onefile bundle, so every launch
+#: unpacks the whole thing into a fresh temporary directory before it can run a line of Python,
+#: and an antivirus scanning those DLLs makes a cold start a matter of tens of seconds rather than
+#: milliseconds. The budget has to cover the slowest honest start, or a slow runner reports a
+#: failure that is not one — but it also has to be a budget, because the alternative is a smoke
+#: stage that can sit for as long as the job is allowed to.
+CASE_TIMEOUT = 300
+
+
+def run(binary: Path, arguments: list[str], timeout: int = CASE_TIMEOUT) -> tuple[int, float]:
+    """Run one case and return its exit code and how long the binary took to give it.
 
     The child is told there is no dialog to show, because a build machine has nobody to click it
     away: the binary is windowed, so a report that cannot reach a console would otherwise open a
@@ -139,6 +149,7 @@ def run(binary: Path, arguments: list[str], timeout: int = 180) -> int:
     """
     environment = dict(os.environ)
     environment["PHORMI_NO_DIALOG"] = "1"
+    started = time.monotonic()
     completed = subprocess.run(
         [str(binary), *arguments],
         cwd=str(tempfile.gettempdir()),
@@ -147,11 +158,12 @@ def run(binary: Path, arguments: list[str], timeout: int = 180) -> int:
         timeout=timeout,
         check=False,
     )
+    elapsed = time.monotonic() - started
     if completed.returncode not in (0, 1):
         # Anything else is a crash: a traceback, a missing module, a dialog that could not open.
         sys.stdout.write(completed.stdout.decode("utf-8", "replace"))
         sys.stderr.write(completed.stderr.decode("utf-8", "replace"))
-    return completed.returncode
+    return completed.returncode, elapsed
 
 
 def smoke(binary: Path) -> tuple[int, int]:
@@ -223,22 +235,27 @@ def smoke(binary: Path) -> tuple[int, int]:
     )
 
     failures = 0
+    # Every case reports how long it took. A onefile binary is slow to start and the slowness is
+    # invisible in a pass/fail line, so without this a build log cannot say whether the smoke stage
+    # spent its minutes unpacking the bundle or waiting on something that will never answer.
+    smoke_started = time.monotonic()
     for case in cases:
         try:
-            actual = run(binary, case.arguments)
+            actual, elapsed = run(binary, case.arguments)
             if actual != case.returncode:
                 failures += 1
-                say(f"FAIL {case.name}: exit {actual}, expected {case.returncode}")
+                say(f"FAIL {case.name}: exit {actual}, expected {case.returncode} ({elapsed:.1f}s)")
                 continue
             if case.check is not None:
                 case.check()
-            say(f"PASS {case.name}")
+            say(f"PASS {case.name} ({elapsed:.1f}s)")
         except AssertionError as error:
             failures += 1
             say(f"FAIL {case.name}: {error}")
         except subprocess.TimeoutExpired:
             failures += 1
-            say(f"FAIL {case.name}: timed out")
+            say(f"FAIL {case.name}: no verdict in {CASE_TIMEOUT}s")
+    say(f"smoke took {time.monotonic() - smoke_started:.1f}s for {len(cases)} cases")
     shutil.rmtree(root, ignore_errors=True)
     return len(cases), failures
 

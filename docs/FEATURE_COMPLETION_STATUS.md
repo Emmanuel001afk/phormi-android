@@ -413,7 +413,7 @@ verified against the recording backend instead, and running the `.exe` on a real
 human step. The artifact is unsigned and there is no installer, so SmartScreen will warn; signing
 needs a certificate this repository does not have.
 
-**Teeth-tested against 51 injected defects**, all caught: every claim above was broken in the tree
+**Teeth-tested against 56 injected defects**, all caught: every claim above was broken in the tree
 — a bundled engine given capabilities, WKWebView claimed to be private, a renderer string
 misspelled, an unknown webview guessed at, a suppressed report still offering a modal dialog, the smoke runner leaving that dialog switched
 on, a spawned window handed its parent's environment unchanged, a private session writing its tab
@@ -435,7 +435,21 @@ smoke check demoted to a notice, a crash counted as a verdict, the `.exe` built 
 unpublished, the workflow no longer gating pull requests, this audit unwired from code quality, and
 both documents losing the sentences they are pinned on. Detection meant "not green" — the audit or
 the suite failing — and the tree was restored byte-identically after each injection, verified with
-`filecmp` on every mutated path including the two that delete a file.
+`filecmp` on every mutated path including the three that delete a file. The runner is committed as
+`tools/teeth_desktop_exe.py` rather than kept as a scratch script, so the number above is a claim
+anybody can repeat — and the audit fails if the runner disappears, if its injection count drops
+below 50, or if any workflow runs it, because a tool that edits the tree on purpose must never be
+wired into a build.
+
+Committing it found the last defect, and it was in the teeth test itself. A syntax error in the
+audit — a regex whose escaping ate a quote — made every injection look caught, and the runner
+reported **54 of 54** against a tree that could not even be parsed. A teeth runner whose baseline is
+already red is not a weak guard, it is a *false* one: it prints the most reassuring number it has.
+So the runner now runs both guards against the clean tree first and refuses to start if either
+fails, and the audit pins that refusal. The refusal was then verified by breaking the audit on
+purpose and watching the runner decline — a guard nobody has seen fire is a guard nobody can trust.
+The runner also reports an injection it could not apply as loudly as a survivor, which is how a
+drifted anchor in `session.py` was caught rather than quietly scored as a pass.
 
 Six survivals in the first run were the guards' fault, not the injections', and all six are matched
 in place now: pins that matched a token *anywhere* in a file — the private directory's guard and the
