@@ -24,12 +24,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
-import unittest
 import zipfile
 from pathlib import Path
 from typing import Callable, Optional
@@ -51,20 +52,127 @@ def say(message: str) -> None:
 
 
 # -------------------------------------------------------------------------------- stage 1 -----
+#: The suite's budget. It runs in a subprocess so a test that blocks cannot take the build with
+#: it: an in-process suite has no timeout that means anything, because nothing is left to enforce
+#: it once the interpreter is inside a test.
+SUITE_TIMEOUT = 600
+
+#: PyInstaller's budget. A onefile build compresses the bundle single-threaded, so it is genuinely
+#: slow — but slow has to have an end.
+BUILD_TIMEOUT = 2700
+
+
+def kill_tree(process: "subprocess.Popen") -> None:
+    """Kill a child *and everything it started*.
+
+    Windows has no process groups, and a onefile PyInstaller binary is a bootloader that unpacks
+    itself and then starts the real process — so killing the direct child leaves a grandchild
+    running. That matters more than it sounds: a grandchild holding an inherited handle is exactly
+    what turns a bounded wait into an unbounded one.
+    """
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    else:
+        try:
+            os.killpg(os.getpgid(process.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    try:
+        process.kill()
+    except OSError:
+        pass
+    try:
+        process.wait(timeout=60)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def run_bounded(command: list[str], cwd: Path, timeout: int, environ: Optional[dict] = None,
+                live: bool = False) -> tuple[int, str, str, bool]:
+    """Run a command under a budget that actually holds. Returns ``(code, out, err, timed_out)``.
+
+    With ``live`` the child inherits this process's streams, which is what a build wants: its
+    progress reaches the log as it happens. Without it the child's output goes to temporary
+    **files**, never to pipes — and that distinction is the whole reason this function exists.
+    ``subprocess.run(capture_output=True, timeout=...)`` looks bounded and is not: on Windows, when
+    the budget expires it kills the direct child and then drains the pipes a second time *with no
+    timeout at all*, waiting for an end-of-file that never arrives while a grandchild still holds
+    the write end. A onefile binary always has that grandchild. Files cannot deadlock, because
+    nothing waits on them, so the wait stays bounded by the budget that was asked for.
+    """
+    out_file = err_file = None
+    handles: dict[str, object] = {}
+    if live:
+        handles = {"stdout": None, "stderr": None}
+    else:
+        out_file = tempfile.NamedTemporaryFile("w+", delete=False, suffix=".out")
+        err_file = tempfile.NamedTemporaryFile("w+", delete=False, suffix=".err")
+        handles = {"stdout": out_file, "stderr": err_file}
+    kwargs: dict[str, object] = {"cwd": str(cwd), "env": environ}
+    if os.name != "nt":
+        kwargs["start_new_session"] = True  # so kill_tree can reach the whole group
+    started = time.monotonic()
+    process = subprocess.Popen(command, **handles, **kwargs)  # noqa: S603
+    timed_out = False
+    try:
+        code = process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        kill_tree(process)
+        code = process.returncode if process.returncode is not None else -1
+    if out_file is not None:
+        out_file.close()
+        err_file.close()
+    out = err = ""
+    if out_file is not None:
+        out = Path(out_file.name).read_text(encoding="utf-8", errors="replace")
+        err = Path(err_file.name).read_text(encoding="utf-8", errors="replace")
+        Path(out_file.name).unlink(missing_ok=True)
+        Path(err_file.name).unlink(missing_ok=True)
+    say(f"::notice::{command[0]} finished in {time.monotonic() - started:.1f}s"
+        + (" (timed out)" if timed_out else ""))
+    return code, out, err, timed_out
+
+
 def run_suite() -> tuple[int, int]:
-    """Run the desktop suite. Returns ``(ran, failures)``."""
-    loader = unittest.TestLoader()
-    suite = loader.discover(str(HERE / "tests"), top_level_dir=str(HERE))
-    result = unittest.TextTestRunner(verbosity=1, stream=sys.stdout).run(suite)
-    return result.testsRun, len(result.failures) + len(result.errors)
+    """Run the desktop suite in a subprocess under a budget. Returns ``(ran, failures)``.
+
+    The child is an ordinary console interpreter, so its output is read and parsed rather than
+    guessed at — and an output that cannot be parsed is a failure, because "the suite ran" is the
+    claim being made and a count nobody could read is not evidence of it.
+    """
+    command = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"]
+    say("::group::desktop suite")
+    code, out, err, timed_out = run_bounded(command, HERE, SUITE_TIMEOUT)
+    say("::endgroup::")
+    sys.stdout.write(err)
+    sys.stdout.flush()
+    if timed_out:
+        raise SystemExit(f"the desktop suite gave no verdict in {SUITE_TIMEOUT}s")
+    ran = re.search(r"^Ran (\d+) tests?", err, re.MULTILINE)
+    if not ran:
+        raise SystemExit("the desktop suite printed no test count, so nothing was proved")
+    failures = len(re.findall(r"^(?:FAIL|ERROR): ", err, re.MULTILINE))
+    if code != 0 and not failures:
+        failures = 1  # the interpreter itself failed: a collection error, a crash, a bad import
+    return int(ran.group(1)), failures
 
 
 # -------------------------------------------------------------------------------- stage 2 -----
-def build(skip: bool) -> Path:
+def build(skip: bool, required: bool = True) -> Path:
+    """Build the bundle, or check that an existing one is there when a later stage needs it.
+
+    ``required`` is what lets the stages be run separately: skipping the build is only an error if
+    something downstream was going to use the binary. Running the suite on its own must not demand
+    an artifact it has no intention of touching.
+    """
     target = DIST / binary_name()
     if skip:
         say(f"::notice::skipping the build; expecting {target}")
-        if not target.is_file():
+        if required and not target.is_file():
             raise SystemExit(f"{target} does not exist and the build was skipped")
         return target
     for stale in (DIST, BUILD):
@@ -73,10 +181,15 @@ def build(skip: bool) -> Path:
     command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", str(SPEC)]
     say("::group::PyInstaller")
     say(" ".join(command))
-    completed = subprocess.run(command, cwd=str(HERE), check=False)
+    # Live, because a build that takes minutes should show its progress rather than arrive all at
+    # once at the end — and still bounded, because the alternative is a job that holds a runner for
+    # the six hours GitHub allows by default.
+    code, _, _, timed_out = run_bounded(command, HERE, BUILD_TIMEOUT, live=True)
     say("::endgroup::")
-    if completed.returncode != 0:
-        raise SystemExit(f"PyInstaller exited {completed.returncode}")
+    if timed_out:
+        raise SystemExit(f"PyInstaller gave no verdict in {BUILD_TIMEOUT}s")
+    if code != 0:
+        raise SystemExit(f"PyInstaller exited {code}")
     if not target.is_file():
         raise SystemExit(f"PyInstaller reported success but {target} is not there")
     return target
@@ -150,20 +263,16 @@ def run(binary: Path, arguments: list[str], timeout: int = CASE_TIMEOUT) -> tupl
     environment = dict(os.environ)
     environment["PHORMI_NO_DIALOG"] = "1"
     started = time.monotonic()
-    completed = subprocess.run(
-        [str(binary), *arguments],
-        cwd=str(tempfile.gettempdir()),
-        capture_output=True,
-        env=environment,
-        timeout=timeout,
-        check=False,
-    )
+    code, out, err, timed_out = run_bounded([str(binary), *arguments], Path(tempfile.gettempdir()),
+                                            timeout, environ=environment)
     elapsed = time.monotonic() - started
-    if completed.returncode not in (0, 1):
+    if timed_out:
+        raise subprocess.TimeoutExpired([str(binary), *arguments], timeout)
+    if code not in (0, 1):
         # Anything else is a crash: a traceback, a missing module, a dialog that could not open.
-        sys.stdout.write(completed.stdout.decode("utf-8", "replace"))
-        sys.stderr.write(completed.stderr.decode("utf-8", "replace"))
-    return completed.returncode, elapsed
+        sys.stdout.write(out)
+        sys.stderr.write(err)
+    return code, elapsed
 
 
 def smoke(binary: Path) -> tuple[int, int]:
@@ -239,7 +348,10 @@ def smoke(binary: Path) -> tuple[int, int]:
     # invisible in a pass/fail line, so without this a build log cannot say whether the smoke stage
     # spent its minutes unpacking the bundle or waiting on something that will never answer.
     smoke_started = time.monotonic()
-    for case in cases:
+    for number, case in enumerate(cases, start=1):
+        # Announced before it runs, not after: when a case never comes back, the last line of the
+        # log is the name of the case that did it.
+        say(f"[{number}/{len(cases)}] {case.name}")
         try:
             actual, elapsed = run(binary, case.arguments)
             if actual != case.returncode:
@@ -299,8 +411,9 @@ def main() -> int:
             say("::error::the desktop suite failed, so nothing was packaged")
             return 1
 
-    binary = build(arguments.skip_build)
-    digest = describe(binary)
+    needed = not arguments.skip_smoke or arguments.zip
+    binary = build(arguments.skip_build, required=needed)
+    digest = describe(binary) if needed or binary.is_file() else ""
 
     smoked = failures = 0
     if not arguments.skip_smoke:

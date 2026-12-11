@@ -73,6 +73,50 @@ def prose(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
+def code_lines(text: str) -> str:
+    """Source with its docstrings and comments blanked out, for forbidding a construct.
+
+    A guard that forbids a pattern also matches the paragraph explaining why the pattern is
+    forbidden, so the explanation has to go for the guard to pass — and then the reason is gone
+    from the code that needs it. Blanking is done with a character scan rather than a regex,
+    because a regex that strips comments cannot tell one from a string literal built out of the
+    same two characters.
+    """
+    out: list[str] = []
+    quote = ""
+    for line in text.splitlines():
+        if quote:
+            end = line.find(quote)
+            if end < 0:
+                out.append("")
+                continue
+            line = line[end + len(quote):]
+            quote = ""
+        result: list[str] = []
+        index = 0
+        while index < len(line):
+            triple = line[index:index + 3]
+            if triple in ('"""', "'''"):
+                end = line.find(triple, index + 3)
+                if end < 0:
+                    quote = triple
+                    break
+                index = end + 3
+                continue
+            if line[index] == "#":
+                break
+            result.append(line[index])
+            index += 1
+        out.append("".join(result))
+    return "\n".join(out)
+
+
+def forbid_code(text: str, needle: str, message: str) -> None:
+    """Forbid a construct in the code, ignoring the prose that explains the ban."""
+    if needle in code_lines(text):
+        errors.append(message)
+
+
 def require_phrase(text: str, phrase: str, message: str) -> None:
     """Fail when a sentence of documentation is missing, ignoring markup and wrapping."""
     if prose(phrase) not in prose(text):
@@ -491,8 +535,31 @@ require(block(backend_source, "def spawn"), "child_environment()",
 require(build_script, "CASE_TIMEOUT = 300",
         "each smoke case needs a budget: a onefile binary unpacks itself before it can answer, so "
         "a budget that is too tight reports a failure that is not one")
+# A six-hour hang is the failure this section exists to prevent, so the pins are about budgets and
+# about what a bounded wait is allowed to wait *on*.
+forbid_code(build_script, "capture_output",
+       "the smoke runner must not capture through pipes: on Windows a budget expiry kills the "
+       "direct child and then drains the pipes again with no timeout at all, and a onefile "
+       "binary's bootloader leaves a grandchild holding the write end — which is how a 180s "
+       "budget became a six-hour job")
+forbid_code(build_script, "subprocess.PIPE",
+       "same reason as capture_output, spelled out: no pipe is ever handed to a onefile binary")
+require(build_script, "BUILD_TIMEOUT = 2700", "PyInstaller needs a budget that has an end")
+require(build_script, "SUITE_TIMEOUT = 600", "the suite needs a budget that has an end")
+bounded_block = block(build_script, "def run_bounded")
+require(bounded_block, "NamedTemporaryFile",
+        "a bounded run must send output to files, which nothing has to wait on")
+require(bounded_block, "kill_tree(process)",
+        "a run that exceeds its budget must kill the whole tree, not just the direct child")
+require(block(build_script, "def kill_tree"), "taskkill",
+        "Windows has no process groups, so the tree has to be killed with taskkill /T")
+require(block(build_script, "def run_suite"), "run_bounded",
+        "the suite must run in a subprocess: an in-process suite has no timeout that means "
+        "anything, because nothing is left to enforce it once the interpreter is inside a test")
+require(block(build_script, "def build"), "required",
+        "a skipped build is only an error when a later stage was going to use the binary")
 run_block = block(build_script, "def run(")
-require(run_block, "return completed.returncode, elapsed",
+require(run_block, "return code, elapsed",
         "the smoke runner must report how long the binary took, or a build log cannot tell a slow "
         "onefile cold start from a process that will never answer")
 smoke_block = block(build_script, "def smoke(")
@@ -511,7 +578,7 @@ require(run_block, 'environment["PHORMI_NO_DIALOG"] = "1"',
         "variable's name alone would pass with the dialog left switched on")
 if run_block:
     set_at = run_block.find('environment["PHORMI_NO_DIALOG"] = "1"')
-    run_at = run_block.find("subprocess.run(")
+    run_at = run_block.find("run_bounded(")
     if set_at < 0 or run_at < 0 or set_at > run_at:
         errors.append("the smoke runner must set the no-dialog promise before it starts the binary")
 require(block(main_source, "def take_renderer"), "del arguments",
@@ -576,7 +643,7 @@ require(build_script, '"--ghost"', "the smoke test must ask the built binary for
 require(build_script, "def smoke(", "the built binary must be smoked, not just built")
 require_re(build_script, r"if failures:\n\s+say\(\"::error::the built binary",
            "a failing smoke check must fail the build")
-require(build_script, "returncode not in (0, 1)",
+require(build_script, "code not in (0, 1)",
         "a crash is neither a pass nor a refusal, and must be reported as such")
 
 workflow = read(WORKFLOWS / "desktop-exe.yml")
@@ -588,6 +655,16 @@ else:
     require(workflow, "actions/upload-artifact@v4", "the workflow must publish the binary")
     require(workflow, "timeout-minutes: 20",
             "the rules job must be bounded: it needs no display and no packaging")
+    # Split into stages, because when one hangs the per-step start and end times say which — and
+    # those are readable from the API even when the log archive is not.
+    for stage in ("Run the desktop suite", "Build PhormiDesktop.exe with PyInstaller",
+                  "Smoke the built binary", "Bundle the artifact"):
+        require(workflow, f"- name: {stage}",
+                f"the .exe job must run {stage!r} as its own step, so a hang names itself")
+    require(workflow, "timeout-minutes: 50",
+            "the PyInstaller step must be bounded by this workflow, not by GitHub's six hours")
+    require(workflow, "timeout-minutes: 30",
+            "the smoke step must be bounded by this workflow, not by GitHub's six hours")
     require(workflow, "timeout-minutes: 60",
             "the .exe job must be bounded — without a ceiling a stuck PyInstaller holds a runner "
             "for the six hours GitHub allows by default, which is a worse answer than a red job")

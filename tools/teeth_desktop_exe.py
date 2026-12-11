@@ -203,6 +203,32 @@ INJECTIONS: list[tuple] = [
      'PhormiNavigation.looksLikeHostName(case.getString("raw"))',
      'case.getBoolean("expected")'),
 
+    # ---- the budgets, and what a bounded wait is allowed to wait on -------------------
+    ("a timed-out child is killed but its grandchild is left running",
+     "desktop/build_exe.py",
+     "        kill_tree(process)",
+     "        process.kill()"),
+    ("PyInstaller is given a budget that never ends",
+     "desktop/build_exe.py",
+     "BUILD_TIMEOUT = 2700",
+     "BUILD_TIMEOUT = 10 ** 9"),
+    ("the suite goes back to running in-process, where no timeout can reach it",
+     "desktop/build_exe.py",
+     "    code, out, err, timed_out = run_bounded(command, HERE, SUITE_TIMEOUT)",
+     '    code, out, err, timed_out = (0, "", "Ran 1 tests\nOK", False)'),
+    ("the smoke runner hands a onefile binary a pipe to hold open",
+     "desktop/build_exe.py",
+     '        handles = {"stdout": out_file, "stderr": err_file}',
+     '        handles = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE}'),
+    ("the build and the smoke go back to being one unnamed step",
+     ".github/workflows/desktop-exe.yml",
+     "      - name: Build PhormiDesktop.exe with PyInstaller",
+     "      - name: Build and smoke the binary"),
+    ("the smoke step is left to GitHub's six-hour default",
+     ".github/workflows/desktop-exe.yml",
+     "        timeout-minutes: 30\n",
+     ""),
+
     # ---- packaging -------------------------------------------------------------------
     ("a smoke case is given a budget it cannot meet",
      "desktop/build_exe.py",
@@ -237,7 +263,7 @@ INJECTIONS: list[tuple] = [
      '            say("::notice::smoke failures ignored")'),
     ("a crash is counted as a verdict",
      "desktop/build_exe.py",
-     "    if completed.returncode not in (0, 1):",
+     "    if code not in (0, 1):",
      "    if False:"),
 
     # ---- CI --------------------------------------------------------------------------

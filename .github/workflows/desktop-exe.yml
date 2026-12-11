@@ -92,8 +92,21 @@ jobs:
           } else {
             Write-Output 'WebView2 runtime: not registered'
           }
-      - name: Build, smoke and bundle PhormiDesktop.exe
-        run: python desktop/build_exe.py --zip
+      # Four steps rather than one command, and the reason is diagnostic: when a stage hangs, the
+      # per-step start and end times say which one, and that is readable from the API even when the
+      # log archive is not. One step that runs everything can only ever say "the build step".
+      - name: Run the desktop suite
+        timeout-minutes: 15
+        run: python desktop/build_exe.py --skip-build --skip-smoke
+      - name: Build PhormiDesktop.exe with PyInstaller
+        timeout-minutes: 50
+        run: python desktop/build_exe.py --skip-tests --skip-smoke
+      - name: Smoke the built binary
+        timeout-minutes: 30
+        run: python desktop/build_exe.py --skip-tests --skip-build
+      - name: Bundle the artifact
+        timeout-minutes: 10
+        run: python desktop/build_exe.py --skip-tests --skip-build --skip-smoke --zip
       - name: Publish the binary
         uses: actions/upload-artifact@v4
         with:

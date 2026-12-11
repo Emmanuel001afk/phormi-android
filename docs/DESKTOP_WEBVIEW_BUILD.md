@@ -156,7 +156,28 @@ smoke: ran=15 failed=0
 ```
 
 Every check is an **exit code plus an effect on disk**, never printed text — a smoke test that
-greps a windowed binary's output is a smoke test that always passes. The last two are the teeth:
+greps a windowed binary's output is a smoke test that always passes.
+
+### The timeout that was not one
+
+The first Windows run spent **six hours** in this stage and was cancelled by GitHub's default job
+limit. Each case had a 180 s budget, and none of them bounded anything, because
+`subprocess.run(capture_output=True, timeout=180)` does not do what it looks like it does on
+Windows: when the budget expires it kills the direct child and then **drains the pipes a second
+time with no timeout at all**, waiting for an end-of-file that never arrives. A onefile PyInstaller
+binary is a bootloader that unpacks itself and then starts the real process, so there is always a
+grandchild holding the write end of those pipes.
+
+So the smoke runner never uses a pipe. Output goes to temporary **files**, which nothing has to wait
+on; a budget expiry kills the whole tree (`taskkill /F /T /PID` on Windows, `killpg` elsewhere,
+because Windows has no process groups); and every stage has a budget — suite 600 s, PyInstaller
+2700 s, each case 300 s. The suite runs in a subprocess for the same reason: an in-process suite has
+no timeout that means anything, since once the interpreter is inside a test nothing is left to
+enforce one.
+
+The case budget is generous on purpose. A onefile binary unpacks its whole bundle into a fresh
+temporary directory before it can run a line of Python, and an antivirus scanning those DLLs makes
+a cold start a matter of tens of seconds — a budget too tight reports a failure that is not one. The last two are the teeth:
 `--close-and-delete` is a destructive flag, so the process that receives it consults the shared
 delete plan again rather than trusting the command line, and a *flag is not a decision* — Default
 and Ghost stay undeletable even when something asks for them by hand. This was verified by
@@ -211,8 +232,12 @@ does the opposite — which is why the table includes `a*b~c`.
   suite, then a negative check that `build_exe.py --skip-build` *fails* when there is no binary to
   smoke (so the smoke stage cannot silently detach from the artifact).
 - **`windows-exe` (windows-latest)** — installs pywebview + pythonnet + PyInstaller, audits again,
-  reports the runner's WebView2 runtime version, builds, smokes and bundles `PhormiDesktop.exe`, and
-  publishes it as `PhormiDesktop-windows` (the `.exe` plus a zip with a README).
+  reports the runner's WebView2 runtime version, then runs **four separate steps** — suite, build,
+  smoke, bundle — each with its own `timeout-minutes`, and publishes `PhormiDesktop-windows` (the
+  `.exe` plus a zip with a README). Four steps rather than one command is a diagnostic choice: when
+  a stage hangs, per-step start and end times name it, and those are readable from the API even when
+  the log archive host is not — which is how the six-hour hang above was diagnosed. Every job is
+  bounded too, because the alternative ceiling is GitHub's six hours.
 - **`code-quality.yml`** — runs the same audit alongside the other eleven, and runs
   `PhormiDesktopParityTest` inside `testDebugUnitTest`, which is the Android side of the contract.
 
