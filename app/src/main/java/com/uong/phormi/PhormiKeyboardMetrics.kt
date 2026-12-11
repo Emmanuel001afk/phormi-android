@@ -82,7 +82,12 @@ object PhormiKeyboardMetrics {
     /** Lettering follows the smaller of key width/height, then clamps to a readable range. */
     fun keyTextSp(label: String, keyWidthDp: Float, keyHeightDp: Float, fontScale: Float): Float {
         val codePoints = label.codePointCount(0, label.length)
-        val special = label == "Space" || label == "⌫" || label in setOf("?123", "ABC", "Symbols", "Enter", "Go", "Search", "Send", "Next", "Done")
+        // The same list the keyboard styles from. Two copies had drifted, and the cost was
+        // visible on one key: `↵` was in neither list, so the line break was lettered like a
+        // letter - larger than the backspace key beside it - and drawn like one. `=\<`, `123`
+        // and `Previous` were in one list and not the other, which changed nothing today only
+        // because a three-character label lands in the same branch either way.
+        val special = PhormiKeyboardEnterKeys.isFunctionKey(label)
         val base = when {
             codePoints == 1 && !special -> min(keyHeightDp * 0.42f, keyWidthDp * 0.58f).coerceIn(15f, 22f)
             label == "Space" -> min(keyHeightDp * 0.30f, 13f).coerceIn(11f, 13f)

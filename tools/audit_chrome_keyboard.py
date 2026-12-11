@@ -80,6 +80,105 @@ if "Key lettering" not in kbsettings or "Height" not in kbsettings:
 if "baseHeight(): Int = 312" in service or "val keyboardBase = dp(312f)" in resize:
     errors.append("keyboard must not return to one fixed 312dp base height")
 
+# --- the bottom-right of the keyboard: a line break and an action are two keys -----------
+#
+# One key used to do both jobs. It showed the action the field declared - Send, Go, Search,
+# Done - and performed it, and it committed a line break only when there was no action to
+# perform. So in the one field that needs both, a multi-line message box that also declares
+# Send, the paragraph key and the send key could not exist at the same time: the user either
+# sent the message or wrote the second paragraph somewhere else and pasted it in. These pins
+# hold the two apart - a policy decides, both layouts ask it, and the command key never
+# commits text again.
+enter = read(SRC / "PhormiKeyboardEnterKeys.kt")
+if not enter:
+    errors.append("missing PhormiKeyboardEnterKeys: the line break and the editor action need one rule")
+for token, why in (
+    ("fun cluster(", "one rule that decides what the bottom-right of the keyboard holds"),
+    ("val both = canPerformAction && multiLine",
+     "the answer that a field which can hold a line break and declares an action gets both keys"),
+    ("KIND_NEWLINE", "the line break as its own kind of key, so a tap on it cannot become the action"),
+    ("KIND_ACTION", "the action as its own kind of key, so a tap on it cannot become a line break"),
+    ("NEWLINE_DESCRIPTION", "the line break spoken as what it does: the glyph alone is not a description"),
+    ("fun isFunctionKey", "one list of function-key labels, so styling and lettering cannot drift apart"),
+    ("spaceWeight", "the width the second key costs, taken from the space key and not from the rest of the row"),
+):
+    if token not in enter:
+        errors.append(f"PhormiKeyboardEnterKeys must keep {why}")
+# Scoped to the member each rule belongs to. A rule the whole file satisfies *somewhere* is a
+# rule any one layout can still break, and the two layouts that show this cluster are built by
+# functions that never call each other - so a pin on the file passes while one of them guesses.
+COMMIT_NEWLINE = r'commitText("\n"'
+bottom_row = member(service, "private fun addBottomRow")
+keypad = member(service, "private fun buildFieldKeypad")
+command_key = member(service, "private fun sendEditorAction()")
+newline_key = member(service, "private fun commitNewline()")
+asks_action = member(service, "private fun canPerformEditorAction()")
+asks_multiline = member(service, "private fun isMultiLineEditor()")
+
+for label, source in (("the letter page's bottom row", bottom_row), ("the phone/date keypad", keypad)):
+    if not source:
+        errors.append(f"{label} is missing from the keyboard service")
+        continue
+    for token, why in (
+        ("PhormiKeyboardEnterKeys.cluster(",
+         "ask PhormiKeyboardEnterKeys what belongs on its right-hand end instead of guessing"),
+        ("keys.forEach",
+         "draw every key the policy returns: a field that needs a line break and an action "
+         "needs both of them drawn"),
+        ("commitNewline()",
+         "send its line break key to commitNewline, so the key that says line break cannot send "
+         "the message instead"),
+        ("PhormiKeyboardEnterKeys.NEWLINE_DESCRIPTION",
+         "describe its line break key out loud: the glyph on its own is not a description"),
+    ):
+        if token not in source:
+            errors.append(f"{label} must {why}")
+
+# The command key must not fall back to committing a line break. That fallback is exactly what
+# made the two jobs mutually exclusive: one key had to choose, and a field that declared an
+# action chose the action, leaving a message box with no way to start a paragraph.
+if not command_key:
+    errors.append("keyboard service must keep sendEditorAction as the command key")
+elif COMMIT_NEWLINE in command_key:
+    errors.append(
+        "sendEditorAction must not commit a line break: that is commitNewline's key, and a key "
+        "that can do either makes every field choose between a paragraph and sending"
+    )
+# ...and the line break key has to be the thing that commits one, or the pair is two keys
+# doing the same job with different labels.
+if not newline_key:
+    errors.append("keyboard service must keep commitNewline: the line break needs a key of its own")
+elif COMMIT_NEWLINE not in newline_key:
+    errors.append("commitNewline must commit the line break itself, not delegate it back to the command key")
+
+# Both questions are asked of the field rather than assumed. An action key that cannot reach
+# the app is a button that lies; a line break key in a single-line field commits a character
+# the field strips.
+for label, source, token, why in (
+    ("canPerformEditorAction", asks_action, "IME_FLAG_NO_ENTER_ACTION",
+     "honour IME_FLAG_NO_ENTER_ACTION: a field that says Enter is not its action must not be "
+     "shown a Send button"),
+    ("canPerformEditorAction", asks_action, "IME_ACTION_UNSPECIFIED",
+     "treat a field that declared no action as having none"),
+    ("isMultiLineEditor", asks_multiline, "TYPE_TEXT_FLAG_MULTI_LINE",
+     "answer from TYPE_TEXT_FLAG_MULTI_LINE: a single-line field strips a line break"),
+):
+    if not source:
+        errors.append(f"keyboard service must keep {label}")
+    elif token not in source:
+        errors.append(f"{label} must {why}")
+# One list of function-key labels, read by both the styling and the lettering. Two copies had
+# already drifted - `=\<` was styled as a function key and lettered as a letter - and neither
+# named the line break, so the paragraph key was drawn and lettered as though it were a letter.
+for label, source in (("PhormiKeyboardServiceV2.kt", service), ("PhormiKeyboardMetrics.kt", metrics)):
+    if "PhormiKeyboardEnterKeys.isFunctionKey" not in source:
+        errors.append(f"{label} must read PhormiKeyboardEnterKeys.isFunctionKey instead of listing labels itself")
+    if re.search(r"val special\s*=\s*label\s*==", source):
+        errors.append(
+            f"{label} must not keep its own list of function-key labels: two copies drift, and the "
+            "key that only one of them names is drawn as a letter"
+        )
+
 if "installPullToRefresh" not in main:
     errors.append("pull-to-refresh must be installed on demand, not always wrapping the page")
 if "swipeRefresh = findViewById" in main:
@@ -95,7 +194,7 @@ if "SCREEN_ORIENTATION_FULL_SENSOR" not in main:
 if "requestLoadUrl" not in main or "PhormiNetworkPolicy" not in main:
     errors.append("page navigation must use the LAN/HTTPS address policy")
 
-for name in ("PhormiBrowserChromeTest.kt", "PhormiKeyboardMetricsTest.kt"):
+for name in ("PhormiBrowserChromeTest.kt", "PhormiKeyboardMetricsTest.kt", "PhormiKeyboardEnterKeysTest.kt"):
     if not (ROOT / "app/src/test/java/com/uong/phormi" / name).is_file():
         errors.append(f"missing unit test {name}")
 chrome_smoke = read(ROOT / "app/src/androidTest/java/com/uong/phormi/ChromeKeyboardSmokeTest.kt")
@@ -104,9 +203,31 @@ if not chrome_smoke:
 # Device coverage for the two rotation behaviours that no JVM test can reach: the same
 # activity instance still showing the split, and the panes re-taken for the new height.
 for token, why in (("rotationRetakesTheSplitRatio", "the split panes are re-measured for the new orientation"),
-                   ("assertSame", "rotation does not rebuild the browser")):
+                   ("assertSame", "rotation does not rebuild the browser"),
+                   ("messageBoxShowsTheLineBreakAndTheSendKeyTogether",
+                    "a multi-line field that declares an action shows the line break and the action together"),
+                   ('By.desc("New line")', "the line break key is found by what it is called out loud")):
     if token not in chrome_smoke:
         errors.append(f"ChromeKeyboardSmokeTest must cover that {why}")
+fixture = read(ROOT / "app/src/debug/java/com/uong/phormi/KeyboardTestActivity.kt")
+for extra, why in (('"multiline"', "a multi-line message box"), ('"ime_action"', "a field that declares an editor action")):
+    if extra not in fixture:
+        errors.append(
+            f"the debug editor fixture must accept {extra} so a device test can build {why}: "
+            "a field that needs both keys is the only place the two keys can be seen together"
+        )
+# TextView adds IME_FLAG_NO_ENTER_ACTION to every multi-line field, so a plain multi-line
+# EditText can never be the field that asks for both keys. The fixture has to clear it, or the
+# device test passes by never reaching the case it exists for.
+# Matched as the expression, not the flag's name: the fixture's own comment explains the flag,
+# so a check for the name alone passes with the clearing removed - a guard that cannot tell its
+# documentation from the construct fails on the documentation and passes on the defect.
+if "IME_FLAG_NO_ENTER_ACTION.inv()" not in fixture:
+    errors.append(
+        "the debug editor fixture must clear IME_FLAG_NO_ENTER_ACTION for its multi-line field: "
+        "TextView adds it to every multi-line EditorInfo, so without clearing it no fixture can "
+        "be a composer that declares an action, and the two keys can never be seen together"
+    )
 overview_smoke = read(ROOT / "app/src/androidTest/java/com/uong/phormi/TabOverviewSmokeTest.kt")
 if "overviewSurvivesRotationWithItsSelection" not in overview_smoke:
     errors.append("TabOverviewSmokeTest must cover that rotation keeps the multi-selection")

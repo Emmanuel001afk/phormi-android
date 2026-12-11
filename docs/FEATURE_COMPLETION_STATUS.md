@@ -332,3 +332,42 @@ the offer removed and the dead end back; and `retireLegacyGhostProfile` wraps th
 `runCatching`, so a check for the word passed with the one that matters — the delete, which
 throws for a profile in use — left bare. All three are matched in place now, which is the only
 reason the count above means anything.
+
+## The paragraph key and the send key (2026-11-29)
+
+One complaint — the line-break key and the `Send`/`Go` key never appear together, in exactly
+the fields that need both — and one cause: they were the same key.
+
+| Finding | Fix |
+| --- | --- |
+| **A multi-line field that declared `Send` had no way to start a paragraph** | `PhormiKeyboardServiceV2.actionLabel()` returned either the field's action word or `↵`, `addBottomRow` placed exactly one such key, and `sendEditorAction()` committed `"\n"` **only** in its `else if (TYPE_TEXT_FLAG_MULTI_LINE)` branch — the branch reached when there was no action to perform. So in a chat composer that declares `IME_ACTION_SEND`, the only key on the bottom-right sent the message: the user either sent, or wrote the second paragraph somewhere else and pasted it in. The two are not alternatives and never were — a line break is *text*, an action is a *command* to the app — and each is a separate question with a separate answer. **`PhormiKeyboardEnterKeys.cluster(actionText, canPerformAction, multiLine, letterPage)`** answers both, and returns **both keys** when a field can hold a line break and has an action it can perform; the letter page's bottom row and the phone/date keypad each ask it instead of guessing. |
+| **Half the reason is the platform's, and the keyboard has to keep honouring it** | `TextView` adds `IME_FLAG_NO_ENTER_ACTION` to the `EditorInfo` of *every* multi-line field: Android telling a keyboard that Enter breaks a line there and the declared action is not the keyboard's to perform. For an ordinary multi-line box that is the whole story, and `↵` alone is the right answer — so `canPerformEditorAction()` honours the flag rather than reading `imeOptions` for a word. The fields that declare an action *without* it, Compose's `imeAction = Send` on a multi-line field and a page's `<textarea enterkeyhint="send">`, were the ones left with a single key doing two jobs. The debug fixture clears the flag for its multi-line field so a device test can be that composer, and `tools/audit_chrome_keyboard.py` fails if the fixture stops clearing it — a fixture that cannot be the field makes the test pass by never reaching the case it exists for. |
+| **The key that said `↵` could still send the message** | One function did both jobs, so the label was the only thing telling them apart. `commitNewline()` now commits text and never performs an action, `sendEditorAction()` performs the action and never commits text, and the line-break fallback that made the two mutually exclusive is gone from it. `tools/audit_chrome_keyboard.py` fails if the command key grows a `commitText("\n"` back, and fails per layout — a pin on the whole file passed while one of the two layouts stopped asking. |
+| **A `Send` button could be drawn that sends nothing, and a line break offered where the field strips it** | Both are now asked of the field: `canPerformEditorAction()` honours `IME_FLAG_NO_ENTER_ACTION` and treats `IME_ACTION_UNSPECIFIED` as no action, so a field that says Enter is not its action gets a line break and no button that lies; `isMultiLineEditor()` answers from `TYPE_TEXT_FLAG_MULTI_LINE`, so a single-line field gets the action key alone. A field declaring neither still gets `↵` sending `KEYCODE_ENTER`, as a hardware keyboard's would. |
+| **The second key's width came out of keys the hand already knows** | The row's other keys are how the user changes page, punctuates and deletes, so the space key pays: 3.2 → 2.7 weight on the letter page, 4.0 → 3.2 on the pages that also carry `⌫`. The letter page's bottom row totals 9.7 weight units instead of 9.1, every key on it loses about 6% of its width, and the line break key stays as wide as a letter — pinned as literals in `PhormiKeyboardEnterKeysTest`, because a test that reads the constant it is checking passes whatever the constant becomes. |
+| **Two lists of function-key labels had drifted, and neither named `↵`** | `PhormiKeyboardServiceV2.keyButton` and `PhormiKeyboardMetrics.keyTextSp` each kept their own. The keyboard named `=\<`, `123` and `Previous` and the lettering rule did not — latent, because a three-character label is lettered the same in either branch — and the line break key was named by **neither**, which was on screen: it was drawn as a letter key and lettered larger than the backspace key beside it. Both now read **`PhormiKeyboardEnterKeys.isFunctionKey`**, which matches word labels in any case because an app writes `actionLabel` and may hand the keyboard `send`, and `PhormiKeyboardEnterKeysTest` pins the glyph's lettering to the backspace key's. |
+| **Nothing on a device could show the two keys together** | The debug editor fixture hardcoded `imeOptions = IME_ACTION_DONE` and `setSingleLine(true)`, so no test could build the field that needs both. `KeyboardTestActivity` takes `multiline` and `ime_action` extras, and `ChromeKeyboardSmokeTest.messageBoxShowsTheLineBreakAndTheSendKeyTogether` waits for `New line` and `Send` in the same IME window, measures them side by side on one row with the line break no narrower than a letter key in the rows above, taps `↵` and reads the editor back to prove a line break arrived while the field was still declaring `Send` — then launches a single-line field and proves it is *not* offered one, waiting for a different action word first so the absence is an answer and not a leftover. |
+
+New and changed tests: `PhormiKeyboardEnterKeysTest` (11 tests) pins both keys at once for
+every action word, one key for each of the three fields that need only one, no action key
+where Enter is not the action, no line break where the field strips one, the width budget
+and its floor, and the glyph's lettering against the backspace key's; the suite runs on a
+plain JVM, so the rule is checked before it reaches a device. `PhormiKeyboardMetricsTest`
+keeps passing against the one shared label list, and the device suite grows to seven tests
+in `ChromeKeyboardSmokeTest`.
+
+**Teeth-tested against 16 injected defects**, all caught: every rule above was broken in the
+tree — `both` reduced to the action alone, the letter row and the keypad each stopped asking
+the policy, the line-break key wired to the action, the command key's line-break fallback
+put back, `IME_FLAG_NO_ENTER_ACTION` ignored, multi-line answered `true` for every field, the
+line break described by its glyph, both drifted label lists grown back, the space key made to
+pay nothing, the line break squeezed to a sliver, the glyph dropped from the label list, the
+unit test deleted, the device test renamed away and the fixture's `multiline` extra
+hardcoded off — and all twelve audits ran against each break alongside the JVM suite, since
+most of these live in a file no JVM test can see. Five survivals in the first run were the
+guards' fault, not the injections': four pins matched a token anywhere in a 2 000-line file,
+so a layout that stopped following the rule was covered by the other layout still following
+it, and a fifth searched for `commitText("\n"` with a string whose escape had been eaten on
+the way into the audit, so it looked for a newline instead of the two characters. All five
+are matched in place now — member-scoped, and raw-string — which is the only reason the
+count above means anything.

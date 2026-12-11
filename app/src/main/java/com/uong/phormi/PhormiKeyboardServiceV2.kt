@@ -812,7 +812,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END
         setPadding(dp(7),0,dp(7),0);background=keyBackground(themePill(),dp(13));contentDescription=label;setOnClickListener{feedback(this);action()}}
     private fun keyButton(label:String,weight:Float=1f,action:()->Unit):TextView=KeyLabel(this).apply{
-        val special=label=="Space"||label=="⌫"||label in setOf("?123","=\\<","ABC","Symbols","Enter","Go","Search","Send","Next","Done")
+        val special=PhormiKeyboardEnterKeys.isFunctionKey(label)
         text=label
         textSize=keyTextSize(label)
         setTextColor(themeText())
@@ -1199,7 +1199,23 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         if (phone || date) actions.addView(keyButton(if (phone) "+" else ":") { commitTextToEditor(if (phone) "+" else ":") })
         actions.addView(keyButton("⌫") { deleteBackward() }.also { it.contentDescription = "Backspace"; installRepeat(it) { deleteBackward() } })
-        actions.addView(keyButton(actionLabel()) { sendEditorAction() })
+        // The same rule as the letter row, so a keypad is not a second place to get it wrong.
+        // A phone or date field is never multi-line, so this is the action key alone - but it
+        // asks instead of assuming, and would carry both if a field ever declared both.
+        PhormiKeyboardEnterKeys.cluster(
+            actionText = actionLabel(),
+            canPerformAction = canPerformEditorAction(),
+            multiLine = isMultiLineEditor(),
+            letterPage = false
+        ).keys.forEach { key ->
+            actions.addView(keyButton(key.label, key.weight) {
+                if (key.kind == PhormiKeyboardEnterKeys.KIND_NEWLINE) commitNewline() else sendEditorAction()
+            }.apply {
+                contentDescription =
+                    if (key.kind == PhormiKeyboardEnterKeys.KIND_NEWLINE) PhormiKeyboardEnterKeys.NEWLINE_DESCRIPTION
+                    else key.label
+            })
+        }
         root.addView(actions, LinearLayout.LayoutParams(-1, scaled(48)))
     }
 
@@ -1362,7 +1378,16 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             else -> ","
         }
         add(punctuation) { commitTextToEditor(punctuation); refreshAfterTextKey() }
-        val space = add("Space", if (currentPage == KeyboardPage.LETTERS) 3.2f else 4f) { commitSpace() }
+        // What the right-hand end of this row holds is the policy's answer, not the page's:
+        // a multi-line field that declares an action needs the line break *and* the action, and
+        // one key doing both jobs is how a message box came to have no way to start a paragraph.
+        val cluster = PhormiKeyboardEnterKeys.cluster(
+            actionText = actionLabel(),
+            canPerformAction = canPerformEditorAction(),
+            multiLine = isMultiLineEditor(),
+            letterPage = currentPage == KeyboardPage.LETTERS
+        )
+        val space = add("Space", cluster.spaceWeight) { commitSpace() }
         space.contentDescription = "Space. Slide left or right to move the cursor."
         space.setOnTouchListener { view, event ->
             when (event.actionMasked) {
@@ -1383,7 +1408,16 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         }
         add(".") { commitTextToEditor("."); refreshAfterTextKey() }
         if (currentPage != KeyboardPage.LETTERS) add("⌫") { deleteBackward(); refreshAfterTextKey() }.also { installRepeat(it) { deleteBackward(); refreshAfterTextKey() } }
-        add(actionLabel(), 1.4f) { sendEditorAction() }
+        cluster.keys.forEach { key ->
+            val button = add(key.label, key.weight) {
+                if (key.kind == PhormiKeyboardEnterKeys.KIND_NEWLINE) commitNewline() else sendEditorAction()
+            }
+            // Spoken as what it does: "↵" on its own is not a description, and the action key
+            // already says its own name.
+            button.contentDescription =
+                if (key.kind == PhormiKeyboardEnterKeys.KIND_NEWLINE) PhormiKeyboardEnterKeys.NEWLINE_DESCRIPTION
+                else key.label
+        }
         root.addView(bottom, LinearLayout.LayoutParams(-1, scaled(48)))
     }
     private fun buildEmoji(): View {
@@ -1971,8 +2005,52 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     private fun actionLabel(): String = editorInfo?.actionLabel?.toString() ?: when(editorAction()) {
         EditorInfo.IME_ACTION_GO -> "Go"; EditorInfo.IME_ACTION_SEARCH -> "Search"
         EditorInfo.IME_ACTION_SEND -> "Send"; EditorInfo.IME_ACTION_NEXT -> "Next"
-        EditorInfo.IME_ACTION_DONE -> "Done"; EditorInfo.IME_ACTION_PREVIOUS -> "Previous"; else -> "↵"
+        EditorInfo.IME_ACTION_DONE -> "Done"; EditorInfo.IME_ACTION_PREVIOUS -> "Previous"
+        else -> PhormiKeyboardEnterKeys.NEWLINE_LABEL
     }
+    /**
+     * Whether an action key would actually reach the app.
+     *
+     * Asked separately from [actionLabel] because a label can exist without a command behind
+     * it: a field that sets `IME_FLAG_NO_ENTER_ACTION` is telling the keyboard that Enter means
+     * a line break, not the action, and drawing `Send` there would be a button that lies.
+     */
+    private fun canPerformEditorAction(): Boolean {
+        val info = editorInfo ?: return false
+        val noEnterAction = info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0
+        if (info.actionLabel != null && !noEnterAction) return true
+        val action = editorAction()
+        return action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED
+    }
+
+    /** Whether the field can hold a line break at all: a single-line field strips it. */
+    private fun isMultiLineEditor(): Boolean =
+        ((editorInfo?.inputType ?: 0) and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+
+    /**
+     * A line break, and never the editor action - that is the other key's job.
+     *
+     * This is the paragraph key the bottom row had no room for while one key was doing both
+     * jobs: in a multi-line field that declared `Send`, the only key on the keyboard sent the
+     * message, so a second paragraph had to be written somewhere else and pasted in.
+     */
+    private fun commitNewline() {
+        finishGlide(); finishHangul()
+        val ic = currentInputConnection ?: return
+        autoCorrectCurrentWord(ic)
+        ic.commitText("\n", 1)
+        refreshAfterTextKey()
+    }
+
+    /**
+     * The command key: performs the field's action, or sends Enter when it declared none.
+     *
+     * It never commits a line break. That used to be its fallback, which is what made the two
+     * jobs mutually exclusive - one key had to pick, and a multi-line field that also declared
+     * `Send` picked `Send`, leaving no way to start a paragraph. The line break is
+     * [commitNewline]'s, on its own key, and [PhormiKeyboardEnterKeys.cluster] decides when each
+     * of them is on the row.
+     */
     private fun sendEditorAction() {
         finishGlide(); finishHangul()
         val ic = currentInputConnection ?: return
@@ -1984,9 +2062,8 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         val action = editorAction()
         if (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
             ic.performEditorAction(action)
-        } else if (info != null && info.inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) {
-            ic.commitText("\n", 1); refreshAfterTextKey()
         } else {
+            // No action to perform: Enter still reaches the app, as a hardware keyboard's would.
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
         }
