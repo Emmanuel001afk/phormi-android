@@ -277,8 +277,8 @@ TIMEOUT_STREAK_LIMIT = 2
 CASE_TIMEOUT = 300
 
 
-def run(binary: Path, arguments: list[str], timeout: int = CASE_TIMEOUT) -> tuple[int, float]:
-    """Run one case and return its exit code and how long the binary took to give it.
+def run(binary: Path, arguments: list[str], timeout: int = CASE_TIMEOUT) -> tuple[int, float, str]:
+    """Run one case; return its exit code, how long it took, and what it said.
 
     The child is told there is no dialog to show, because a build machine has nobody to click it
     away: the binary is windowed, so a report that cannot reach a console would otherwise open a
@@ -299,7 +299,10 @@ def run(binary: Path, arguments: list[str], timeout: int = CASE_TIMEOUT) -> tupl
         # Anything else is a crash: a traceback, a missing module, a dialog that could not open.
         sys.stdout.write(out)
         sys.stderr.write(err)
-    return code, elapsed
+    # The output comes back whatever the code was. A crash that happens to exit 1 is
+    # indistinguishable from a refusal unless what it printed is read, and a binary that gives the
+    # right answer for the wrong reason is worth seeing too.
+    return code, elapsed, ((out or "") + (err or "")).strip()
 
 
 def smoke(binary: Path) -> tuple[int, int]:
@@ -383,12 +386,13 @@ def smoke(binary: Path) -> tuple[int, int]:
         say(f"[{number}/{len(cases)}] {case.name}")
         asked += 1
         try:
-            actual, elapsed = run(binary, case.arguments)
+            actual, elapsed, said = run(binary, case.arguments)
             streak = 0
             if actual != case.returncode:
                 failures += 1
                 annotate("error", f"{case.name}: exit {actual}, expected {case.returncode} "
-                                  f"({elapsed:.1f}s)")
+                                  f"({elapsed:.1f}s); "
+                                  + (f"it said: {said[-900:]}" if said else "it said nothing"))
                 continue
             if case.check is not None:
                 case.check()

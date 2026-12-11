@@ -284,6 +284,37 @@ class EntryPointTest(unittest.TestCase):
         self.assertNotIn("--renderer", session_module.command_line(
             session_module.parse_args(arguments, renderer="mshtml"), environment="Play"))
 
+    def test_an_error_nothing_caught_becomes_a_sentence_and_not_a_traceback(self) -> None:
+        """A windowed build has nowhere to print a traceback, and the packager's fallback for one
+        is a modal dialog — so the last frame of the program has to be the one that reports."""
+        original = entry.main
+
+        def exploding(argv=None):
+            raise RuntimeError("No module named 'webview'")
+
+        entry.main = exploding  # type: ignore[assignment]
+        try:
+            code = entry.run([])
+        finally:
+            entry.main = original  # type: ignore[assignment]
+        self.assertEqual(1, code)
+        self.assertIn("stopped on an error nothing caught", self.printed())
+        self.assertIn("No module named 'webview'", self.printed())
+
+    def test_an_exit_the_app_asked_for_is_not_swallowed_by_the_last_frame(self) -> None:
+        original = entry.main
+
+        def leaving(argv=None):
+            raise SystemExit(3)
+
+        entry.main = leaving  # type: ignore[assignment]
+        try:
+            with self.assertRaises(SystemExit) as caught:
+                entry.run([])
+        finally:
+            entry.main = original  # type: ignore[assignment]
+        self.assertEqual(3, caught.exception.code)
+
     def test_the_flags_parse_into_a_session_the_rest_of_the_app_can_use(self) -> None:
         session = session_module.parse_args(
             ["--environment", "Work", "--url", "https://example.com", "--base-dir", self.base],

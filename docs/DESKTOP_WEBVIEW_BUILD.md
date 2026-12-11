@@ -183,6 +183,22 @@ delete plan again rather than trusting the command line, and a *flag is not a de
 and Ghost stay undeletable even when something asks for them by hand. This was verified by
 injecting the defect (removing the plan check) and watching two smoke checks go red.
 
+### The packager has a dialog of its own
+
+`console=False` is not the only place a windowed build decides to speak to a person.
+`disable_windowed_traceback` defaults to **False**, which means PyInstaller answers an unhandled
+exception with a message box that waits to be dismissed — the same defect `notify.py` exists to
+avoid, one layer down, and one that `PHORMI_NO_DIALOG` cannot decline because the dialog is the
+packager's rather than the app's. It is what made the bundled binary answer nothing at all, not even
+`--version`: an exception during import never reaches argv, and the process then sits in front of a
+dialog nobody is going to close.
+
+So it is set to True, and a traceback becomes an exit code plus text on stderr — which the smoke
+runner captures and puts in an annotation. The entry point's last frame does the same thing from the
+inside: `run()` catches anything `main` did not, reports it as a sentence through the same channel as
+every other message, and exits 1, while still re-raising an exit the app asked for. A bug reaches the
+user as words and the build as a verdict, rather than as a process that never ends.
+
 ### Where the explanation of a failure has to live
 
 A job log lives on a blob host that is not always reachable from wherever the failure is being
@@ -248,7 +264,7 @@ does the opposite — which is why the table includes `a*b~c`.
 
 `.github/workflows/desktop-exe.yml`:
 
-- **`desktop-rules` (ubuntu-latest)** — `tools/audit_desktop_exe.py`, then the 109-check desktop
+- **`desktop-rules` (ubuntu-latest)** — `tools/audit_desktop_exe.py`, then the 111-check desktop
   suite, then a negative check that `build_exe.py --skip-build` *fails* when there is no binary to
   smoke (so the smoke stage cannot silently detach from the artifact).
 - **`windows-exe` (windows-latest)** — installs pywebview + pythonnet + PyInstaller, audits again,
@@ -280,7 +296,7 @@ does not have.
 | Path | What it is |
 | --- | --- |
 | `desktop/phormi_desktop/` | the product (see `desktop/README.md` for the module table) |
-| `desktop/tests/` | 109 checks: parity, browser behaviour, layout, settings, entry point |
+| `desktop/tests/` | 111 checks: parity, browser behaviour, layout, settings, entry point |
 | `desktop/PhormiDesktop.spec` | the PyInstaller build |
 | `desktop/build_exe.py` | suite → build → smoke → bundle, with the artifact's sha256 |
 | `desktop/assets/phormi.ico` | the `.exe` icon, generated from the shipping launcher PNG |

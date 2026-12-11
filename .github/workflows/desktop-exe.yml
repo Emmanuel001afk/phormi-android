@@ -134,6 +134,10 @@ jobs:
             exit 1
           }
           Write-Output "::notice::the unfrozen source answers, so anything the bundle fails to answer is the packaging"
+          # Explicit, because the shell wrapper ends a step with whatever the last native command
+          # returned -- and the last one here is a refusal that exits 1 by design. Without this the
+          # step reports failure for passing.
+          exit 0
       - name: Smoke the built binary
         timeout-minutes: 30
         run: python desktop/build_exe.py --skip-tests --skip-build

@@ -146,5 +146,23 @@ def _say(message: Optional[str], ok: bool) -> None:
     notify.report(message, ok)
 
 
+def run(argv: Optional[Sequence[str]] = None) -> int:
+    """``main``, with nothing allowed to escape as a traceback.
+
+    A windowed build has nowhere to print one, and the packager's own fallback for an unhandled
+    exception is a modal dialog — a hang rather than a message, and one that cannot be declined
+    from the outside because it is not this app's dialog. So the last frame of the program reports
+    through the same channel as every other sentence and exits 1: a bug still reaches the user as
+    words, and a build still gets a verdict instead of a process that never ends.
+    """
+    try:
+        return main(argv)
+    except SystemExit:
+        raise
+    except Exception as exc:  # noqa: BLE001 - a sentence, not a traceback and not a dialog
+        _say(f"{APP_NAME} stopped on an error nothing caught: {exc!r}", False)
+        return 1
+
+
 if __name__ == "__main__":  # pragma: no cover
-    raise SystemExit(main())
+    raise SystemExit(run())

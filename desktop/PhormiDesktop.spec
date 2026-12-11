@@ -86,7 +86,13 @@ exe = EXE(
     upx=False,
     runtime_tmpdir=None,
     console=False,
-    disable_windowed_traceback=False,
+    # True, and it is the same rule as console=False seen from the other side. A windowed build
+    # has no console, so the packager's fallback for an unhandled exception is a modal dialog
+    # that waits for a person -- which on a machine with nobody at the keyboard is not a
+    # message but a hang, and it is not reachable by PHORMI_NO_DIALOG because the dialog is
+    # PyInstaller's rather than ours. With this, an exception becomes a non-zero exit and its
+    # text on stderr, which the smoke runner captures and reports.
+    disable_windowed_traceback=True,
     argv_emulation=False,
     target_arch=None,
     codesign_identity=None,

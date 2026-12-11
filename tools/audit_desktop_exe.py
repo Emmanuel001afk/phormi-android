@@ -581,6 +581,9 @@ if smoke_block.count("elapsed:.1f") < 2:
     errors.append("both the passing and the failing smoke report must say how long the binary took")
 require(smoke_block, "no verdict in",
         "a case that runs out of budget must say so in words, not as a bare timeout")
+require(smoke_block, "it said",
+        "a wrong verdict must carry what the binary printed: a crash that happens to exit 1 is "
+        "indistinguishable from a refusal otherwise")
 require(smoke_block, "if streak >= TIMEOUT_STREAK_LIMIT:",
         "the smoke stage must stop asking after a streak of cases that never answered")
 require(smoke_block, "return asked, failures",
@@ -639,6 +642,15 @@ require(spec, 'collect_submodules("webview")',
 require(spec, 'collect_data_files("webview")',
         "pywebview's injected JavaScript and interop assemblies must ship in the bundle")
 require(spec, "phormi.ico", "the .exe should carry the app icon")
+require(spec, "disable_windowed_traceback=True",
+        "a windowed build must not answer an unhandled exception with a modal dialog: on a machine "
+        "with nobody at the keyboard that is a hang, and it is not declineable from outside because "
+        "the dialog is the packager's rather than this app's")
+run_frame = block(main_source, "def run(")
+require(run_frame, "_say(", "the last frame must report an uncaught error as a sentence")
+require(run_frame, "except SystemExit:", "an exit the app asked for must not be swallowed")
+require(main_source, "raise SystemExit(run())",
+        "the packaged entry point must go through the frame that reports, not straight to main")
 for banned in ("PyQt5", "PySide6", "PyGObject"):
     require(spec, banned, f"a bundled engine or toolkit ({banned}) must be excluded from the build")
 forbid(spec, "onefile=False", "the deliverable is one file, not a folder of DLLs")
@@ -675,6 +687,12 @@ else:
     require(workflow, "Ask the unfrozen source the same questions",
             "the .exe job needs a control: without one, 'the code hangs' and 'the bundle hangs' "
             "are indistinguishable, and they need opposite fixes")
+    require(workflow, "# step reports failure for passing.\n          exit 0",
+            "the control step must end on its own verdict: the shell wrapper ends a step with "
+            "whatever the last native command returned, and here that is a refusal exiting 1 by "
+            "design — so without it the step reports failure for passing. Pinned as the two "
+            "lines together: a bare exit 0 also ends the negative check, so a pin on "
+            "either alone is satisfied by the other")
     require(workflow, "the unfrozen source did not answer",
             "the control step must assert what the unfrozen source answered, not print it: a "
             "control that ends on a refusal exits 1 by design, so it looks failed either way")
