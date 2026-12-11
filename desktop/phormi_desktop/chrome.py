@@ -1,0 +1,467 @@
+"""The chrome bar, drawn as a page in the same webview the websites are drawn in.
+
+This is the part that makes the desktop build the same *kind* of app as the phone one. Phormi for
+Android draws its tab strip, address field and environments screen as ordinary views around an
+Android ``WebView``; the desktop build draws them as HTML around the operating system's webview.
+Neither carries a browser engine: both ask the platform for one and then build a browser out of
+what arrived.
+
+The page talks to Python through pywebview's bridge — every ``window.pywebview.api.*`` call below
+lands on a method of :class:`phormi_desktop.browser.Browser`, and every answer is the same
+``{ok, message}`` shape the browser returns, so a refusal is shown exactly as it was worded.
+Nothing here decides anything: the page renders :meth:`Browser.state` and reports what the user
+did.
+
+Two rules the markup follows deliberately:
+
+* A button that cannot work is not drawn as a button. The Ghost and environment rows are replaced
+  by the reason, in the platform's own words, rather than greyed out — a disabled control tells
+  the user nothing about *why*, and "why" is the whole lesson of the Android Ghost pass.
+* A destructive action shows its cost first. Deleting an environment prints the plan's
+  ``warning`` and ``action`` before it asks for the click, because the sentence "Close 3 tabs and
+  delete" is the difference between a decision and a surprise.
+
+The whole bar is one self-contained string handed to ``webview.create_window(html=...)``: no
+files on disk, no assets to fetch, nothing to go missing from a packaged ``.exe``. pywebview
+still serves that string to the webview over its own localhost server — that is how the library
+gives a window markup — but nothing of Phormi's is written anywhere for it.
+"""
+
+from __future__ import annotations
+
+import json
+
+#: The brand palette, taken from ``app/src/main/res/values/colors.xml`` so the desktop bar is the
+#: same app as the phone one rather than a re-imagining of it.
+PALETTE = {
+    "background": "#FAF5E9",
+    "surface": "#FFFDF7",
+    "surface_soft": "#FFF4D8",
+    "text": "#192653",
+    "secondary": "#5B6178",
+    "accent": "#3659E3",
+    "accent_soft": "#E6EBFF",
+    "on_accent": "#FFF4D8",
+    "coral": "#FF9678",
+    "on_coral": "#192653",
+    "border": "#E4D9C3",
+    "disabled": "#C3CBE8",
+    "danger": "#C0392B",
+    "warning": "#B7791F",
+    "success": "#1B7F4D",
+}
+
+#: The name of the global the page reads its first paint from.
+BOOTSTRAP_GLOBAL = "__PHORMI_BOOTSTRAP__"
+
+
+def css_variables() -> dict[str, str]:
+    """The palette as CSS custom properties."""
+    return {f"--{key.replace('_', '-')}": value for key, value in PALETTE.items()}
+
+
+def _palette_block() -> str:
+    return ":root {\n" + "\n".join(f"  {name}: {value};" for name, value in css_variables().items()) + "\n}"
+
+
+_CSS_BODY = """
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; background: var(--surface); color: var(--text);
+  font: 14px/1.35 "Segoe UI", system-ui, -apple-system, "DejaVu Sans", sans-serif;
+  overflow: hidden; user-select: none; -webkit-user-select: none;
+}
+#bar {
+  display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 8px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+/* A private window has to be recognisable without being read: the same badge the phone uses. */
+body.ghost #bar { background: var(--text); border-bottom-color: var(--text); }
+body.ghost #bar > * { color: var(--on-accent); }
+body.ghost button.ctl { background: #24346F; border-color: #3A4A8C; color: var(--on-accent); }
+body.ghost #address { background: #24346F; border-color: #3A4A8C; color: var(--on-accent); }
+#badge {
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px;
+  background: var(--surface-soft); border: 1px solid var(--border); font-weight: 700;
+  white-space: nowrap;
+}
+body.ghost #badge { background: var(--coral); border-color: var(--coral); color: var(--on-coral); }
+#tabs {
+  display: flex; align-items: center; gap: 4px; overflow-x: auto; flex: 0 1 auto;
+  max-width: 38%;
+}
+#tabs::-webkit-scrollbar { height: 4px; }
+.tab {
+  display: flex; align-items: center; gap: 6px; max-width: 190px; padding: 7px 6px 7px 10px;
+  border: 1px solid var(--border); border-radius: 9px; background: var(--background);
+  white-space: nowrap; cursor: pointer;
+}
+.tab span { overflow: hidden; text-overflow: ellipsis; }
+.tab.active { background: var(--accent-soft); border-color: var(--accent); }
+.tab button {
+  border: 0; background: transparent; color: var(--secondary); font-size: 15px; line-height: 1;
+  cursor: pointer; padding: 2px 4px; border-radius: 6px;
+}
+.tab button:hover { background: var(--coral); color: var(--on-coral); }
+button.ctl {
+  min-height: 36px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--border);
+  background: var(--background); color: var(--text); font-weight: 700; font-size: 13px;
+  cursor: pointer; white-space: nowrap;
+}
+button.ctl:hover { background: var(--accent-soft); border-color: var(--accent); }
+button.ctl.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+button.ctl.primary:hover { background: #2A49C4; }
+#address {
+  flex: 1 1 auto; min-width: 120px; min-height: 36px; padding: 0 12px; border-radius: 9px;
+  border: 1px solid var(--border); background: var(--background); color: var(--text); font-size: 14px;
+  user-select: text; -webkit-user-select: text;
+}
+#address:focus { outline: 2px solid var(--accent); outline-offset: -1px; background: var(--surface); }
+#message {
+  padding: 6px 10px; font-size: 13px; color: var(--secondary); border-bottom: 1px solid var(--border);
+  background: var(--surface-soft); min-height: 30px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#message.bad { color: var(--danger); background: #FBE9E7; }
+#message.good { color: var(--success); background: #E8F5EE; }
+#panel { display: none; height: 420px; overflow-y: auto; padding: 12px; background: var(--surface);
+  border-bottom: 1px solid var(--border); }
+body.panel-open #panel { display: block; }
+h2 { margin: 0 0 4px; font-size: 15px; }
+p.lede { margin: 0 0 12px; color: var(--secondary); font-size: 13px; }
+.row {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; margin-bottom: 8px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--background);
+}
+.row.current { border-color: var(--accent); background: var(--accent-soft); }
+.row .grow { flex: 1 1 auto; min-width: 0; }
+.row strong { display: block; font-size: 14px; }
+.row small { display: block; color: var(--secondary); font-size: 12px; margin-top: 2px;
+  overflow-wrap: anywhere; }
+.row .why { display: block; color: var(--warning); font-size: 12px; margin-top: 4px;
+  overflow-wrap: anywhere; }
+.row .acts { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+select.ctl { min-height: 36px; padding: 0 8px; border-radius: 9px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer; }
+.facts { margin-top: 12px; padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px;
+  color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
+.facts b { color: var(--text); }
+.facts span { display: block; margin-top: 3px; }
+.notice { color: var(--warning); font-size: 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+"""
+
+_JS = r"""
+'use strict';
+var state = { tabs: [], environments: [], notices: [], environment: 'Default' };
+var panelOpen = false;
+
+function api() { return window.pywebview && window.pywebview.api; }
+function el(id) { return document.getElementById(id); }
+function clear(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
+function text(tag, value, className) {
+  var node = document.createElement(tag);
+  node.textContent = value === undefined || value === null ? '' : String(value);
+  if (className) { node.className = className; }
+  return node;
+}
+
+function say(message, ok) {
+  var node = el('message');
+  node.textContent = message || '';
+  node.className = message ? (ok ? 'good' : 'bad') : '';
+}
+
+function button(label, onClick) {
+  var node = document.createElement('button');
+  node.className = 'ctl';
+  node.textContent = label;
+  node.addEventListener('click', onClick);
+  return node;
+}
+
+function call(method) {
+  var args = Array.prototype.slice.call(arguments, 1);
+  if (!api()) { say('The browser bridge is not ready yet.', false); return Promise.resolve(null); }
+  return api()[method].apply(api(), args).then(function (result) {
+    if (result && typeof result === 'object' && 'ok' in result) { say(result.message, result.ok); }
+    return refresh().then(function () { return result; });
+  }).catch(function (error) {
+    say('Phormi could not do that: ' + error, false);
+    return null;
+  });
+}
+
+function renderTabs() {
+  var strip = el('tabs');
+  clear(strip);
+  (state.tabs || []).forEach(function (tab) {
+    var node = document.createElement('div');
+    node.className = 'tab' + (tab.active ? ' active' : '');
+    node.appendChild(text('span', tab.label));
+    var close = document.createElement('button');
+    close.textContent = '\u00d7';
+    close.title = 'Close ' + tab.label;
+    close.addEventListener('click', function (event) {
+      event.stopPropagation();
+      call('close_selected_tab', tab.id);
+    });
+    node.appendChild(close);
+    node.addEventListener('click', function () { call('select_tab', tab.id); });
+    strip.appendChild(node);
+  });
+}
+
+function activeTab() {
+  var tabs = state.tabs || [];
+  for (var i = 0; i < tabs.length; i++) { if (tabs[i].active) { return tabs[i]; } }
+  return tabs.length ? tabs[0] : null;
+}
+
+function renderAddress() {
+  var field = el('address');
+  if (document.activeElement === field) { return; }   // never steal what is being typed
+  var tab = activeTab();
+  field.value = tab && tab.url && tab.url !== 'about:blank' ? tab.url : '';
+  field.placeholder = 'Search with ' + (state.searchEngine || 'Google')
+    + ' or type an address';
+}
+
+function environmentRow(name) {
+  var isCurrent = name === state.environment;
+  var row = document.createElement('div');
+  row.className = 'row' + (isCurrent ? ' current' : '');
+  var grow = document.createElement('div');
+  grow.className = 'grow';
+  grow.appendChild(text('strong', name + (isCurrent ? ' \u2014 this window' : '')));
+  var standing = state.newTabs === name;
+  grow.appendChild(text('small', standing
+    ? 'New tabs open here.'
+    : 'Keeps its own cookies and site data.'));
+  if (!state.canHaveEnvironments && !isCurrent) {
+    grow.appendChild(text('span', state.environmentReason, 'why'));
+  }
+  row.appendChild(grow);
+  var actions = document.createElement('div');
+  actions.className = 'acts';
+  if (name !== 'Default') {
+    actions.appendChild(button(standing ? 'Stop using for new tabs' : 'New tabs open here',
+      function () { call('standing_environment', standing ? '' : name); }));
+  }
+  if (!isCurrent) {
+    actions.appendChild(button('Open window', function () { call('environment_window', name); }));
+  }
+  if (name !== 'Default') {
+    actions.appendChild(button('Delete\u2026', function () { askDelete(name); }));
+  }
+  row.appendChild(actions);
+  return row;
+}
+
+function askDelete(name) {
+  if (!api()) { return; }
+  api().delete_plan(name).then(function (plan) {
+    if (!plan) { return; }
+    if (plan.refusal) { say(plan.refusal, false); return; }
+    if (window.confirm(plan.warning + '\n\n' + plan.action + '?')) {
+      call('delete_selected_environment', name);
+    }
+  }).catch(function (error) { say('Phormi could not price that delete: ' + error, false); });
+}
+
+function searchRow() {
+  var row = document.createElement('div');
+  row.className = 'row';
+  var grow = document.createElement('div');
+  grow.className = 'grow';
+  grow.appendChild(text('strong', 'Search engine'));
+  grow.appendChild(text('small', 'Where a typed query goes. One choice for every window, '
+    + 'including a private one \u2014 a private window reads it and never changes it.'));
+  row.appendChild(grow);
+  var acts = document.createElement('div');
+  acts.className = 'acts';
+  var select = document.createElement('select');
+  select.className = 'ctl';
+  (state.searchEngines || []).forEach(function (name) {
+    var option = document.createElement('option');
+    option.value = name;
+    option.textContent = name;
+    if (name === state.searchEngine) { option.selected = true; }
+    select.appendChild(option);
+  });
+  select.addEventListener('change', function () { call('search_engine_choice', select.value); });
+  acts.appendChild(select);
+  row.appendChild(acts);
+  return row;
+}
+
+function renderPanel() {
+  var panel = el('panel');
+  clear(panel);
+  panel.appendChild(text('h2', 'Browsing environments'));
+  panel.appendChild(text('p', 'Each environment keeps its own cookies, logins and site data. '
+    + 'A private window keeps none of it.', 'lede'));
+  (state.notices || []).forEach(function (notice) {
+    panel.appendChild(text('div', notice, 'notice'));
+  });
+  (state.environments || []).forEach(function (name) {
+    panel.appendChild(environmentRow(name));
+  });
+
+  panel.appendChild(searchRow());
+
+  var ghost = document.createElement('div');
+  ghost.className = 'row';
+  var grow = document.createElement('div');
+  grow.className = 'grow';
+  grow.appendChild(text('strong', (state.badge || '') + ' Ghost \u2014 private window'));
+  grow.appendChild(text('small', state.ghost
+    ? 'This window is private. It forgets its directory when it closes and never stores a tab list.'
+    : 'Opens in its own process, so it cannot touch this environment\u2019s cookies.'));
+  if (!state.canHaveGhost) {
+    grow.appendChild(text('span', state.ghostReason, 'why'));
+  }
+  ghost.appendChild(grow);
+  var actions = document.createElement('div');
+  actions.className = 'acts';
+  if (state.canHaveGhost && !state.ghost) {
+    actions.appendChild(button('Open private window', function () { call('ghost_window'); }));
+  }
+  ghost.appendChild(actions);
+  panel.appendChild(ghost);
+
+  var facts = document.createElement('div');
+  facts.className = 'facts';
+  facts.appendChild(text('b', 'Rendering through ' + (state.webview || 'the system webview')
+    + (state.renderer ? ' (' + state.renderer + ')' : '') + '.'));
+  facts.appendChild(text('span', 'Profile directory: '
+    + (state.profileFolder || 'the webview default')));
+  facts.appendChild(text('span', 'One window is one profile: a tab that belongs to another '
+    + 'environment opens that environment\u2019s own window.'));
+  panel.appendChild(facts);
+}
+
+function paint() {
+  document.body.classList.toggle('ghost', !!state.ghost);
+  var badge = el('badge');
+  badge.textContent = (state.badge || '') + ' ' + state.environment;
+  renderTabs();
+  renderAddress();
+  renderPanel();
+  var ghostButton = el('ghost');
+  ghostButton.style.display = state.canHaveGhost && !state.ghost ? '' : 'none';
+}
+
+function refresh() {
+  if (!api()) { return Promise.resolve(); }
+  return api().state().then(function (next) {
+    if (next && typeof next === 'object') { state = next; paint(); }
+  }).catch(function (error) {
+    say('Phormi lost its bridge to the webview: ' + error, false);
+  });
+}
+
+function togglePanel(force) {
+  panelOpen = force === undefined ? !panelOpen : !!force;
+  document.body.classList.toggle('panel-open', panelOpen);
+  if (api()) { api().panel(panelOpen); }
+}
+
+function go() {
+  var field = el('address');
+  var tab = activeTab();
+  if (!tab) { call('new_tab', field.value); return; }
+  call('go', tab.id, field.value);
+}
+
+function boot() {
+  var bootstrap = window.__PHORMI_BOOTSTRAP__;
+  if (bootstrap && bootstrap.state && bootstrap.state.tabs) {
+    state = bootstrap.state;
+    paint();                       // a first paint that does not wait for the bridge
+  }
+  el('new').addEventListener('click', function () { call('new_tab'); });
+  el('ghost').addEventListener('click', function () { call('ghost_window'); });
+  el('environments').addEventListener('click', function () { togglePanel(); });
+  el('go').addEventListener('click', go);
+  el('quit').addEventListener('click', function () { call('quit_browser'); });
+  var field = el('address');
+  field.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') { event.preventDefault(); go(); }
+  });
+  field.addEventListener('focus', function () { field.select(); });
+  document.addEventListener('keydown', function (event) {
+    var key = (event.key || '').toLowerCase();
+    var mod = event.ctrlKey || event.metaKey;
+    if (event.key === 'Escape') { togglePanel(false); field.blur(); return; }
+    if (mod && key === 't') { event.preventDefault(); call('new_tab'); }
+    if (mod && key === 'w') {
+      event.preventDefault();
+      var tab = activeTab();
+      if (tab) { call('close_selected_tab', tab.id); }
+    }
+    if (mod && key === 'l') { event.preventDefault(); field.focus(); }
+    if (mod && event.shiftKey && key === 'n') { event.preventDefault(); call('ghost_window'); }
+  });
+  refresh();
+  // A page's own title arrives after it loads, so the strip is re-read on a slow tick — never
+  // while the address field has the keyboard, which would throw away what is being typed.
+  setInterval(function () {
+    if (document.activeElement !== field) { refresh(); }
+  }, 1500);
+}
+
+window.addEventListener('pywebviewready', boot);
+if (api()) { boot(); }
+"""
+
+_MARKUP = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phormi</title>
+<style>
+__PALETTE__
+__CSS__
+</style>
+</head>
+<body>
+<div id="bar">
+  <div id="badge">&#9678; Default</div>
+  <div id="tabs"></div>
+  <button id="new" class="ctl" title="New tab (Ctrl+T)">+ Tab</button>
+  <input id="address" type="text" spellcheck="false" autocomplete="off"
+         placeholder="Type an address, then press Enter">
+  <button id="go" class="ctl primary" title="Go">Go</button>
+  <button id="ghost" class="ctl" title="Private window (Ctrl+Shift+N)">Ghost</button>
+  <button id="environments" class="ctl" title="Browsing environments">Environments</button>
+  <button id="quit" class="ctl" title="Close Phormi">Close</button>
+</div>
+<div id="message"></div>
+<div id="panel"></div>
+<script>window.__PHORMI_BOOTSTRAP__ = __BOOTSTRAP__;</script>
+<script>
+__JS__
+</script>
+</body>
+</html>
+"""
+
+
+def chrome_html(session_state: dict | None = None) -> str:
+    """The chrome bar's page, as one self-contained document.
+
+    Substituted by token rather than by ``str.format`` or ``%``: a stylesheet and a script are
+    mostly braces and percent signs, and a templating engine that has to escape them is a
+    templating engine that will one day eat one.
+    """
+    bootstrap = json.dumps(
+        {"version": "1.0", "brand": PALETTE, "state": session_state or {}},
+        ensure_ascii=False,
+    )
+    return (
+        _MARKUP.replace("__PALETTE__", _palette_block())
+        .replace("__CSS__", _CSS_BODY)
+        .replace("__BOOTSTRAP__", bootstrap)
+        .replace("__JS__", _JS)
+    )

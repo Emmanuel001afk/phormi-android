@@ -1,0 +1,384 @@
+{
+  "looksLikeHostName": [
+    {
+      "expected": false,
+      "raw": ""
+    },
+    {
+      "expected": false,
+      "raw": "   "
+    },
+    {
+      "expected": true,
+      "raw": "example.com"
+    },
+    {
+      "expected": true,
+      "raw": "EXAMPLE.COM"
+    },
+    {
+      "expected": true,
+      "raw": "www.example.com/path?q=1"
+    },
+    {
+      "expected": false,
+      "raw": "http://example.com"
+    },
+    {
+      "expected": false,
+      "raw": "HTTPS://Example.com/x"
+    },
+    {
+      "expected": false,
+      "raw": "javascript:alert(1)"
+    },
+    {
+      "expected": false,
+      "raw": "data:text/html,x"
+    },
+    {
+      "expected": false,
+      "raw": "file:///etc/passwd"
+    },
+    {
+      "expected": false,
+      "raw": "chrome://settings"
+    },
+    {
+      "expected": false,
+      "raw": "about:blank"
+    },
+    {
+      "expected": false,
+      "raw": "ftp://files.example"
+    },
+    {
+      "expected": false,
+      "raw": "version 1.5"
+    },
+    {
+      "expected": true,
+      "raw": "what.is"
+    },
+    {
+      "expected": false,
+      "raw": "localhost"
+    },
+    {
+      "expected": false,
+      "raw": "localhost:8080"
+    },
+    {
+      "expected": false,
+      "raw": "192.168.0.1"
+    },
+    {
+      "expected": false,
+      "raw": "a.b"
+    },
+    {
+      "expected": false,
+      "raw": "a."
+    },
+    {
+      "expected": false,
+      "raw": ".a"
+    },
+    {
+      "expected": false,
+      "raw": "ex ample.com"
+    },
+    {
+      "expected": false,
+      "raw": "https://"
+    },
+    {
+      "expected": false,
+      "raw": "://x"
+    },
+    {
+      "expected": true,
+      "raw": "sub.domain.co.uk/path"
+    },
+    {
+      "expected": true,
+      "raw": "test-site.example"
+    },
+    {
+      "expected": false,
+      "raw": "best laptop 2026"
+    },
+    {
+      "expected": true,
+      "raw": "café.example"
+    },
+    {
+      "expected": false,
+      "raw": "🎉 party"
+    },
+    {
+      "expected": false,
+      "raw": "1.2"
+    },
+    {
+      "expected": true,
+      "raw": "x.yz"
+    },
+    {
+      "expected": true,
+      "raw": "-lead.com"
+    },
+    {
+      "expected": true,
+      "raw": "trail-.com"
+    },
+    {
+      "expected": false,
+      "raw": "a..b"
+    },
+    {
+      "expected": false,
+      "raw": "mailto:someone@example.com"
+    },
+    {
+      "expected": false,
+      "raw": "tel:+1234567"
+    },
+    {
+      "expected": true,
+      "raw": "phormi.app/start"
+    },
+    {
+      "expected": false,
+      "raw": "https://user:pass@example.com"
+    },
+    {
+      "expected": true,
+      "raw": "example.com:8080/x"
+    },
+    {
+      "expected": true,
+      "raw": "  example.com  "
+    },
+    {
+      "expected": false,
+      "raw": "who wrote dune?"
+    },
+    {
+      "expected": false,
+      "raw": "1.1.1.1"
+    }
+  ],
+  "resolve": [
+    {
+      "kind": null,
+      "raw": "",
+      "value": null
+    },
+    {
+      "kind": null,
+      "raw": "   ",
+      "value": null
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "example.com",
+      "value": "https://example.com"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "EXAMPLE.COM",
+      "value": "https://EXAMPLE.COM"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "www.example.com/path?q=1",
+      "value": "https://www.example.com/path?q=1"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "http://example.com",
+      "value": "http://example.com"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "HTTPS://Example.com/x",
+      "value": "HTTPS://Example.com/x"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "javascript:alert(1)",
+      "value": "javascript:alert(1)"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "data:text/html,x",
+      "value": "data:text/html,x"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "file:///etc/passwd",
+      "value": "file:///etc/passwd"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "chrome://settings",
+      "value": "chrome://settings"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "about:blank",
+      "value": "about:blank"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "ftp://files.example",
+      "value": "ftp://files.example"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "version 1.5",
+      "value": "version 1.5"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "what.is",
+      "value": "https://what.is"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "localhost",
+      "value": "localhost"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "localhost:8080",
+      "value": "localhost:8080"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "192.168.0.1",
+      "value": "192.168.0.1"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "a.b",
+      "value": "a.b"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "a.",
+      "value": "a."
+    },
+    {
+      "kind": "SEARCH",
+      "raw": ".a",
+      "value": ".a"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "ex ample.com",
+      "value": "ex ample.com"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "https://",
+      "value": "https://"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "://x",
+      "value": "://x"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "sub.domain.co.uk/path",
+      "value": "https://sub.domain.co.uk/path"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "test-site.example",
+      "value": "https://test-site.example"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "best laptop 2026",
+      "value": "best laptop 2026"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "café.example",
+      "value": "https://café.example"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "🎉 party",
+      "value": "🎉 party"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "1.2",
+      "value": "1.2"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "x.yz",
+      "value": "https://x.yz"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "-lead.com",
+      "value": "https://-lead.com"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "trail-.com",
+      "value": "https://trail-.com"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "a..b",
+      "value": "a..b"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "mailto:someone@example.com",
+      "value": "mailto:someone@example.com"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "tel:+1234567",
+      "value": "tel:+1234567"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "phormi.app/start",
+      "value": "https://phormi.app/start"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "https://user:pass@example.com",
+      "value": "https://user:pass@example.com"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "example.com:8080/x",
+      "value": "https://example.com:8080/x"
+    },
+    {
+      "kind": "ADDRESS",
+      "raw": "  example.com  ",
+      "value": "https://example.com"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "who wrote dune?",
+      "value": "who wrote dune?"
+    },
+    {
+      "kind": "SEARCH",
+      "raw": "1.1.1.1",
+      "value": "1.1.1.1"
+    }
+  ]
+}

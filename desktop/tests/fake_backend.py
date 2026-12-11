@@ -1,0 +1,118 @@
+"""A recording backend, so browser behaviour can be tested without a webview.
+
+Everything the browser asks of the operating system goes through :class:`FakeBackend`, which
+records the call and answers with a predictable window. That makes the tests below assertions
+about behaviour — what was opened, what was hidden, what was refused, what was deleted — rather
+than assertions about pywebview, which needs a display and a real browser engine to run at all.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Optional, Sequence
+
+from phormi_desktop import layout
+
+
+@dataclass
+class FakeWindow:
+    index: int
+    title: str
+    url: Optional[str] = None
+    html: Optional[str] = None
+    rect: layout.Rect = field(default_factory=lambda: layout.Rect(0, 0, 0, 0))
+    frameless: bool = False
+    on_top: bool = False
+    resizable: bool = True
+    js_api: Any = None
+    visible: bool = True
+    focused: int = 0
+    loads: list[str] = field(default_factory=list)
+
+
+class FakeBackend:
+    """A stand-in for :class:`phormi_desktop.browser.Backend`."""
+
+    def __init__(self, screen: tuple[int, int] = (1440, 900), renderer: Optional[str] = "edgechromium",
+                 can_spawn: bool = True) -> None:
+        self._screen = screen
+        self._renderer = renderer
+        self.can_spawn = can_spawn
+        self.windows: list[FakeWindow] = []
+        self.destroyed: list[FakeWindow] = []
+        self.spawned: list[list[str]] = []
+        self.started = False
+        self.quit_called = False
+        self.chrome_html = "<html><body>chrome</body></html>"
+
+    # --- backend protocol -------------------------------------------------------------
+    def renderer(self) -> Optional[str]:
+        return self._renderer
+
+    def screen(self) -> tuple[int, int]:
+        return self._screen
+
+    def control_html(self) -> str:
+        return self.chrome_html
+
+    def create_window(self, *, title: str, url: Optional[str] = None, html: Optional[str] = None,
+                      js_api: Any = None, rect: layout.Rect, frameless: bool = False,
+                      on_top: bool = False, resizable: bool = True) -> Any:
+        window = FakeWindow(
+            index=len(self.windows), title=title, url=url, html=html, rect=rect,
+            frameless=frameless, on_top=on_top, resizable=resizable, js_api=js_api,
+        )
+        self.windows.append(window)
+        return window
+
+    def load_url(self, handle: Any, url: str) -> None:
+        handle.url = url
+        handle.loads.append(url)
+
+    def current_url(self, handle: Any) -> Optional[str]:
+        return handle.url
+
+    def title_of(self, handle: Any) -> Optional[str]:
+        return handle.title
+
+    def set_title(self, handle: Any, title: str) -> None:
+        handle.title = title
+
+    def move(self, handle: Any, rect: layout.Rect) -> None:
+        handle.rect = rect
+
+    def focus(self, handle: Any) -> None:
+        handle.focused += 1
+
+    def hide(self, handle: Any) -> None:
+        handle.visible = False
+
+    def show(self, handle: Any) -> None:
+        handle.visible = True
+
+    def destroy(self, handle: Any) -> None:
+        if handle in self.windows:
+            self.windows.remove(handle)
+        self.destroyed.append(handle)
+
+    def spawn(self, command: Sequence[str]) -> bool:
+        if not self.can_spawn:
+            return False
+        self.spawned.append(list(command))
+        return True
+
+    def run(self) -> None:
+        self.started = True
+
+    def quit(self) -> None:
+        self.quit_called = True
+
+    # --- assertions the tests lean on -------------------------------------------------
+    def page_windows(self) -> list[FakeWindow]:
+        return [window for window in self.windows if window.html is None]
+
+    def chrome_window(self) -> Optional[FakeWindow]:
+        for window in self.windows:
+            if window.html is not None:
+                return window
+        return None

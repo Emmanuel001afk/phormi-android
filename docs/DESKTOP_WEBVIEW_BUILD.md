@@ -1,0 +1,234 @@
+# Building Phormi as a desktop `.exe` on the operating system's webview
+
+*What the desktop equivalent of Android WebView is, what it can be asked to do, and how a single
+`PhormiDesktop.exe` gets built and proved in CI.*
+
+The Android app renders through Android WebView: Chromium that the platform provides and updates,
+wrapped in a view the app draws its own chrome around. Nothing is bundled, so the engine's security
+updates come from the OS and the APK stays under 10 MB. This document is the desktop half of that
+idea — the investigation, the evidence, and the build.
+
+---
+
+## 1. What the desktop equivalent of Android WebView is
+
+Every modern desktop OS ships a webview, and each one is a different engine with different storage
+semantics:
+
+| OS | Webview | Engine | Who updates it |
+| --- | --- | --- | --- |
+| Windows 10/11 | **WebView2** | Chromium (Edge) | Microsoft, evergreen runtime |
+| macOS | **WKWebView** | WebKit (Safari) | Apple, with the OS |
+| Linux | **WebKitGTK** | WebKit | the distribution |
+
+WebView2 is the direct analogue of Android WebView — the same engine family, provided by the
+platform, updated by the platform, and available on Windows 11 out of the box. Windows 10 machines
+may not have the runtime; that is what the *evergreen bootstrapper* installer is for, and it is why
+the build does not bundle one (a bundled runtime is ~180 MB and an update channel we would own).
+
+The bridge used to reach them is **pywebview** 6.2.1: a thin Python layer that asks the OS for a
+webview and exposes window, navigation, cookie and JS-bridge operations. It does not draw anything
+itself and it does not carry an engine — which is the whole reason it is the right shape for this
+app. Its platform modules publish the renderer they chose as a module-level string, and that string
+is what the desktop build reasons with:
+
+```
+webview/platforms/edgechromium.py:55   renderer = 'edgechromium'
+webview/platforms/gtk.py:46            renderer = 'gtkwebkit2'
+webview/platforms/cocoa.py:53          renderer = 'wkwebview'
+webview/platforms/mshtml.py:38         renderer = 'mshtml'
+webview/platforms/cef.py:25            renderer = 'cef'
+```
+
+### Why not the obvious alternatives
+
+- **Electron** bundles Chromium and Node. ~200 MB installed, its own update channel, and a browser
+  engine that is not the platform's — the exact opposite of what the Android app does.
+- **Tauri** is the right *idea* (Rust shell, OS webview) but this sandbox and CI have no Rust
+  toolchain, and the shared rules would have to be ported to a third language with no way to run
+  them locally.
+- **WPF/WinForms + WebView2 directly** is what the earlier C# prototype in `desktop/windows/` does.
+  It is the most Windows-native option and it stays in the tree as that reference, but it is
+  Windows-only, needs the .NET SDK to build, and — in the prototype as it stands — never sets a
+  `CoreWebView2Environment` user-data folder, so its five tabs share one cookie jar.
+- **Qt / CEF through pywebview** both carry their own Chromium. They are listed in the capability
+  map and deliberately never selected: `BUNDLED_ENGINE_RENDERERS` exists so that "we could support
+  it" never turns into "we bundled an engine".
+
+## 2. The storage model, mapped
+
+This is where the desktop is *stronger* than the phone, and where the platform differences bite.
+
+| Android | Desktop | Evidence |
+| --- | --- | --- |
+| `WebView.setDataDirectorySuffix("ghost")`, API 28+ | `webview.start(private_mode=True, storage_path=…)` | `platforms/winforms.py:740-757` picks `cache_dir`; `platforms/edgechromium.py:79-81` sets `props.UserDataFolder = cache_dir` and `props.set_IsInPrivateModeEnabled(_state['private_mode'])` |
+| Multi-profile (`ProfileStore`), one data directory | A **directory per environment** | `props.UserDataFolder` on Windows; `WebsiteDataManager(base_data_directory=storage_path)` (`platforms/gtk.py:167-168`) on Linux |
+| `:ghost` process, because a suffix is process-wide | **A process per profile**, because `storage_path` is process-wide | `webview.start` writes `_state['private_mode']`/`_state['storage_path']` once (`webview/__init__.py:216-235`) |
+| `canOffer(sdkInt)` — an API level | `capabilities(renderer)` — which webview arrived | `phormi_desktop/platform.py` |
+| `canRun(sdkInt, storageReady)` | `can_run(platform_can_isolate, storage_ready)` | the composition is shared and the vectors pin it |
+| `privateDataDirectory(dataDir, "ghost")` | `storage.ghost_folder(base)` → `<base>/app_webview/ghost` | the same guard, so the same path shape on both platforms |
+
+Three consequences worth stating, because each one is a decision a reader might otherwise think was
+an oversight:
+
+**A named environment is a directory, not a profile inside a directory.** That is stronger than the
+phone gets, and it is why environment *names* are validated before anything is created: a name
+becomes a path, so the characters a filesystem refuses are refused first (`policy.name_problem`,
+which is the same list the Android app rejects — and which happens to be exactly the list Windows
+refuses in a filename).
+
+**WebKitGTK cannot be private and named in one process.** `platforms/gtk.py:150-180` is an
+`if private_mode: … elif storage_path: …` — an ephemeral context *replaces* the data directory.
+Hence one process, one profile, on Linux too.
+
+**WKWebView gets no private window at all, and this is the important one.** `platforms/cocoa.py:626`
+uses `WKWebsiteDataStore.defaultDataStore()` and ignores `storage_path`, so there is no
+per-environment folder; and its private mode then clears *every* website data type from that shared
+default store (`:632-644`, with the library's own comment that the non-persistent store "preserves
+cookies for some unknown reason"). A private window on macOS would therefore log the user out of
+their normal browsing — precisely the failure Phormi for Android removed in its Ghost pass. So it is
+refused, before a window exists, in the platform's own words:
+
+> WKWebView's private mode clears the website data of the store your normal browsing uses, so a
+> private window would log you out of everything else. Nothing was erased and normal browsing is
+> unchanged.
+
+Every refusal in the desktop build ends with **Nothing was erased and normal browsing is
+unchanged.** — because what a user most needs to hear when turned down is that being turned down
+cost them nothing. `tools/audit_desktop_exe.py` pins that sentence for every renderer that gets one.
+
+## 3. How the `.exe` is built
+
+PyInstaller, one file, windowed:
+
+```sh
+cd desktop
+python3 build_exe.py --zip     # suite → PyInstaller → smoke the built binary
+```
+
+`PhormiDesktop.spec` collects what a frozen build cannot infer:
+
+- `collect_data_files("webview")` — pywebview injects JavaScript from `webview/js` into every page
+  and loads the WebView2 interop assemblies from `webview/lib`;
+- `collect_submodules("webview")` — the platform modules are imported *by name* at run time, so a
+  frozen build would ship without any webview to start;
+- `clr` / `pythonnet` / `proxy_tools` / `bottle` — what talks to WinForms and what serves the chrome
+  page's markup;
+- excludes for Qt, PySide, GTK, Tk, PIL and the numeric stack — a bundled engine or toolkit is what
+  this app must not carry;
+- `icon=assets/phormi.ico`, generated from the shipping launcher icon
+  (`app/src/main/res/mipmap-xxxhdpi/ic_launcher.png`), so the file looks like the app;
+- `console=False`, because a browser must not open a terminal.
+
+pywebview also publishes its own PyInstaller hook (`webview/__pyinstaller/hook-webview.py`,
+registered through the `pyinstaller40` entry point), so the datas above are a belt-and-braces copy
+of the same collection rather than the only thing standing between a working build and a blank
+window.
+
+### `console=False` has a consequence, and it is designed for
+
+A windowed Windows binary has no stdout. The refusals this app exists to make are *sentences*, and a
+refusal nobody can read is indistinguishable from a crash — so `phormi_desktop/notify.py` sends a
+report to the first destination that exists: the console when there is one, otherwise the operating
+system's own message dialog (`MessageBoxW`, topmost, with the error icon for a failure), otherwise
+nothing, with the exit code still carrying the verdict. It also treats a stream that *exists but
+raises* as no stream, which is what a windowed build's stub does.
+
+That decision then shapes the smoke test, which is the part of the build worth reading:
+
+```
+PASS the binary answers --version
+PASS capabilities are reported for edgechromium | gtkwebkit2 | wkwebview | mshtml | qt | cef
+PASS a private window is refused on mshtml | wkwebview | qt | cef and creates nothing
+PASS a process started to delete its own profile deletes it
+PASS the default environment survives a delete asked for by hand
+PASS a ghost directory is not a deletable environment
+smoke: ran=15 failed=0
+```
+
+Every check is an **exit code plus an effect on disk**, never printed text — a smoke test that
+greps a windowed binary's output is a smoke test that always passes. The last two are the teeth:
+`--close-and-delete` is a destructive flag, so the process that receives it consults the shared
+delete plan again rather than trusting the command line, and a *flag is not a decision* — Default
+and Ghost stay undeletable even when something asks for them by hand. This was verified by
+injecting the defect (removing the plan check) and watching two smoke checks go red.
+
+## 4. The shared rules, and how they are kept shared
+
+`tools/policy_vectors/` holds **1,170 decisions in four tables**, generated from the shipping
+Kotlin rather than written by hand:
+
+| File | Cases | Generated from |
+| --- | --- | --- |
+| `environment.json` | 615 | `PhormiEnvironmentPolicy`, `PhormiTabOverview` |
+| `ghost.json` | 129 | `PhormiGhostPolicy` |
+| `search.json` | 342 | `PhormiSearchProviders`, `PhormiGhostPolicy.searchDestination`, `URLEncoder` |
+| `navigation.json` | 84 | `PhormiNavigation` |
+
+Two suites read the same files — `desktop/tests/test_policy_parity.py` asks the Python port, and
+`app/src/test/java/com/uong/phormi/PhormiDesktopParityTest.kt` asks the Kotlin originals in
+`testDebugUnitTest`, on every commit. Change a rule on one side and one of the two goes red; that is
+the mechanism which stops the tables becoming documentation.
+
+Regenerating is a compile and a run of a printer over the policy objects:
+
+```sh
+kotlinc -nowarn -d gen.jar src/Gen.kt data/*.kt      # data/ = copies of the policy sources
+java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 \
+     -cp gen.jar:kotlin-stdlib.jar GenKt > vectors.raw
+```
+
+The `-Dstdout.encoding=UTF-8` is not decoration. A JVM whose stdout is not UTF-8 writes the
+non-ASCII queries (`café`, `🎉 party`) as `?`, and the *expected* values still look right because
+they are percent-encoded ASCII — so the corruption is invisible unless the inputs themselves are
+asserted. Both parity suites now assert that `café` and the emoji survived, and
+`tools/audit_desktop_exe.py` checks the same thing on the committed file.
+
+Porting the omnibox was the interesting one. `PhormiNavigation.resolve` guarantees that a typed
+non-web scheme is never handed to the webview — `javascript:alert(1)`, `data:text/html,x` and
+`file:///etc/passwd` all come back as `SEARCH`, not `ADDRESS`, so they become a query instead of a
+navigation. Its `looksLikeHostName` is also stricter than the "has a dot and no space" test it
+replaced, in ways that are easy to get wrong by guessing: `version 1.5` is a phrase, `what.is` is a
+host, `192.168.0.1` is a phrase (the TLD must be letters), `-lead.com` is a host, `a..b` is a
+phrase. All 84 cases are in the table, and the desktop port matches all of them. `url_encode`
+reimplements `java.net.URLEncoder` byte for byte — Java keeps `*` and escapes `~`, Python's quoter
+does the opposite — which is why the table includes `a*b~c`.
+
+## 5. What CI proves, and what it cannot
+
+`.github/workflows/desktop-exe.yml`:
+
+- **`desktop-rules` (ubuntu-latest)** — `tools/audit_desktop_exe.py`, then the 106-check desktop
+  suite, then a negative check that `build_exe.py --skip-build` *fails* when there is no binary to
+  smoke (so the smoke stage cannot silently detach from the artifact).
+- **`windows-exe` (windows-latest)** — installs pywebview + pythonnet + PyInstaller, audits again,
+  reports the runner's WebView2 runtime version, builds, smokes and bundles `PhormiDesktop.exe`, and
+  publishes it as `PhormiDesktop-windows` (the `.exe` plus a zip with a README).
+- **`code-quality.yml`** — runs the same audit alongside the other eleven, and runs
+  `PhormiDesktopParityTest` inside `testDebugUnitTest`, which is the Android side of the contract.
+
+What no job can prove: that a real window opens. The Windows runner has no interactive desktop, and
+a GUI launch that hangs is worse than a check that is missing. So the windowed path — geometry,
+showing and hiding page windows, the bridge between the chrome page and Python — is verified
+against a recording backend (`desktop/tests/fake_backend.py`) that asserts what the browser asked
+the OS to do, and the packaged binary is verified by behaviour that needs no display. Running
+`PhormiDesktop.exe` on a real machine remains the last step, and it is a human step.
+
+Also honest about the artifact: it is unsigned and there is no installer. Windows SmartScreen will
+warn about an unsigned `.exe` from the internet; code signing needs a certificate this repository
+does not have.
+
+## 6. Where things live
+
+| Path | What it is |
+| --- | --- |
+| `desktop/phormi_desktop/` | the product (see `desktop/README.md` for the module table) |
+| `desktop/tests/` | 106 checks: parity, browser behaviour, layout, settings, entry point |
+| `desktop/PhormiDesktop.spec` | the PyInstaller build |
+| `desktop/build_exe.py` | suite → build → smoke → bundle, with the artifact's sha256 |
+| `desktop/assets/phormi.ico` | the `.exe` icon, generated from the shipping launcher PNG |
+| `desktop/assets/phormi.png` | the 256 px source that `.ico` was made from, kept so the icon can be regenerated |
+| `tools/policy_vectors/` | the generated contract |
+| `tools/audit_desktop_exe.py` | the guardrails, including semantic checks that import the package |
+| `.github/workflows/desktop-exe.yml` | the build |
+| `desktop/windows/Phormi.Desktop/` | the earlier C# + WebView2 prototype, kept as the Windows-native reference |

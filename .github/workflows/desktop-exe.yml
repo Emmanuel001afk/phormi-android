@@ -1,0 +1,97 @@
+name: Phormi desktop exe
+
+concurrency:
+  group: phormi-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+on:
+  push:
+    branches: [ main, arena/962a6be3-phormi-android ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  # The rules run where they can be checked cheaply: no display, no webview, no packaging.
+  # This is the job that goes red when a vector table is trimmed or a capability is claimed for
+  # a renderer that does not have it.
+  desktop-rules:
+    name: Desktop rules and parity
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout committed source
+        uses: actions/checkout@v6
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Audit the desktop build
+        run: python3 tools/audit_desktop_exe.py
+      - name: Run the desktop suite
+        run: |
+          cd desktop
+          python3 -m unittest discover -s tests -t . -v 2>&1 | tee /tmp/desktop-suite.log
+          tail -3 /tmp/desktop-suite.log
+          if grep -q "^FAILED" /tmp/desktop-suite.log; then
+            grep -E "^(FAIL|ERROR):" /tmp/desktop-suite.log | while IFS= read -r line; do
+              echo "::error title=Desktop suite::$line"
+            done
+            exit 1
+          fi
+      - name: Prove the packaged-binary smoke checks run without a binary
+        # build_exe.py --skip-build refuses to smoke nothing: the smoke stage has to be wired to a
+        # real artifact, and a typo in the path must fail here rather than pass silently.
+        run: |
+          set +e
+          python3 desktop/build_exe.py --skip-tests --skip-build > /tmp/no-binary.log 2>&1
+          code=$?
+          cat /tmp/no-binary.log
+          if [ "$code" -eq 0 ]; then
+            echo "::error title=Desktop build::smoke stage passed with no binary to smoke"
+            exit 1
+          fi
+          exit 0
+
+  # The .exe itself. Windows only, because a Windows executable is what PyInstaller produces on
+  # Windows: the runner's own WebView2 runtime is the one the bundle is built against.
+  windows-exe:
+    name: Windows .exe
+    runs-on: windows-latest
+    needs: desktop-rules
+    steps:
+      - name: Checkout committed source
+        uses: actions/checkout@v6
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the webview bridge and the packager
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r desktop/requirements.txt
+      - name: Audit the desktop build
+        run: python tools/audit_desktop_exe.py
+      - name: Report the WebView2 runtime the runner has
+        # Informational: the build does not depend on it, and a machine without the runtime still
+        # gets a working .exe that reports what it can do.
+        continue-on-error: true
+        run: |
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          if (Test-Path $key) {
+            Write-Output ("WebView2 runtime: " + (Get-ItemProperty $key).pv)
+          } else {
+            Write-Output 'WebView2 runtime: not registered'
+          }
+      - name: Build, smoke and bundle PhormiDesktop.exe
+        run: python desktop/build_exe.py --zip
+      - name: Publish the binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: PhormiDesktop-windows
+          path: |
+            desktop/dist/PhormiDesktop.exe
+            desktop/dist/PhormiDesktop-windows.zip
+          if-no-files-found: error

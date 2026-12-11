@@ -1,0 +1,4314 @@
+{
+  "countLabel": [
+    {
+      "count": 0,
+      "expected": "0 tabs"
+    },
+    {
+      "count": 1,
+      "expected": "1 tab"
+    },
+    {
+      "count": 2,
+      "expected": "2 tabs"
+    },
+    {
+      "count": 3,
+      "expected": "3 tabs"
+    }
+  ],
+  "deletePlan": [
+    {
+      "action": null,
+      "name": "Default",
+      "openTabCount": -1,
+      "refusal": "The default environment always exists and cannot be deleted.",
+      "refusalOnly": "The default environment always exists and cannot be deleted.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Default. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "Default",
+      "openTabCount": 0,
+      "refusal": "The default environment always exists and cannot be deleted.",
+      "refusalOnly": "The default environment always exists and cannot be deleted.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Default. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "Default",
+      "openTabCount": 1,
+      "refusal": "The default environment always exists and cannot be deleted.",
+      "refusalOnly": "The default environment always exists and cannot be deleted.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Default. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "Default",
+      "openTabCount": 3,
+      "refusal": "The default environment always exists and cannot be deleted.",
+      "refusalOnly": "The default environment always exists and cannot be deleted.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Default. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "Ghost",
+      "openTabCount": -1,
+      "refusal": "Ghost is reserved for tabs that are forgotten when they close.",
+      "refusalOnly": "Ghost is reserved for tabs that are forgotten when they close.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Ghost. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "Ghost",
+      "openTabCount": 0,
+      "refusal": "Ghost is reserved for tabs that are forgotten when they close.",
+      "refusalOnly": "Ghost is reserved for tabs that are forgotten when they close.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Ghost. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "Ghost",
+      "openTabCount": 1,
+      "refusal": "Ghost is reserved for tabs that are forgotten when they close.",
+      "refusalOnly": "Ghost is reserved for tabs that are forgotten when they close.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Ghost. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "Ghost",
+      "openTabCount": 3,
+      "refusal": "Ghost is reserved for tabs that are forgotten when they close.",
+      "refusalOnly": "Ghost is reserved for tabs that are forgotten when they close.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Ghost. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "ghost",
+      "openTabCount": -1,
+      "refusal": "Ghost is reserved for tabs that are forgotten when they close.",
+      "refusalOnly": "Ghost is reserved for tabs that are forgotten when they close.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside ghost. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "ghost",
+      "openTabCount": 0,
+      "refusal": "Ghost is reserved for tabs that are forgotten when they close.",
+      "refusalOnly": "Ghost is reserved for tabs that are forgotten when they close.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside ghost. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "ghost",
+      "openTabCount": 1,
+      "refusal": "Ghost is reserved for tabs that are forgotten when they close.",
+      "refusalOnly": "Ghost is reserved for tabs that are forgotten when they close.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside ghost. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "ghost",
+      "openTabCount": 3,
+      "refusal": "Ghost is reserved for tabs that are forgotten when they close.",
+      "refusalOnly": "Ghost is reserved for tabs that are forgotten when they close.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside ghost. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": "Delete",
+      "name": "Work",
+      "openTabCount": -1,
+      "refusal": null,
+      "refusalOnly": null,
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Work. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": "Delete",
+      "name": "Work",
+      "openTabCount": 0,
+      "refusal": null,
+      "refusalOnly": null,
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Work. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": "Close 1 tab and delete",
+      "name": "Work",
+      "openTabCount": 1,
+      "refusal": null,
+      "refusalOnly": "Close 1 tab in Work first, then delete it.",
+      "tabsToClose": 1,
+      "warning": "This removes the cookies, saved logins and site data inside Work. Websites in it will sign you out, and it cannot be undone. Its 1 tab close with it."
+    },
+    {
+      "action": "Close 3 tabs and delete",
+      "name": "Work",
+      "openTabCount": 3,
+      "refusal": null,
+      "refusalOnly": "Close 3 tabs in Work first, then delete it.",
+      "tabsToClose": 3,
+      "warning": "This removes the cookies, saved logins and site data inside Work. Websites in it will sign you out, and it cannot be undone. Its 3 tabs close with it."
+    },
+    {
+      "action": null,
+      "name": null,
+      "openTabCount": -1,
+      "refusal": "The default environment always exists and cannot be deleted.",
+      "refusalOnly": "The default environment always exists and cannot be deleted.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Default. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": null,
+      "openTabCount": 0,
+      "refusal": "The default environment always exists and cannot be deleted.",
+      "refusalOnly": "The default environment always exists and cannot be deleted.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Default. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": null,
+      "openTabCount": 1,
+      "refusal": "The default environment always exists and cannot be deleted.",
+      "refusalOnly": "The default environment always exists and cannot be deleted.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Default. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": null,
+      "openTabCount": 3,
+      "refusal": "The default environment always exists and cannot be deleted.",
+      "refusalOnly": "The default environment always exists and cannot be deleted.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Default. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "",
+      "openTabCount": -1,
+      "refusal": "The default environment always exists and cannot be deleted.",
+      "refusalOnly": "The default environment always exists and cannot be deleted.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Default. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "",
+      "openTabCount": 0,
+      "refusal": "The default environment always exists and cannot be deleted.",
+      "refusalOnly": "The default environment always exists and cannot be deleted.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Default. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "",
+      "openTabCount": 1,
+      "refusal": "The default environment always exists and cannot be deleted.",
+      "refusalOnly": "The default environment always exists and cannot be deleted.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Default. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": null,
+      "name": "",
+      "openTabCount": 3,
+      "refusal": "The default environment always exists and cannot be deleted.",
+      "refusalOnly": "The default environment always exists and cannot be deleted.",
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside Default. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": "Delete",
+      "name": " work ",
+      "openTabCount": -1,
+      "refusal": null,
+      "refusalOnly": null,
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside work. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": "Delete",
+      "name": " work ",
+      "openTabCount": 0,
+      "refusal": null,
+      "refusalOnly": null,
+      "tabsToClose": 0,
+      "warning": "This removes the cookies, saved logins and site data inside work. Websites in it will sign you out, and it cannot be undone."
+    },
+    {
+      "action": "Close 1 tab and delete",
+      "name": " work ",
+      "openTabCount": 1,
+      "refusal": null,
+      "refusalOnly": "Close 1 tab in  work  first, then delete it.",
+      "tabsToClose": 1,
+      "warning": "This removes the cookies, saved logins and site data inside work. Websites in it will sign you out, and it cannot be undone. Its 1 tab close with it."
+    },
+    {
+      "action": "Close 3 tabs and delete",
+      "name": " work ",
+      "openTabCount": 3,
+      "refusal": null,
+      "refusalOnly": "Close 3 tabs in  work  first, then delete it.",
+      "tabsToClose": 3,
+      "warning": "This removes the cookies, saved logins and site data inside work. Websites in it will sign you out, and it cannot be undone. Its 3 tabs close with it."
+    }
+  ],
+  "environments": [
+    {
+      "expected": [
+        "Default",
+        "Play",
+        "Work",
+        "work"
+      ],
+      "raw": [
+        null,
+        "Work",
+        "work",
+        "Ghost",
+        "Default",
+        "  Play  ",
+        ""
+      ],
+      "supported": true
+    },
+    {
+      "expected": [
+        "Default"
+      ],
+      "raw": [
+        null,
+        "Work",
+        "work",
+        "Ghost",
+        "Default",
+        "  Play  ",
+        ""
+      ],
+      "supported": false
+    },
+    {
+      "expected": [
+        "Default",
+        "alpha",
+        "Beta",
+        "Zeta"
+      ],
+      "raw": [
+        "Zeta",
+        "alpha",
+        "Beta"
+      ],
+      "supported": true
+    },
+    {
+      "expected": [
+        "Default"
+      ],
+      "raw": [
+        "Zeta",
+        "alpha",
+        "Beta"
+      ],
+      "supported": false
+    },
+    {
+      "expected": [
+        "Default"
+      ],
+      "raw": [],
+      "supported": true
+    },
+    {
+      "expected": [
+        "Default"
+      ],
+      "raw": [],
+      "supported": false
+    },
+    {
+      "expected": [
+        "Default"
+      ],
+      "raw": [
+        null,
+        null
+      ],
+      "supported": true
+    },
+    {
+      "expected": [
+        "Default"
+      ],
+      "raw": [
+        null,
+        null
+      ],
+      "supported": false
+    }
+  ],
+  "isManaged": [
+    {
+      "expected": false,
+      "name": null
+    },
+    {
+      "expected": false,
+      "name": ""
+    },
+    {
+      "expected": false,
+      "name": "   "
+    },
+    {
+      "expected": true,
+      "name": " Work "
+    },
+    {
+      "expected": true,
+      "name": "Work"
+    },
+    {
+      "expected": false,
+      "name": "Default"
+    },
+    {
+      "expected": true,
+      "name": " default "
+    },
+    {
+      "expected": false,
+      "name": "Ghost"
+    },
+    {
+      "expected": false,
+      "name": "ghost"
+    },
+    {
+      "expected": false,
+      "name": "GHOST"
+    },
+    {
+      "expected": true,
+      "name": "School Wi-Fi"
+    }
+  ],
+  "nameProblem": [
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Enter a name for the environment.",
+      "proposed": null
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Enter a name for the environment.",
+      "proposed": null
+    },
+    {
+      "existing": [],
+      "expected": "Enter a name for the environment.",
+      "proposed": null
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Enter a name for the environment.",
+      "proposed": ""
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Enter a name for the environment.",
+      "proposed": ""
+    },
+    {
+      "existing": [],
+      "expected": "Enter a name for the environment.",
+      "proposed": ""
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Enter a name for the environment.",
+      "proposed": "  "
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Enter a name for the environment.",
+      "proposed": "  "
+    },
+    {
+      "existing": [],
+      "expected": "Enter a name for the environment.",
+      "proposed": "  "
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "An environment named Work already exists.",
+      "proposed": "Work"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "An environment named work already exists.",
+      "proposed": "Work"
+    },
+    {
+      "existing": [],
+      "expected": null,
+      "proposed": "Work"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "An environment named Work already exists.",
+      "proposed": " Work "
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "An environment named work already exists.",
+      "proposed": " Work "
+    },
+    {
+      "existing": [],
+      "expected": null,
+      "proposed": " Work "
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": null,
+      "proposed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": null,
+      "proposed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "existing": [],
+      "expected": null,
+      "proposed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Use 40 characters or fewer.",
+      "proposed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Use 40 characters or fewer.",
+      "proposed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "existing": [],
+      "expected": "Use 40 characters or fewer.",
+      "proposed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a/b"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a/b"
+    },
+    {
+      "existing": [],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a/b"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a\\b"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a\\b"
+    },
+    {
+      "existing": [],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a\\b"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a:b"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a:b"
+    },
+    {
+      "existing": [],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a:b"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a*b"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a*b"
+    },
+    {
+      "existing": [],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a*b"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a?b"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a?b"
+    },
+    {
+      "existing": [],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a?b"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a\"b"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a\"b"
+    },
+    {
+      "existing": [],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a\"b"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a<b"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a<b"
+    },
+    {
+      "existing": [],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a<b"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a>b"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a>b"
+    },
+    {
+      "existing": [],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a>b"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a|b"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a|b"
+    },
+    {
+      "existing": [],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a|b"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a\u0001b"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a\u0001b"
+    },
+    {
+      "existing": [],
+      "expected": "Avoid / \\ : * ? \" < > | in an environment name.",
+      "proposed": "a\u0001b"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Choose a different name: every tab starts in the default environment.",
+      "proposed": "Default"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Choose a different name: every tab starts in the default environment.",
+      "proposed": "Default"
+    },
+    {
+      "existing": [],
+      "expected": "Choose a different name: every tab starts in the default environment.",
+      "proposed": "Default"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": null,
+      "proposed": "default"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": null,
+      "proposed": "default"
+    },
+    {
+      "existing": [],
+      "expected": null,
+      "proposed": "default"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Ghost is reserved for tabs that are forgotten when they close.",
+      "proposed": "Ghost"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Ghost is reserved for tabs that are forgotten when they close.",
+      "proposed": "Ghost"
+    },
+    {
+      "existing": [],
+      "expected": "Ghost is reserved for tabs that are forgotten when they close.",
+      "proposed": "Ghost"
+    },
+    {
+      "existing": [
+        "Work",
+        "Play"
+      ],
+      "expected": "Ghost is reserved for tabs that are forgotten when they close.",
+      "proposed": "ghost"
+    },
+    {
+      "existing": [
+        "work"
+      ],
+      "expected": "Ghost is reserved for tabs that are forgotten when they close.",
+      "proposed": "ghost"
+    },
+    {
+      "existing": [],
+      "expected": "Ghost is reserved for tabs that are forgotten when they close.",
+      "proposed": "ghost"
+    }
+  ],
+  "newTabEnvironment": [
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": null,
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": null,
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": null,
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": null,
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": null,
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": null,
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": null,
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": null,
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": null,
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": null,
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": null,
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": null,
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": null,
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": null,
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": null,
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": null,
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": null,
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": null,
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": null,
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": null,
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": null,
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": null,
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": null,
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": null,
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": null,
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": null,
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": null,
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": null,
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "   ",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "   ",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "   ",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "   ",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "   ",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "   ",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "   ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "   ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "   ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "   ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "   ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "   ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "   ",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "   ",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Work",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Work",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Work",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Work",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Work",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Work",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Work",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Work",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Work",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Work",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Work",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Work",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Work",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Work",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Default",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Default",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Default",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Default",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Default",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Default",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Default",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Default",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Default",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Default",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Default",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Default",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Default",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Default",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": " work ",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": " work ",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": " work ",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": " work ",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": " work ",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": " work ",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": " work ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": " work ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": " work ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": " work ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": " work ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": " work ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": null,
+      "requested": " work ",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "",
+      "requested": " work ",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": true,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": " work "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": null,
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": null,
+      "standing": null
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": null,
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": null,
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": null,
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": null,
+      "standing": ""
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": null,
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": null,
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": null,
+      "standing": "   "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": null,
+      "standing": "   "
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": null,
+      "standing": "   "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": null,
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": "   "
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": null,
+      "requested": null,
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "",
+      "requested": null,
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": null,
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": null,
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": "Work"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": null,
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": null,
+      "standing": "Default"
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": null,
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": null,
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": null,
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": null,
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": null,
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": null,
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": "Ghost"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": null,
+      "requested": null,
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "",
+      "requested": null,
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": null,
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": null,
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": null,
+      "standing": " work "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "",
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "",
+      "standing": null
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "",
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "",
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "",
+      "standing": ""
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "",
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "",
+      "standing": "   "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "",
+      "standing": "   "
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "",
+      "standing": "   "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": "   "
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": null,
+      "requested": "",
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "",
+      "requested": "",
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "",
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "",
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": "Work"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "",
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "",
+      "standing": "Default"
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "",
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": null,
+      "requested": "",
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "",
+      "requested": "",
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "",
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "",
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "",
+      "standing": " work "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "   ",
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "   ",
+      "standing": null
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "   ",
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "   ",
+      "standing": ""
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "   ",
+      "standing": "   "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "   ",
+      "standing": "   "
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": "   "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": "   "
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": null,
+      "requested": "   ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "",
+      "requested": "   ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": "Work"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "   ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "   ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "   ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "   ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Opener",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": null,
+      "requested": "   ",
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "",
+      "requested": "   ",
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "   ",
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "   ",
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "   ",
+      "standing": " work "
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": null,
+      "requested": "Work",
+      "standing": null
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "",
+      "requested": "Work",
+      "standing": null
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": null
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": null
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": null
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": null,
+      "requested": "Work",
+      "standing": ""
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "",
+      "requested": "Work",
+      "standing": ""
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": ""
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": ""
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": ""
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": null,
+      "requested": "Work",
+      "standing": "   "
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "",
+      "requested": "Work",
+      "standing": "   "
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": "   "
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": "   "
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": "   "
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": null,
+      "requested": "Work",
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "",
+      "requested": "Work",
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": "Work"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": null,
+      "requested": "Work",
+      "standing": "Default"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "",
+      "requested": "Work",
+      "standing": "Default"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": "Default"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": "Default"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": "Default"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": null,
+      "requested": "Work",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "",
+      "requested": "Work",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": null,
+      "requested": "Work",
+      "standing": " work "
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "",
+      "requested": "Work",
+      "standing": " work "
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Work",
+      "standing": " work "
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Work",
+      "standing": " work "
+    },
+    {
+      "expected": "Work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Work",
+      "standing": " work "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "Default",
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "Default",
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": null
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "Default",
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "Default",
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": ""
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "Default",
+      "standing": "   "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "Default",
+      "standing": "   "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": "   "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": "   "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": "   "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "Default",
+      "standing": "Work"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "Default",
+      "standing": "Work"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": "Work"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": "Work"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": "Work"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "Default",
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "Default",
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": "Default"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "Default",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "Default",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": null,
+      "requested": "Default",
+      "standing": " work "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "",
+      "requested": "Default",
+      "standing": " work "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Default",
+      "standing": " work "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Default",
+      "standing": " work "
+    },
+    {
+      "expected": "Default",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Default",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": null
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": ""
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": "   "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": "Work"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": "Default"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": null,
+      "requested": "Ghost",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "",
+      "requested": "Ghost",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": "Ghost",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Default",
+      "requested": "Ghost",
+      "standing": " work "
+    },
+    {
+      "expected": "Ghost",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": "Ghost",
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": null,
+      "requested": " work ",
+      "standing": null
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "",
+      "requested": " work ",
+      "standing": null
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": null
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": null
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": null
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": null,
+      "requested": " work ",
+      "standing": ""
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "",
+      "requested": " work ",
+      "standing": ""
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": ""
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": ""
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": ""
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": null,
+      "requested": " work ",
+      "standing": "   "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "",
+      "requested": " work ",
+      "standing": "   "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": "   "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": "   "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": "   "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": null,
+      "requested": " work ",
+      "standing": "Work"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "",
+      "requested": " work ",
+      "standing": "Work"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": "Work"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": "Work"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": "Work"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": null,
+      "requested": " work ",
+      "standing": "Default"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "",
+      "requested": " work ",
+      "standing": "Default"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": "Default"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": "Default"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": "Default"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": null,
+      "requested": " work ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "",
+      "requested": " work ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": "Ghost"
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": null,
+      "requested": " work ",
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "",
+      "requested": " work ",
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Opener",
+      "requested": " work ",
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Default",
+      "requested": " work ",
+      "standing": " work "
+    },
+    {
+      "expected": "work",
+      "ghost": false,
+      "opener": "Ghost",
+      "requested": " work ",
+      "standing": " work "
+    }
+  ],
+  "normalize": [
+    {
+      "expected": "Default",
+      "name": null
+    },
+    {
+      "expected": "Default",
+      "name": ""
+    },
+    {
+      "expected": "Default",
+      "name": "   "
+    },
+    {
+      "expected": "Work",
+      "name": " Work "
+    },
+    {
+      "expected": "Work",
+      "name": "Work"
+    },
+    {
+      "expected": "Default",
+      "name": "Default"
+    },
+    {
+      "expected": "default",
+      "name": " default "
+    },
+    {
+      "expected": "Ghost",
+      "name": "Ghost"
+    },
+    {
+      "expected": "ghost",
+      "name": "ghost"
+    },
+    {
+      "expected": "GHOST",
+      "name": "GHOST"
+    },
+    {
+      "expected": "School Wi-Fi",
+      "name": "School Wi-Fi"
+    }
+  ]
+}
