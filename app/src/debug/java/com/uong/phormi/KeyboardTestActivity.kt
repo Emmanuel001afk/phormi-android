@@ -9,6 +9,7 @@ import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
+import androidx.appcompat.widget.AppCompatEditText
 
 /** Debug-only editor fixture. Not part of the release APK. */
 class KeyboardTestActivity : Activity() {
@@ -54,8 +55,12 @@ class KeyboardTestActivity : Activity() {
      * reports the action without that flag, and a fixture that cannot be such a field cannot
      * show both keys on a device however right the keyboard's rule is. So the multi-line
      * fixture clears the flag; the single-line fixture every existing test uses is untouched.
+     *
+     * An `AppCompatEditText` because the app's theme is MaterialComponents and lint holds every
+     * custom view to the AppCompat base: this one is debug-only and never inflated into the
+     * browser's UI, but the rule is not about where a view ends up.
      */
-    class ComposerEditText(context: Context) : EditText(context) {
+    class ComposerEditText(context: Context) : AppCompatEditText(context) {
         /** Set by the activity before the field is ever focused, so the connection knows. */
         var intentMultiLine = false
 
