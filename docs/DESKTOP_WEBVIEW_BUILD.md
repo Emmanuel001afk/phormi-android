@@ -239,7 +239,8 @@ does the opposite — which is why the table includes `a*b~c`.
   the log archive host is not — which is how the six-hour hang above was diagnosed. Every job is
   bounded too, because the alternative ceiling is GitHub's six hours, and in-progress runs are
   cancelled, because each commit on a branch supersedes the last and a superseded artifact is one
-  nobody downloads.
+  nobody downloads. It builds `main` on push and everything else through its pull request, so a
+  commit is built once rather than twice.
 - **`code-quality.yml`** — runs the same audit alongside the other eleven, and runs
   `PhormiDesktopParityTest` inside `testDebugUnitTest`, which is the Android side of the contract.
 

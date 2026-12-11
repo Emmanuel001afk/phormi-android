@@ -653,6 +653,11 @@ else:
     require(workflow, "windows-latest", "the .exe has to be built on Windows")
     require(workflow, "build_exe.py", "the workflow must run the build script")
     require(workflow, "actions/upload-artifact@v4", "the workflow must publish the binary")
+    require(workflow, "  push:\n    branches: [ main ]\n",
+            "the workflow must build main on push and everything else through its pull request")
+    forbid(workflow, "arena/",
+           "a workflow pinned to one working branch builds every commit twice, and stops making "
+           "sense the moment that branch is gone")
     require(workflow, "cancel-in-progress: true",
             "a superseded commit must give up the runner: building one spends an hour of the "
             "scarcest runner this workflow uses to produce an artifact nobody will download")

@@ -9,8 +9,11 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  # main on push, everything else through its pull request. Naming a working branch here as well
+  # builds the same commit twice -- and on this workflow the second build is an hour of Windows
+  # runner producing an identical artifact.
   push:
-    branches: [ main, arena/962a6be3-phormi-android ]
+    branches: [ main ]
   pull_request:
     branches: [ main ]
   workflow_dispatch: {}
