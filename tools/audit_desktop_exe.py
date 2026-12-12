@@ -897,6 +897,22 @@ for control, call in (("minimize", "window_minimize"), ("maximize", "window_maxi
     require(chrome_source, f'id="{control}"', f"the bar must draw a {control} control")
     require(chrome_source, f"call('{call}')", f"the {control} control must reach {call}")
 
+suite_block = block(build_script, "def run_suite")
+require(suite_block, 'PYTHONIOENCODING="utf-8"',
+        "the suite child must be told its encoding: a Windows runner's preferred encoding is cp1252 "
+        "and the suite carries a vector with an emoji in it, so a child left to the locale can die "
+        "encoding its own report — a suite that fails for a reason other than the code")
+require(suite_block, 'annotate("notice" if not failures else "error",',
+        "the suite stage must name its verdict in an *annotation*, not only say it: it was the one "
+        "stage whose failure reached nobody, because all it could report was 'exit code 1'. Pinned "
+        "as the call rather than as the phrase, or replacing the annotation with a printed line "
+        "satisfies the pin while losing the only channel that works")
+require(suite_block, "desktop suite ran {ran.group(1)} checks, {failures} failed",
+        "the suite's verdict must carry both numbers: how many ran and how many failed")
+require(suite_block, "for line in broken[:8]",
+        "the failing tests must be listed, and capped: a step keeps its first ten annotations, so an "
+        "uncapped list would crowd out the count that says how bad it is")
+
 require(main_source, "def _render_start_page(",
         "--start-page must exist: it is how the smoke stage proves the start page survived "
         "packaging, which a frozen bundle can lose while still answering --version")

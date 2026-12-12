@@ -167,8 +167,14 @@ def run_suite() -> tuple[int, int]:
     claim being made and a count nobody could read is not evidence of it.
     """
     command = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"]
+    # The child's encoding is stated rather than inherited. A Windows runner's preferred encoding is
+    # cp1252, and the suite deliberately carries a vector with an emoji in it, so a child left to the
+    # locale can die encoding its own report -- which turns a test result into a crash whose cause
+    # looks nothing like the cause. "A suite that fails for a reason other than the code" is the one
+    # failure this script must never produce.
+    environ = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
     say("::group::desktop suite")
-    code, out, err, timed_out = run_bounded(command, HERE, SUITE_TIMEOUT)
+    code, out, err, timed_out = run_bounded(command, HERE, SUITE_TIMEOUT, environ=environ)
     say("::endgroup::")
     sys.stdout.write(err)
     sys.stdout.flush()
@@ -176,10 +182,25 @@ def run_suite() -> tuple[int, int]:
         raise SystemExit(f"the desktop suite gave no verdict in {SUITE_TIMEOUT}s")
     ran = re.search(r"^Ran (\d+) tests?", err, re.MULTILINE)
     if not ran:
+        # Annotated before it is raised, because a SystemExit's text goes to the log and the log is
+        # the channel that is not always reachable.
+        annotate("error", "the desktop suite printed no test count, so nothing was proved; "
+                          f"last output: {((out or '') + (err or '')).strip()[-1200:]}")
         raise SystemExit("the desktop suite printed no test count, so nothing was proved")
-    failures = len(re.findall(r"^(?:FAIL|ERROR): ", err, re.MULTILINE))
+    broken = re.findall(r"^(?:FAIL|ERROR): .*", err, re.MULTILINE)
+    failures = len(broken)
     if code != 0 and not failures:
         failures = 1  # the interpreter itself failed: a collection error, a crash, a bad import
+    # Named, and named first: this step is the one stage whose failure used to reach nobody, since
+    # all it could say was "exit code 1". A step keeps its first ten annotations, so the count goes
+    # before the list and the list is capped.
+    annotate("notice" if not failures else "error",
+             f"desktop suite ran {ran.group(1)} checks, {failures} failed")
+    for line in broken[:8]:
+        annotate("error", f"desktop suite: {line}")
+    if code != 0 and not broken:
+        annotate("error", "the desktop suite interpreter failed without naming a test; "
+                          f"last output: {((out or '') + (err or '')).strip()[-1200:]}")
     return int(ran.group(1)), failures
 
 

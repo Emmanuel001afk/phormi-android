@@ -425,7 +425,7 @@ verified against the recording backend instead, and running the `.exe` on a real
 human step. The artifact is unsigned and there is no installer, so SmartScreen will warn; signing
 needs a certificate this repository does not have.
 
-**Teeth-tested against 104 injected defects**, all caught: every claim above was broken in the tree
+**Teeth-tested against 107 injected defects**, all caught: every claim above was broken in the tree
 — a bundled engine given capabilities, WKWebView claimed to be private, a renderer string
 misspelled, an unknown webview guessed at, a suppressed report still offering a modal dialog, the smoke runner leaving that dialog switched
 on, a spawned window handed its parent's environment unchanged, a timed-out child killed while its
