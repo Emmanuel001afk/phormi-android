@@ -305,6 +305,26 @@ INJECTIONS: list[tuple] = [
      "atexit.register(shutil.rmtree, base, True)",
      "pass",
      True),
+    ("the teeth runner stops reclaiming the scratch its killed children drop",
+     "tools/teeth_desktop_exe.py",
+     "reclaimed = " "reclaim(before)",
+     "reclaimed = 0"),
+    ("the reclaim sweeps directories another run is still using",
+     "tools/teeth_desktop_exe.py",
+     "if path not in " "before",
+     "if path.name"),
+    ("the reclaim helper finds the directories and deletes none of them",
+     "tools/teeth_desktop_exe.py",
+     "shutil.rmtree(path, " "ignore_errors=True)",
+     "pass"),
+    ("the teeth runner never says how many directories it left behind",
+     "tools/teeth_desktop_exe.py",
+     "leaked scratch " "directories reclaimed",
+     "done"),
+    ("one temp directory in a tool loses its cleanup while the others keep theirs",
+     "tools/audit_desktop_exe.py",
+     "atexit.register(shutil.rmtree, " "sandbox, True)",
+     "pass"),
     ("a stage that asked fewer cases than it planned is allowed to pass",
      "desktop/build_exe.py",
      "if smoked < planned:",
@@ -520,6 +540,30 @@ def restore(paths: set[str], store: Path) -> list[str]:
     return problems
 
 
+def reclaim(before: set[Path], folder: Path | None = None) -> int:
+    """Delete the scratch directories this run left behind, and say how many that was.
+
+    A guard registers its cleanup with atexit, which is the right thing and is what the audit
+    demands of every test. But several injections here exist precisely to remove that
+    registration, and a child killed on timeout never runs atexit at all -- SIGKILL has no
+    cleanup hook. So a run that worked correctly still leaves directories in the temp folder.
+    Whoever kills the children reclaims what they drop.
+
+    Directories that already existed when the run started are spared. That is the whole of the
+    protection: a guard started *during* this run would have its scratch deleted, and this runner
+    is not written to be run twice at once.
+
+    `folder` exists so the audit can call this against a directory it owns and check what it
+    actually deleted. A pin that only matches the source text cannot tell a reclaim from one that
+    finds the directories and leaves every one of them in place.
+    """
+    temporary = Path(tempfile.gettempdir()) if folder is None else folder
+    appeared = [path for path in temporary.glob("phormi-*") if path not in before]
+    for path in appeared:
+        shutil.rmtree(path, ignore_errors=True)
+    return len(appeared)
+
+
 def run(command: list[str]) -> tuple[int, str]:
     completed = subprocess.run(command, cwd=str(ROOT), capture_output=True, text=True, timeout=1800)
     return completed.returncode, completed.stdout + completed.stderr
@@ -527,6 +571,7 @@ def run(command: list[str]) -> tuple[int, str]:
 
 def main() -> int:
     argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
+    before = set(Path(tempfile.gettempdir()).glob("phormi-*"))
 
     # Both guards must be green before anything is broken. Without this the run is not evidence:
     # an audit that already exits non-zero "catches" every injection, so a tree with a syntax error
@@ -582,6 +627,7 @@ def main() -> int:
     finally:
         problems = restore(paths, store)
         shutil.rmtree(store, ignore_errors=True)
+        reclaimed = reclaim(before)
 
     if problems:
         print("RESTORE PROBLEMS:", problems)
@@ -589,7 +635,8 @@ def main() -> int:
 
     audit_code, _ = run(AUDIT)
     suite_code, _ = run(SUITE)
-    print(f"\nrestored tree: audit exit {audit_code}, suite exit {suite_code}")
+    print(f"\nrestored tree: audit exit {audit_code}, suite exit {suite_code}, "
+          f"{reclaimed} leaked scratch directories reclaimed")
     print(f"injections: {len(INJECTIONS)}  caught: {len(INJECTIONS) - len(survivors)}"
           f"  survived: {len(survivors)}")
     if anchor_misses:

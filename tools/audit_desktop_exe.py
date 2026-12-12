@@ -14,7 +14,9 @@ kept but gutted, which is the harder thing to notice in review.
 """
 from __future__ import annotations
 
+import ast
 import atexit
+import importlib.util
 import json
 import re
 import shutil
@@ -644,6 +646,51 @@ else:
             "the teeth runner must refuse to run against a tree that is already failing: with a "
             "broken audit every injection looks caught, and a runner that reports a perfect score "
             "while proving nothing is worse than no runner at all")
+    require(teeth_source, "def reclaim(before:",
+            "the teeth runner must reclaim the scratch its children drop: a guard registers its "
+            "cleanup with atexit, and several injections here remove exactly that registration, "
+            "so a child that is killed on timeout leaves its directories behind for the next run "
+            "to trip over. This repository has already had a temp folder full enough to break the "
+            "guards themselves.")
+    require(teeth_source, "if path not in before",
+            "the reclaim must only touch directories this run created: sweeping every phormi-* "
+            "would delete the scratch of a guard that was already there")
+    # Matching source text cannot prove a function does anything. Replacing the deletion with
+    # `pass` leaves every phrase above in place, and this is the pin that catches it: it runs the
+    # reclaim against a folder the audit owns and checks what actually came back.
+    teeth_spec = importlib.util.spec_from_file_location("phormi_teeth_runner", teeth_path)
+    teeth_module = importlib.util.module_from_spec(teeth_spec)
+    try:
+        teeth_spec.loader.exec_module(teeth_module)
+    except Exception as exc:  # pragma: no cover
+        errors.append(f"the teeth runner cannot be imported, so its reclaim cannot be run: {exc}")
+    else:
+        sandbox = Path(tempfile.mkdtemp(prefix="phormi-audit-teeth-"))
+        atexit.register(shutil.rmtree, sandbox, True)
+        kept, dropped = sandbox / "phormi-was-already-here", sandbox / "phormi-a-killed-child"
+        for folder in (kept, dropped):
+            (folder / "profiles" / "ghost").mkdir(parents=True)
+            (folder / "settings.json").write_text("{}", encoding="utf-8")
+        try:
+            removed = teeth_module.reclaim({kept}, sandbox)
+        except Exception as exc:  # pragma: no cover
+            errors.append(f"the teeth runner's reclaim raised instead of reclaiming: {exc}")
+            removed = -1
+        if removed != 1:
+            errors.append(f"the teeth runner's reclaim reported {removed} directories; it created "
+                          "one to find and must delete exactly that one")
+        if dropped.exists():
+            errors.append("the teeth runner's reclaim found a directory a killed child dropped and "
+                          "left it in place, which is the leak it exists to prevent")
+        if not kept.exists():
+            errors.append("the teeth runner's reclaim deleted a directory that was already there, "
+                          "so running it would destroy the scratch of any other guard")
+    require(teeth_source, "reclaimed = reclaim(before)",
+            "the reclaim must sit in the finally block, so an injection that makes the runner "
+            "return early still leaves nothing behind")
+    require(teeth_source, "leaked scratch directories reclaimed",
+            "the teeth runner must print how many directories it had to reclaim: a leak that is "
+            "never counted is a leak nobody notices until the folder runs out of links")
     # It edits real files, so a workflow that ran it would break the build it was checking.
     for name in ("desktop-exe.yml", "code-quality.yml", "build-apk.yml"):
         forbid(read(WORKFLOWS / name), "teeth_desktop_exe",
@@ -684,11 +731,40 @@ for test_name, minimum in (("test_browser.py", 6), ("test_entry_point.py", 3)):
 # needle while pinning the test files -- so both quotes are split, or the second one keeps the
 # first one satisfied no matter what is done to the cleanup.
 RECLAIM = "atexit.register(" + "shutil.rmtree"
+
+
+def temp_directories(source: str) -> tuple[int, int]:
+    """Count the temp directories a tool really makes, and the cleanups it really registers.
+
+    Counted from the syntax tree, not from the text. Both tools quote the needles they forbid or
+    pin -- the audit quotes `tempfile.mkdtemp(` in order to ban it, and the teeth runner quotes two
+    cleanup registrations in order to remove them from other files -- so a text count is wrong in
+    both directions and would happily report a leak that is only a string.
+    """
+    made = reclaimed = 0
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        called = ast.unparse(node.func)
+        if called == "tempfile.mkdtemp":
+            made += 1
+        elif (called == "atexit.register" and node.args
+              and ast.unparse(node.args[0]) == "shutil.rmtree"):
+            reclaimed += 1
+    return made, reclaimed
+
+
 for tool_name in ("audit_desktop_exe.py", "teeth_desktop_exe.py"):
     tool = (ROOT / "tools" / tool_name).read_text(encoding="utf-8")
     require(tool, RECLAIM,
             f"{tool_name} must remove the temp directories it makes, or running it repeatedly "
             "eventually breaks the filesystem underneath every later run")
+    # Existence is not enough, and this guard proved it: when the reclaim above added a second
+    # cleanup, the phrase survived the removal of every other one and the injection walked through.
+    made, reclaimed = temp_directories(tool)
+    if reclaimed < made:
+        errors.append(f"{tool_name} makes {made} temp directories and registers cleanup for "
+                      f"{reclaimed} of them, so {made - reclaimed} survive every run")
 
 launcher = (DESKTOP / "launcher.py").read_text(encoding="utf-8")
 require(launcher, "from phormi_desktop.__main__ import run",
