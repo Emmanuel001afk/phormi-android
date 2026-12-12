@@ -231,12 +231,25 @@ class VerdictTest(unittest.TestCase):
             self.assertTrue(str(path).startswith(root))
 
     def test_a_compiler_that_is_not_there_is_reported_with_the_places_it_was_looked_for(self) -> None:
+        # Given the places to look, because whether a compiler is installed is a fact about the
+        # machine: on the runner Inno Setup is there, and a check whose answer depends on which
+        # machine it happened to run on is not a check.
+        root = Path(scratch("phormi-install-"))
+        places = [root / "Inno Setup 6" / "ISCC.exe", root / "somewhere else" / "ISCC.exe"]
         with mock.patch.object(shutil, "which", return_value=None):
-            found, said = spoken(build_installer.find_iscc)
+            found, said = spoken(lambda: build_installer.find_iscc(candidates=places))
         self.assertIsNone(found)
         self.assertIn("Inno Setup's compiler was not found", said)
-        self.assertIn("Program Files (x86)", said, "a stage that cannot find its compiler has to say "
-                                                   "where it looked, not only that it looked")
+        for place in places:
+            self.assertIn(str(place), said,
+                          "a stage that cannot find its compiler has to say where it looked, not "
+                          "only that it looked")
+
+    def test_it_looks_where_inno_setup_actually_installs_itself(self) -> None:
+        self.assertIn(Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"),
+                      build_installer.ISCC_LOCATIONS)
+        self.assertIn(Path(r"C:\Program Files\Inno Setup 6\ISCC.exe"),
+                      build_installer.ISCC_LOCATIONS)
 
     def test_no_engine_ceiling_sits_between_this_product_and_a_bundled_one(self) -> None:
         # The number is the claim: a onefile bundle of a browser with no engine is about 13 MB and a

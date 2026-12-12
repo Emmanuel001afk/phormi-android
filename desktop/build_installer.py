@@ -21,7 +21,7 @@ import argparse
 import os
 import sys
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
@@ -59,11 +59,22 @@ NO_BUNDLED_ENGINE_CEILING = 60 * 1024 * 1024
 
 
 # -------------------------------------------------------------------------------- locating ----
-def find_iscc() -> Optional[Path]:
+#: Where Inno Setup puts its compiler. The runner image ships it, but "ships it" is not a path, and
+#: an image that moves it has to produce a sentence naming what was tried rather than a build that
+#: dies on a command not found.
+ISCC_LOCATIONS: tuple[Path, ...] = (
+    Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"),
+    Path(r"C:\Program Files\Inno Setup 6\ISCC.exe"),
+    Path(r"C:\ProgramData\chocolatey\bin\ISCC.exe"),
+)
+
+
+def find_iscc(candidates: Optional[Sequence[Path]] = None) -> Optional[Path]:
     """Find Inno Setup's compiler, or say where it was looked for.
 
-    The Windows runner image ships it, but "ships it" is not a path, and an image that moves it must
-    produce a sentence naming what was tried rather than a build that fails on a command not found.
+    ``candidates`` is a parameter for the reason the other seams here are: whether a compiler exists
+    is a fact about the machine, and a check whose result depends on the machine it happens to run on
+    is a check that passes on a runner and means nothing on a laptop, or the reverse.
     """
     import shutil
 
@@ -71,16 +82,13 @@ def find_iscc() -> Optional[Path]:
         found = shutil.which(name)
         if found:
             return Path(found)
-    candidates = [
-        Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"),
-        Path(r"C:\Program Files\Inno Setup 6\ISCC.exe"),
-        Path(r"C:\ProgramData\chocolatey\bin\ISCC.exe"),
-    ]
-    for candidate in candidates:
+    places = list(ISCC_LOCATIONS) if candidates is None else list(candidates)
+    for candidate in places:
         if candidate.is_file():
             return candidate
     annotate("error", "Inno Setup's compiler was not found on PATH or at "
-                      + ", ".join(str(candidate) for candidate in candidates))
+                      + (", ".join(str(candidate) for candidate in places)
+                         or "any of the places it is usually installed"))
     return None
 
 
@@ -126,8 +134,12 @@ def launch(command: list[str], cwd: Path, timeout: int,
     try:
         return run_bounded(command, cwd, timeout, environ=environ)
     except OSError as problem:
-        annotate("error", f"{Path(command[0]).name} could not be started at all: {problem}")
-        return 127, "", str(problem), False
+        # The program's name goes into the returned text and not only the annotation, because
+        # Windows' own error for a missing program says that a file could not be found without
+        # saying which one -- so the sentence a reader gets would name nothing.
+        detail = f"{Path(command[0]).name} could not be started: {problem}"
+        annotate("error", detail)
+        return 127, "", detail, False
 
 
 def powershell(script: Path, *arguments: str) -> tuple[int, str, str, bool]:

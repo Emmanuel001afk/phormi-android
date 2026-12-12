@@ -1203,6 +1203,21 @@ else:
         errors.append(f"the installer's size ceiling is {ceiling.group(1)} MiB, which is either "
                       "below what this product is or above what a bundled engine would be, and in "
                       "both cases it proves nothing")
+    require(launch_frame, 'detail = f"{Path(command[0]).name} could not be started',
+            "the sentence has to name the program that could not be started: Windows' own error for "
+            "a missing file says only that something was not found, so without the name the "
+            "diagnosis reaches the log saying nothing was found and not what was looked for")
+    find_frame = block(builder, "def find_iscc(")
+    require(find_frame, "candidates is None",
+            "the search for the compiler has to take the places to look as a parameter: whether one "
+            "is installed is a fact about the machine, and a check whose answer depends on which "
+            "machine it happened to run on proves nothing on the other one")
+    require(builder, "ISCC_LOCATIONS",
+            "the places Inno Setup installs itself have to be stated where they can be checked "
+            "rather than buried inside the function that reads them")
+    require(builder, r"Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "the 32-bit Program Files path is where Inno Setup puts its compiler, and it is the one "
+            "the Windows runner image has")
     compile_frame = block(builder, "def compile_installer(")
     require(compile_frame, 'os.name != "nt"',
             "compiling an Inno Setup installer anywhere else is impossible, and the stage has to say "

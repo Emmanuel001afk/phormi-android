@@ -115,7 +115,7 @@ python3 -m phormi_desktop --environment Work https://example.com
 python3 -m phormi_desktop --ghost                 # a private window, in its own process
 python3 -m phormi_desktop --capabilities          # what this system's webview can do
 python3 -m phormi_desktop --renderer wkwebview --ghost   # refuse, in WKWebView's words
-python3 -m unittest discover -s tests -t .        # 147 checks, no display needed
+python3 -m unittest discover -s tests -t .        # 148 checks, no display needed
 ```
 
 Profiles live under `%APPDATA%\Phormi\profiles\<Name>` on Windows,

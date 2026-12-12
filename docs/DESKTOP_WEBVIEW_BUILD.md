@@ -351,7 +351,7 @@ does the opposite — which is why the table includes `a*b~c`.
 
 `.github/workflows/desktop-exe.yml`:
 
-- **`desktop-rules` (ubuntu-latest)** — `tools/audit_desktop_exe.py`, then the 147-check desktop
+- **`desktop-rules` (ubuntu-latest)** — `tools/audit_desktop_exe.py`, then the 148-check desktop
   suite, then a negative check that `build_exe.py --skip-build` *fails* when there is no binary to
   smoke (so the smoke stage cannot silently detach from the artifact).
 - **`windows-exe` (windows-latest)** — installs pywebview + pythonnet + PyInstaller, audits again,
@@ -411,7 +411,7 @@ that fetches one is compiled and carried but never exercised by CI.
 | Path | What it is |
 | --- | --- |
 | `desktop/phormi_desktop/` | the product (see `desktop/README.md` for the module table) |
-| `desktop/tests/` | 147 checks: parity, browser behaviour, layout, settings, entry point, the installer's locations and its honesty when it cannot run |
+| `desktop/tests/` | 148 checks: parity, browser behaviour, layout, settings, entry point, the installer's locations and its honesty when it cannot run |
 | `desktop/phormi_desktop/start_page.py` | the page a new tab opens onto, rendered locally |
 | `desktop/launcher.py` | the entry point of the `.exe` only — outside the package, because a packager runs its script with no parent package |
 | `desktop/PhormiDesktop.spec` | the PyInstaller build |
@@ -423,6 +423,6 @@ that fetches one is compiled and carried but never exercised by CI.
 | `desktop/assets/phormi.png` | the 256 px source that `.ico` was made from, kept so the icon can be regenerated |
 | `tools/policy_vectors/` | the generated contract |
 | `tools/audit_desktop_exe.py` | the guardrails, including semantic checks that import the package |
-| `tools/teeth_desktop_exe.py` | 139 defects injected on purpose, to prove those guardrails bite. Edits the tree, so no workflow runs it, and it refuses to start against a tree that is already red |
+| `tools/teeth_desktop_exe.py` | 142 defects injected on purpose, to prove those guardrails bite. Edits the tree, so no workflow runs it, and it refuses to start against a tree that is already red |
 | `.github/workflows/desktop-exe.yml` | the build |
 | `desktop/windows/Phormi.Desktop/` | the earlier C# + WebView2 prototype, kept as the Windows-native reference |

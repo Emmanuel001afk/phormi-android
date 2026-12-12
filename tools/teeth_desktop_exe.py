@@ -550,7 +550,7 @@ INJECTIONS: list[tuple] = [
      "    'HKLM:\\SOFTWARE\\Classes',"),
     ("a program that is not there kills the installer stage instead of failing it",
      "desktop/build_installer.py",
-     'return 127, "", str(problem), False', "raise"),
+     'return 127, "", detail, False', "raise"),
     ("the installer is allowed to be as big as one that bundles an engine",
      "desktop/build_installer.py",
      "NO_BUNDLED_ENGINE_CEILING = 60 * 1024 * 1024",
@@ -595,6 +595,18 @@ INJECTIONS: list[tuple] = [
     ("the bootstrapper the build downloads can be committed",
      ".gitignore",
      "desktop/installer/WebView2/", ""),
+    ("a program that could not be started is reported without saying which one",
+     "desktop/build_installer.py",
+     'detail = f"{Path(command[0]).name} could not be started: {problem}"',
+     'detail = f"could not be started: {problem}"'),
+    ("the installer stage stops looking where Inno Setup installs itself",
+     "desktop/build_installer.py",
+     'Path(r"C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe"),',
+     'Path(r"C:\\no such folder\\ISCC.exe"),'),
+    ("the compiler search cannot be told where to look",
+     "desktop/build_installer.py",
+     "places = list(ISCC_LOCATIONS) if candidates is None else list(candidates)",
+     "places = list(ISCC_LOCATIONS)"),
 ]
 
 
