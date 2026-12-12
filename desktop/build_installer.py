@@ -104,13 +104,25 @@ def install_root(environ: Optional[dict] = None) -> Optional[Path]:
     return Path(local) / "Programs" / APP_NAME if local else None
 
 
-def start_menu_folder(environ: Optional[dict] = None) -> Optional[Path]:
-    """Where the Start Menu entry a person clicks has to be."""
+def start_menu_programs(environ: Optional[dict] = None) -> Optional[Path]:
+    """The Start Menu folder Windows fills with the entries a person clicks."""
     env = dict(os.environ if environ is None else environ)
     roaming = env.get("APPDATA")
     if not roaming:
         return None
-    return (Path(roaming) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / APP_NAME)
+    return Path(roaming) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+
+
+def start_menu_shortcut(environ: Optional[dict] = None) -> Optional[Path]:
+    """The Start Menu entry itself.
+
+    At the top level of the Start Menu, not in a folder of the product's own, because that is where a
+    browser belongs: Chrome, Edge and Firefox each put a single shortcut there. A folder named after
+    a product that is one application is one more click between a person and the thing they
+    installed, and the app list shows it as something to open rather than something to run.
+    """
+    programs = start_menu_programs(environ)
+    return programs / f"{APP_NAME}.lnk" if programs is not None else None
 
 
 def data_folder(environ: Optional[dict] = None) -> Optional[Path]:
@@ -242,7 +254,7 @@ def install_smoke(setup: Path, environ: Optional[dict] = None) -> tuple[int, int
     env = dict(os.environ if environ is None else environ)
     planned_cases: list[tuple[str, Callable[[], None]]] = []
     root = install_root(env)
-    menu = start_menu_folder(env)
+    menu = start_menu_shortcut(env)
     data = data_folder(env)
     entry: dict[str, str] = {}
     sentinel: Optional[Path] = None
@@ -282,11 +294,11 @@ def install_smoke(setup: Path, environ: Optional[dict] = None) -> tuple[int, int
 
     def start_menu_entry() -> None:
         assert menu is not None
-        shortcut = menu / f"{APP_NAME}.lnk"
-        if not shortcut.is_file():
-            found = sorted(path.name for path in menu.parent.glob("*")) if menu.parent.is_dir() else []
-            raise AssertionError(f"{shortcut} is not there, so there is nothing in the Start Menu to "
-                                 f"click; the Programs folder holds {found}")
+        if not menu.is_file():
+            folder = menu.parent
+            found = sorted(path.name for path in folder.iterdir()) if folder.is_dir() else []
+            raise AssertionError(f"{menu} is not there, so there is nothing in the Start Menu to "
+                                 f"click; that folder holds {found}")
 
     def listed_by_windows() -> None:
         nonlocal entry
@@ -348,7 +360,7 @@ def install_smoke(setup: Path, environ: Optional[dict] = None) -> tuple[int, int
 
     def start_menu_entry_is_gone() -> None:
         assert menu is not None
-        if (menu / f"{APP_NAME}.lnk").is_file():
+        if menu.is_file():
             raise AssertionError("the Start Menu entry survived the uninstaller, so the machine "
                                  "keeps offering a program that is no longer there")
 

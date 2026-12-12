@@ -86,11 +86,14 @@ class LocationTest(unittest.TestCase):
         # with a prompt, and the whole point of PrivilegesRequired=lowest is that there is no prompt.
         self.assertNotIn("Program Files", str(root))
 
-    def test_the_start_menu_entry_is_the_one_a_person_opens(self) -> None:
-        menu = build_installer.start_menu_folder(self.environ)
+    def test_the_start_menu_entry_is_a_shortcut_and_not_a_folder_to_open(self) -> None:
+        menu = build_installer.start_menu_shortcut(self.environ)
         self.assertIsNotNone(menu)
         self.assertEqual(menu, Path(self.environ["APPDATA"]) / "Microsoft" / "Windows"
-                         / "Start Menu" / "Programs" / APP_NAME)
+                         / "Start Menu" / "Programs" / f"{APP_NAME}.lnk")
+        # One click, the way a browser is started from the Start Menu. A folder named after a
+        # product that is one application asks for two.
+        self.assertEqual(menu.parent.name, "Programs")
 
     def test_the_data_no_uninstaller_may_touch_is_the_folder_the_app_itself_chooses(self) -> None:
         # Two modules deciding separately where the user's environments live is how an uninstaller
@@ -102,13 +105,14 @@ class LocationTest(unittest.TestCase):
         # The check that follows runs the whole stage. If the stage chose its own environment it
         # would write into the account of whoever ran the suite, on their machine, as a test.
         for folder in (build_installer.install_root(self.environ),
-                       build_installer.start_menu_folder(self.environ),
+                       build_installer.start_menu_shortcut(self.environ),
                        build_installer.data_folder(self.environ)):
             self.assertTrue(str(folder).startswith(self.root), f"{folder} is outside {self.root}")
 
     def test_without_an_environment_there_is_no_location_to_claim(self) -> None:
         self.assertIsNone(build_installer.install_root({}))
-        self.assertIsNone(build_installer.start_menu_folder({}))
+        self.assertIsNone(build_installer.start_menu_programs({}))
+        self.assertIsNone(build_installer.start_menu_shortcut({}))
 
 
 class ScriptAgreementTest(unittest.TestCase):
@@ -227,7 +231,7 @@ class VerdictTest(unittest.TestCase):
         data = build_installer.data_folder(environ)
         self.assertTrue(data.is_dir(), "the stage should have created the folder it protects")
         for path in (build_installer.install_root(environ).parent,
-                     build_installer.start_menu_folder(environ).parent):
+                     build_installer.start_menu_shortcut(environ).parent):
             self.assertTrue(str(path).startswith(root))
 
     def test_a_compiler_that_is_not_there_is_reported_with_the_places_it_was_looked_for(self) -> None:

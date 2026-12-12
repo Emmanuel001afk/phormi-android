@@ -100,7 +100,10 @@ Source: "WebView2\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: dele
 [Icons]
 ; The Start Menu entry is the thing that makes this an installed application: it is where a person
 ; looks for a program they installed, and a program with no entry there is one they have to remember
-; a path to.
+; a path to. It goes at the top level of the Start Menu rather than into a folder of the product's
+; own, because that is where a browser belongs -- Chrome, Edge and Firefox each put one shortcut
+; there. A folder named after a product that is one application is one more click between a person
+; and the thing they installed. The smoke in build_installer.py looks for it in exactly this place.
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autoprograms}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon

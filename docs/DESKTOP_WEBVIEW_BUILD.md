@@ -401,6 +401,12 @@ Menu entry and the entry in Windows' list; and that a file written into `%APPDAT
 the install is still there afterwards. That last one is the reason the check exists at all — an
 uninstaller that takes the user's environments with it has not uninstalled anything.
 
+One of the eleven failed the first time it ran, and it is worth keeping: the Start Menu check looked
+for a folder of the product's own containing the shortcut, which is what an installer of the shape
+Inno defaults to would make, and which passed on every machine that never ran it. The installer put
+`Phormi.lnk` at the top level of the Start Menu instead — where Chrome, Edge and Firefox put theirs —
+and the runner said so, listing what the folder actually held. The check now names the file.
+
 Still honest about what none of this is: the installer is **unsigned**, so SmartScreen will warn,
 because signing needs a certificate this repository does not have. And a runner is not a laptop — it
 has no interactive desktop, no person, and a WebView2 runtime that was already there, so the branch

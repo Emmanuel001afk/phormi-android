@@ -1192,6 +1192,13 @@ else:
             "come from one file")
     require(smoke_frame, "NO_BUNDLED_ENGINE_CEILING",
             "the size of the installer is the check that it carries no engine of its own")
+    require(smoke_frame, "start_menu_shortcut",
+            "the Start Menu check has to look for the shortcut itself. The first version looked for a "
+            "folder of the product's own, passed here and failed on the runner, where the installer "
+            "had put the entry at the top level of the Start Menu the way every other browser's is")
+    require(builder, 'f"{APP_NAME}.lnk"',
+            "what a person clicks in the Start Menu is a shortcut, and the check has to name the "
+            "file rather than the folder it hoped to find it in")
     require(smoke_frame, "sentinel.write_text",
             "the claim that the user's data survived has to be checked against something written "
             "before the install, not against a folder that merely exists afterwards")
