@@ -20,9 +20,10 @@ from __future__ import annotations
 
 import dataclasses
 import sys
+from pathlib import Path as FilePath
 from typing import Optional, Sequence
 
-from . import browser, notify, session as session_module
+from . import browser, notify, policy, session as session_module
 from .backend_pywebview import PyWebViewBackend
 from .version import APP_NAME, DESCRIPTION, EXECUTABLE_NAME, VERSION
 
@@ -46,6 +47,8 @@ Options:
                        flag with one meaning: it is how a machine without WebView2, a CI job and
                        the --capabilities report all ask "what if the webview were NAME".
   --capabilities       Report what this system's webview may be asked to do, then exit.
+  --start-page PATH    Render the start page to PATH and exit. Proves a packaged build still has
+                       one: a frozen bundle can lose a module and still answer --version.
   --version            Print the version and exit.
   --help               Print this and exit.
 
@@ -94,6 +97,37 @@ def take_renderer(arguments: list[str]) -> Optional[str]:
     return None
 
 
+def _render_start_page(arguments: list[str]) -> int:
+    """Write the start page to a file, so a packaged binary can be proved to still have one.
+
+    To a file rather than to stdout, because the packaged build is windowed and has no stdout: the
+    smoke runner checks exit codes and effects on disk, never printed text. What this proves is
+    *packaging* — that ``start_page.py`` and the palette it borrows from ``chrome.py`` survived into
+    the bundle, which is exactly what a frozen build can silently lose while still answering
+    ``--version`` from a module that was already imported.
+    """
+    from . import start_page as start_page_module
+
+    destination: Optional[str] = None
+    for index, token in enumerate(arguments):
+        if token == "--start-page" and index + 1 < len(arguments):
+            destination = arguments[index + 1]
+            break
+        if token.startswith("--start-page="):
+            destination = token.split("=", 1)[1]
+            break
+    if not destination:
+        notify.report("--start-page needs the file to write the page to.", False)
+        return 1
+    try:
+        markup = start_page_module.start_page_html(environment=policy.DEFAULT)
+        FilePath(destination).write_text(markup, encoding="utf-8")
+    except OSError as error:
+        notify.report(f"Phormi could not write {destination}: {error}", False)
+        return 1
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
     override = take_renderer(arguments)
@@ -105,6 +139,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
     if "--capabilities" in arguments:
         return _report_capabilities(override)
+    if "--start-page" in arguments:
+        return _render_start_page(arguments)
 
     backend = PyWebViewBackend(session_module.parse_args(arguments))
     # Resolve the webview before anything is promised: without an override this is the call that

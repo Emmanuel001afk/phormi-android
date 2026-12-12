@@ -28,6 +28,8 @@ class FakeWindow:
     visible: bool = True
     focused: int = 0
     loads: list[str] = field(default_factory=list)
+    html_loads: list[str] = field(default_factory=list)
+    states: list[str] = field(default_factory=list)
 
 
 class FakeBackend:
@@ -69,6 +71,19 @@ class FakeBackend:
         handle.url = url
         handle.loads.append(url)
 
+    def load_html(self, handle: Any, markup: str) -> None:
+        handle.html = markup
+        handle.html_loads.append(markup)
+
+    def minimize(self, handle: Any) -> None:
+        handle.states.append("minimize")
+
+    def maximize(self, handle: Any) -> None:
+        handle.states.append("maximize")
+
+    def restore(self, handle: Any) -> None:
+        handle.states.append("restore")
+
     def current_url(self, handle: Any) -> Optional[str]:
         return handle.url
 
@@ -109,10 +124,18 @@ class FakeBackend:
 
     # --- assertions the tests lean on -------------------------------------------------
     def page_windows(self) -> list[FakeWindow]:
-        return [window for window in self.windows if window.html is None]
+        """Every window that holds a page, start page included.
+
+        Told apart from the bar by whether it was given a bridge rather than by whether it was
+        loaded from markup. The start page is our own markup sitting in a page window, so "has html"
+        stopped being the difference — and the difference that actually matters is which windows a
+        remote site could reach Python from. Only the bar has one, because pywebview exposes
+        ``js_api`` to every page a window ever loads.
+        """
+        return [window for window in self.windows if window.js_api is None]
 
     def chrome_window(self) -> Optional[FakeWindow]:
         for window in self.windows:
-            if window.html is not None:
+            if window.js_api is not None:
                 return window
         return None

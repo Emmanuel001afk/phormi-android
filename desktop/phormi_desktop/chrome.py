@@ -148,6 +148,14 @@ select.ctl { min-height: 36px; padding: 0 8px; border-radius: 9px; border: 1px s
 .facts b { color: var(--text); }
 .facts span { display: block; margin-top: 3px; }
 .notice { color: var(--warning); font-size: 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+#window-controls { display: flex; align-items: center; gap: 2px; }
+button.win {
+  width: 34px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: transparent;
+  color: var(--secondary); font-size: 14px; line-height: 1; cursor: pointer;
+}
+button.win:hover { background: var(--surface-soft); color: var(--text); }
+button.win#quit:hover { background: var(--danger); color: #FFFFFF; }
+body.ghost button.win:hover { background: #24346F; color: var(--on-accent); }
 """
 
 _JS = r"""
@@ -349,6 +357,8 @@ function paint() {
   renderPanel();
   var ghostButton = el('ghost');
   ghostButton.style.display = state.canHaveGhost && !state.ghost ? '' : 'none';
+  // The same button maximises and restores, so it has to say which one it is about to do.
+  el('maximize').title = state.maximized ? 'Restore' : 'Maximise';
 }
 
 function refresh() {
@@ -383,6 +393,10 @@ function boot() {
   el('ghost').addEventListener('click', function () { call('ghost_window'); });
   el('environments').addEventListener('click', function () { togglePanel(); });
   el('go').addEventListener('click', go);
+  el('home').addEventListener('click', function () { call('home_page'); });
+  el('keep').addEventListener('click', function () { call('save_quick_access'); });
+  el('minimize').addEventListener('click', function () { call('window_minimize'); });
+  el('maximize').addEventListener('click', function () { call('window_maximize'); });
   el('quit').addEventListener('click', function () { call('quit_browser'); });
   var field = el('address');
   field.addEventListener('keydown', function (event) {
@@ -430,12 +444,18 @@ __CSS__
   <div id="badge">&#9678; Default</div>
   <div id="tabs"></div>
   <button id="new" class="ctl" title="New tab (Ctrl+T)">+ Tab</button>
+  <button id="home" class="ctl" title="Start page">&#8962;</button>
   <input id="address" type="text" spellcheck="false" autocomplete="off"
          placeholder="Type an address, then press Enter">
   <button id="go" class="ctl primary" title="Go">Go</button>
+  <button id="keep" class="ctl" title="Keep this page on the start page">&#9734;</button>
   <button id="ghost" class="ctl" title="Private window (Ctrl+Shift+N)">Ghost</button>
   <button id="environments" class="ctl" title="Browsing environments">Environments</button>
-  <button id="quit" class="ctl" title="Close Phormi">Close</button>
+  <span id="window-controls">
+    <button id="minimize" class="win" title="Minimise">&#8211;</button>
+    <button id="maximize" class="win" title="Maximise">&#9633;</button>
+    <button id="quit" class="win" title="Close Phormi">&#10005;</button>
+  </span>
 </div>
 <div id="message"></div>
 <div id="panel"></div>
