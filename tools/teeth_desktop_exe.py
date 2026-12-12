@@ -215,7 +215,7 @@ INJECTIONS: list[tuple] = [
      "BUILD_TIMEOUT = 10 ** 9"),
     ("the suite goes back to running in-process, where no timeout can reach it",
      "desktop/build_exe.py",
-     "    code, out, err, timed_out = run_bounded(command, HERE, SUITE_TIMEOUT)",
+     "    code, out, err, timed_out = run_bounded(command, HERE, SUITE_TIMEOUT, environ=environ)",
      '    code, out, err, timed_out = (0, "", "Ran 1 tests\nOK", False)'),
     ("the smoke runner hands a onefile binary a pipe to hold open",
      "desktop/build_exe.py",
@@ -305,6 +305,26 @@ INJECTIONS: list[tuple] = [
      "atexit.register(shutil.rmtree, base, True)",
      "pass",
      True),
+    ("the teeth runner stops reclaiming the scratch its killed children drop",
+     "tools/teeth_desktop_exe.py",
+     "reclaimed = " "reclaim(before)",
+     "reclaimed = 0"),
+    ("the reclaim sweeps directories another run is still using",
+     "tools/teeth_desktop_exe.py",
+     "if path not in " "before",
+     "if path.name"),
+    ("the reclaim helper finds the directories and deletes none of them",
+     "tools/teeth_desktop_exe.py",
+     "shutil.rmtree(path, " "ignore_errors=True)",
+     "pass"),
+    ("the teeth runner never says how many directories it left behind",
+     "tools/teeth_desktop_exe.py",
+     "leaked scratch " "directories reclaimed",
+     "done"),
+    ("one temp directory in a tool loses its cleanup while the others keep theirs",
+     "tools/audit_desktop_exe.py",
+     "atexit.register(shutil.rmtree, " "sandbox, True)",
+     "pass"),
     ("a stage that asked fewer cases than it planned is allowed to pass",
      "desktop/build_exe.py",
      "if smoked < planned:",
@@ -322,6 +342,82 @@ INJECTIONS: list[tuple] = [
      "desktop/build_exe.py",
      'checked = "smoke was skipped here, so this stage checked nothing"',
      'checked = f"{smoked} smoke checks passed"'),
+    ("the start page is fetched from a domain nobody registered",
+     "desktop/phormi_desktop/browser.py",
+     "START_PAGE = start_page_module.START_PAGE",
+     'START_PAGE = "https://phormi.app/start"'),
+    ("a page window is handed the bridge",
+     "desktop/phormi_desktop/browser.py",
+     "html=self._start_page_html() if on_start else None,",
+     "html=self._start_page_html() if on_start else None,\n            js_api=self,"),
+    ("the start page is asked of a server",
+     "desktop/phormi_desktop/browser.py",
+     "url=None if on_start else url,",
+     "url=url,"),
+    ("the bar cannot bring a page back to the start page",
+     "desktop/phormi_desktop/browser.py",
+     "    def home(self) -> Outcome:",
+     "    def home_renamed(self) -> Outcome:"),
+    ("minimise leaves the bar floating over the desktop",
+     "desktop/phormi_desktop/browser.py",
+     "        handles = self._every_window()",
+     "        handles = [tab.handle for tab in self.tabs if tab.handle is not None]"),
+    ("maximise is a one-way door",
+     "desktop/phormi_desktop/browser.py",
+     "            self.backend.restore(tab.handle)",
+     "            pass"),
+    ("the start page rewords the product's own voice",
+     "desktop/phormi_desktop/start_page.py",
+     'SUBTITLE = "A little more room to explore."',
+     'SUBTITLE = "Welcome."'),
+    ("the start page calls the bridge it must not have",
+     "desktop/phormi_desktop/start_page.py",
+     '<div id="tiles">',
+     '<div id="tiles" onclick="window.pywebview.api.home_page()">'),
+    ("a page kept on the start page does not survive the window",
+     "desktop/phormi_desktop/settings.py",
+     '                    "quick_access": list(settings.quick_access),\n',
+     ""),
+    ("the window controls are drawn but wired to nothing",
+     "desktop/phormi_desktop/chrome.py",
+     "call('window_maximize')",
+     "call('state')"),
+    ("the bar stops drawing the window controls",
+     "desktop/phormi_desktop/chrome.py",
+     '<span id="window-controls">',
+     '<span id="window-controls-absent">'),
+    ("a local page is loaded before the window is up",
+     "desktop/phormi_desktop/backend_pywebview.py",
+     "            managed.act(lambda: managed.window.load_html(markup))",
+     "            managed.window.load_html(markup)"),
+    ("--start-page prints to a stdout a windowed build does not have",
+     "desktop/phormi_desktop/__main__.py",
+     'FilePath(destination).write_text(markup, encoding="utf-8")',
+     "notify.report(markup, True)"),
+    ("the flag is parsed but never dispatched",
+     "desktop/phormi_desktop/__main__.py",
+     '    if "--start-page" in arguments:\n        return _render_start_page(arguments)\n',
+     ""),
+    ("the smoke stage stops proving the start page is in the bundle",
+     "desktop/build_exe.py",
+     '"the bundle still contains a start page"',
+     '"the bundle answers again"'),
+    ("the guide stops admitting what no check could see",
+     "docs/DESKTOP_WEBVIEW_BUILD.md",
+     "### What all of this did not prove",
+     "### What the checks cover"),
+    ("the suite child is left to the runner's own encoding",
+     "desktop/build_exe.py",
+     'environ = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")',
+     "environ = dict(os.environ)"),
+    ("the suite fails without naming a single test",
+     "desktop/build_exe.py",
+     '    for line in broken[:8]:\n        annotate("error", f"desktop suite: {line}")\n',
+     ""),
+    ("the suite reports a count nobody can read",
+     "desktop/build_exe.py",
+     'annotate("notice" if not failures else "error",\n             f"desktop suite ran {ran.group(1)} checks, {failures} failed")',
+     'say(f"desktop suite ran {ran.group(1)} checks")'),
     ("the .exe grows a console",
      "desktop/PhormiDesktop.spec",
      "console=False,", "console=True,"),
@@ -414,6 +510,103 @@ INJECTIONS: list[tuple] = [
     ("the guide stops citing the in-private switch",
      "docs/DESKTOP_WEBVIEW_BUILD.md",
      "set_IsInPrivateModeEnabled", "the in-private switch"),
+    # ---- the installer -----------------------------------------------------------
+    ("the installer asks for an administrator",
+     "desktop/installer/PhormiDesktop.iss",
+     "\nPrivilegesRequired=lowest", "\nPrivilegesRequired=admin"),
+    ("the installer leaves no Start Menu entry behind",
+     "desktop/installer/PhormiDesktop.iss",
+     'Name: "{autoprograms}\\{#MyAppName}"', 'Name: "{app}\\{#MyAppName}"'),
+    ("the Start Menu offers no way to uninstall",
+     "desktop/installer/PhormiDesktop.iss",
+     "{cm:UninstallProgram,{#MyAppName}}", "{cm:LaunchProgram,{#MyAppName}}"),
+    ("the installer will put itself on a Windows where nothing can draw a page",
+     "desktop/installer/PhormiDesktop.iss",
+     "\nMinVersion=10.0", "\nMinVersion=6.1"),
+    ("a failed install leaves no log for anybody to read",
+     "desktop/installer/PhormiDesktop.iss",
+     "SetupLogging=yes", "SetupLogging=no"),
+    ("the installer reports success while the renderer is still downloading",
+     "desktop/installer/PhormiDesktop.iss",
+     "waituntilterminated", "nowait"),
+    ("the bootstrapper runs even where the runtime is already installed",
+     "desktop/installer/PhormiDesktop.iss",
+     "Check: WebView2IsMissing", "Check: WebView2IsPresent"),
+    ("the uninstaller takes the user's environments with it",
+     "desktop/installer/PhormiDesktop.iss",
+     "[Icons]", "[UninstallDelete]\nType: filesandordirs; Name: \"{app}\"\n\n[Icons]"),
+    ("the script invents a version instead of failing without one",
+     "desktop/installer/PhormiDesktop.iss",
+     "#ifndef AppVersion", "#ifdef AppVersion"),
+    ("a machine left with no renderer is told nothing at all",
+     "desktop/installer/PhormiDesktop.iss",
+     "SuppressibleMsgBox(", "Log("),
+    ("the installed-applications list shows an icon from a temp folder",
+     "desktop/installer/PhormiDesktop.iss",
+     "UninstallDisplayIcon={app}", "UninstallDisplayIcon={tmp}"),
+    ("the installed-entry reader never looks at the account that installed it",
+     "desktop/installer/find_installed_app.ps1",
+     "    'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall',",
+     "    'HKLM:\\SOFTWARE\\Classes',"),
+    ("a program that is not there kills the installer stage instead of failing it",
+     "desktop/build_installer.py",
+     'return 127, "", detail, False', "raise"),
+    ("the installer is allowed to be as big as one that bundles an engine",
+     "desktop/build_installer.py",
+     "NO_BUNDLED_ENGINE_CEILING = 60 * 1024 * 1024",
+     "NO_BUNDLED_ENGINE_CEILING = 400 * 1024 * 1024"),
+    ("the installer stage can report success having asked fewer checks than it planned",
+     "desktop/build_installer.py",
+     "if smoked < planned:", "if False:"),
+    ("the installer smoke stops checking that the user's data survived",
+     "desktop/build_installer.py",
+     "\"the user's own environments survived all of it\"", "\"the data is untouched\""),
+    ("the installer smoke never writes the data it later claims survived",
+     "desktop/build_installer.py",
+     "sentinel.write_text(", "sentinel.touch("),
+    ("the installer is compiled on a machine that cannot compile it",
+     "desktop/build_installer.py",
+     'os.name != "nt"', 'os.name == "nt"', True),
+    ("the installer stage captures a child's output through a pipe",
+     "desktop/build_installer.py",
+     "return run_bounded(command, cwd, timeout, environ=environ)",
+     "return subprocess.run(command, capture_output=True, timeout=timeout)"),
+    ("the compile is never told which version it is installing",
+     "desktop/build_installer.py",
+     'f"/DAppVersion={VERSION}"', 'f"/O={VERSION}"'),
+    ("the downloaded bootstrapper's signature is not checked",
+     ".github/workflows/desktop-exe.yml",
+     "$signature.Status -ne 'Valid'", "$signature.Status -ne 'NeverValid'"),
+    ("the downloaded bootstrapper's signer is not checked",
+     ".github/workflows/desktop-exe.yml",
+     "$signer -notmatch 'Microsoft'", "$signer -notmatch 'NoSuchCompany'"),
+    ("the installer is built and then not published",
+     ".github/workflows/desktop-exe.yml",
+     "            desktop/dist/PhormiDesktop-Setup.exe\n", ""),
+    ("an existing release fails the publish instead of being updated",
+     ".github/workflows/desktop-exe.yml",
+     "--clobber", ""),
+    ("the release is published from a pull request",
+     ".github/workflows/desktop-exe.yml",
+     "github.event_name != 'pull_request'", "github.event_name == 'pull_request'"),
+    ("the release notes stop saying the installer is unsigned",
+     ".github/workflows/desktop-exe.yml",
+     "**unsigned**", "signed"),
+    ("the bootstrapper the build downloads can be committed",
+     ".gitignore",
+     "desktop/installer/WebView2/", ""),
+    ("a program that could not be started is reported without saying which one",
+     "desktop/build_installer.py",
+     'detail = f"{Path(command[0]).name} could not be started: {problem}"',
+     'detail = f"could not be started: {problem}"'),
+    ("the installer stage stops looking where Inno Setup installs itself",
+     "desktop/build_installer.py",
+     'Path(r"C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe"),',
+     'Path(r"C:\\no such folder\\ISCC.exe"),'),
+    ("the compiler search cannot be told where to look",
+     "desktop/build_installer.py",
+     "places = list(ISCC_LOCATIONS) if candidates is None else list(candidates)",
+     "places = list(ISCC_LOCATIONS)"),
 ]
 
 
@@ -444,6 +637,30 @@ def restore(paths: set[str], store: Path) -> list[str]:
     return problems
 
 
+def reclaim(before: set[Path], folder: Path | None = None) -> int:
+    """Delete the scratch directories this run left behind, and say how many that was.
+
+    A guard registers its cleanup with atexit, which is the right thing and is what the audit
+    demands of every test. But several injections here exist precisely to remove that
+    registration, and a child killed on timeout never runs atexit at all -- SIGKILL has no
+    cleanup hook. So a run that worked correctly still leaves directories in the temp folder.
+    Whoever kills the children reclaims what they drop.
+
+    Directories that already existed when the run started are spared. That is the whole of the
+    protection: a guard started *during* this run would have its scratch deleted, and this runner
+    is not written to be run twice at once.
+
+    `folder` exists so the audit can call this against a directory it owns and check what it
+    actually deleted. A pin that only matches the source text cannot tell a reclaim from one that
+    finds the directories and leaves every one of them in place.
+    """
+    temporary = Path(tempfile.gettempdir()) if folder is None else folder
+    appeared = [path for path in temporary.glob("phormi-*") if path not in before]
+    for path in appeared:
+        shutil.rmtree(path, ignore_errors=True)
+    return len(appeared)
+
+
 def run(command: list[str]) -> tuple[int, str]:
     completed = subprocess.run(command, cwd=str(ROOT), capture_output=True, text=True, timeout=1800)
     return completed.returncode, completed.stdout + completed.stderr
@@ -451,6 +668,7 @@ def run(command: list[str]) -> tuple[int, str]:
 
 def main() -> int:
     argparse.ArgumentParser(description=__doc__.splitlines()[0]).parse_args()
+    before = set(Path(tempfile.gettempdir()).glob("phormi-*"))
 
     # Both guards must be green before anything is broken. Without this the run is not evidence:
     # an audit that already exits non-zero "catches" every injection, so a tree with a syntax error
@@ -506,6 +724,7 @@ def main() -> int:
     finally:
         problems = restore(paths, store)
         shutil.rmtree(store, ignore_errors=True)
+        reclaimed = reclaim(before)
 
     if problems:
         print("RESTORE PROBLEMS:", problems)
@@ -513,7 +732,8 @@ def main() -> int:
 
     audit_code, _ = run(AUDIT)
     suite_code, _ = run(SUITE)
-    print(f"\nrestored tree: audit exit {audit_code}, suite exit {suite_code}")
+    print(f"\nrestored tree: audit exit {audit_code}, suite exit {suite_code}, "
+          f"{reclaimed} leaked scratch directories reclaimed")
     print(f"injections: {len(INJECTIONS)}  caught: {len(INJECTIONS) - len(survivors)}"
           f"  survived: {len(survivors)}")
     if anchor_misses:

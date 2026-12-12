@@ -151,6 +151,33 @@ class PyWebViewBackend:
         if managed:
             managed.act(lambda: managed.window.load_url(url))
 
+    def load_html(self, handle: Any, markup: str) -> None:
+        """Put a page of our own into a window, without fetching anything.
+
+        This is how the start page arrives, and why it can be local: the phone's start page is a
+        layout inside the APK, not a page on a server, so the desktop equivalent is markup inside
+        the bundle. Queued like every other call, because ``load_html`` is one of pywebview's
+        ``_shown_call`` methods and would otherwise block for twenty seconds and then fail.
+        """
+        managed = self._managed_for(handle)
+        if managed:
+            managed.act(lambda: managed.window.load_html(markup))
+
+    def minimize(self, handle: Any) -> None:
+        managed = self._managed_for(handle)
+        if managed:
+            managed.act(managed.window.minimize)
+
+    def maximize(self, handle: Any) -> None:
+        managed = self._managed_for(handle)
+        if managed:
+            managed.act(managed.window.maximize)
+
+    def restore(self, handle: Any) -> None:
+        managed = self._managed_for(handle)
+        if managed:
+            managed.act(managed.window.restore)
+
     def current_url(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)
         if not managed or not managed.ready.is_set():

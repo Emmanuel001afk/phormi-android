@@ -23,11 +23,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional, Protocol, Sequence
 
-from . import layout, persistence, policy, session as session_module, settings as settings_module, storage
+from . import layout, persistence, policy, session as session_module, settings as settings_module, start_page as start_page_module, storage
 from .platform import Capabilities
 
 BLANK = "about:blank"
-START_PAGE = "https://phormi.app/start"
+#: The marker a tab holds when it is showing the local start page rather than a website. Not a
+#: URL: the phone's start page is a layout in the APK, not a page on the internet, and the first
+#: version of this replica pointed at a domain that does not exist — so the packaged browser's
+#: first act was to fail to load something. See :mod:`phormi_desktop.start_page`.
+START_PAGE = start_page_module.START_PAGE
+
+#: What a tab on the start page is called, since it has no title and no host to be named after.
+START_PAGE_LABEL = "New tab"
 
 
 @dataclass
@@ -64,6 +71,10 @@ class Backend(Protocol):
                       js_api: Any = None, rect: layout.Rect, frameless: bool = False,
                       on_top: bool = False, resizable: bool = True) -> Any: ...
     def load_url(self, handle: Any, url: str) -> None: ...
+    def load_html(self, handle: Any, markup: str) -> None: ...
+    def minimize(self, handle: Any) -> None: ...
+    def maximize(self, handle: Any) -> None: ...
+    def restore(self, handle: Any) -> None: ...
     def current_url(self, handle: Any) -> Optional[str]: ...
     def title_of(self, handle: Any) -> Optional[str]: ...
     def set_title(self, handle: Any, title: str) -> None: ...
@@ -112,6 +123,7 @@ class Browser:
         self.next_id = 1
         self.control: Any = None
         self.panel_open = False
+        self.maximized = False
         self.notices: list[str] = []
         self.profile_folder = session_module.profile_folder(session)
         self.record = persistence.SessionRecord() if session.ghost else persistence.read(self.profile_folder)
@@ -243,14 +255,27 @@ class Browser:
             spawned=command,
         )
 
+    def _start_page_html(self) -> str:
+        """The start page as this process would render it: this user's tiles, this environment."""
+        return start_page_module.start_page_html(
+            quick_access=self.settings.quick_access,
+            environment=self.environment_label,
+            private=self.session.ghost,
+        )
+
     def _create_tab(self, url: str, environment: str, activate: bool) -> Tab:
         width, height = self.backend.screen()
+        on_start = start_page_module.is_start_page(url)
         handle = self.backend.create_window(
-            title=policy.tab_label("", url, self.next_id),
-            url=url,
+            # The start page is loaded as markup, never fetched: there is nothing to fetch, and a
+            # window that will later hold somebody else's website must not be given a bridge.
+            title=START_PAGE_LABEL if on_start else policy.tab_label("", url, self.next_id),
+            url=None if on_start else url,
+            html=self._start_page_html() if on_start else None,
             rect=layout.content_rect(width, height),
         )
-        tab = Tab(tab_id=self.next_id, url=url, handle=handle, environment=environment)
+        tab = Tab(tab_id=self.next_id, url=url, handle=handle, environment=environment,
+                  title=START_PAGE_LABEL if on_start else "")
         self.next_id += 1
         self.tabs.append(tab)
         if activate:
@@ -288,6 +313,82 @@ class Browser:
         self.arrange()
         self.persist()
         return Outcome(True, tab.url)
+
+    def home(self) -> Outcome:
+        """Take the page in front of the user back to the start page."""
+        tab = self.active_tab()
+        if tab is None:
+            return self.open_tab()
+        tab.url = START_PAGE
+        tab.title = START_PAGE_LABEL
+        self.backend.load_html(tab.handle, self._start_page_html())
+        self.persist()
+        return Outcome(True, "Start page.")
+
+    def save_quick_access(self) -> Outcome:
+        """Keep the page in front of the user on the start page's Quick Access grid."""
+        refusal = self._settings_refusal()
+        if refusal:
+            return Outcome(False, refusal)
+        tab = self.active_tab()
+        if tab is None or start_page_module.is_start_page(tab.url):
+            return Outcome(False, "There is no page here to keep.")
+        if not tab.url.startswith(("http://", "https://")):
+            return Outcome(False, "Only a web address can be kept on the start page.")
+        # Ordered, and without duplicates: keeping a page twice is not two tiles, it is one tile
+        # the user has to look past.
+        self.settings.quick_access = tuple(dict.fromkeys((*self.settings.quick_access, tab.url)))
+        stored = self._save_settings(f"Kept {policy.host(tab.url) or tab.url} on the start page.")
+        if stored.ok:
+            self._refresh_start_pages()
+        return stored
+
+    def _refresh_start_pages(self) -> None:
+        """Redraw any open start page, since the tiles it shows have changed."""
+        for tab in self.tabs:
+            if tab.handle is not None and start_page_module.is_start_page(tab.url):
+                self.backend.load_html(tab.handle, self._start_page_html())
+
+    # --- the window's own controls -------------------------------------------------------
+    def _every_window(self) -> list[Any]:
+        handles = [tab.handle for tab in self.tabs if tab.handle is not None]
+        if self.control is not None:
+            handles.append(self.control)
+        return handles
+
+    def minimize_window(self) -> Outcome:
+        """Minimise the application: the bar and every page, not whichever one is in front.
+
+        The bar is a window of its own, so minimising only the page would leave a strip floating
+        over whatever the user minimised to — which reads as an application that did not minimise.
+        """
+        handles = self._every_window()
+        if not handles:
+            return Outcome(False, "There is no window to minimise.")
+        for handle in handles:
+            self.backend.minimize(handle)
+        return Outcome(True, "Minimised.")
+
+    def maximize_window(self) -> Outcome:
+        """Maximise the page in front of the user, or give it back its size.
+
+        The bar is left alone on purpose: it is a fixed strip, the desktop equivalent of the phone's
+        toolbar, and maximising it would cover the page it exists to drive.
+        """
+        tab = self.active_tab()
+        if tab is None or tab.handle is None:
+            return Outcome(False, "There is no page to maximise.")
+        if self.maximized:
+            self.backend.restore(tab.handle)
+            self.maximized = False
+            return Outcome(True, "Restored.")
+        self.backend.maximize(tab.handle)
+        self.maximized = True
+        return Outcome(True, "Maximised.")
+
+    def close_window(self) -> Outcome:
+        """The ✕: the same thing the Close button always did, now where a Windows user looks."""
+        return self.shutdown()
 
     def close_tab(self, tab_id: int) -> Outcome:
         index = next((i for i, tab in enumerate(self.tabs) if tab.tab_id == tab_id), -1)
@@ -553,6 +654,10 @@ class Browser:
         for tab in self.tabs:
             if tab.handle is None:
                 continue
+            if start_page_module.is_start_page(tab.url):
+                # A page loaded as markup has no address worth reporting, and reading one back
+                # would rename the tab after the webview's idea of "about:blank".
+                continue
             title = self.backend.title_of(tab.handle)
             if title:
                 tab.title = title
@@ -579,6 +684,8 @@ class Browser:
             "searchEngine": self.search_engine,
             "searchEngines": policy.offered_names(),
             "panelOpen": self.panel_open,
+            "maximized": self.maximized,
+            "quickAccess": list(self.settings.quick_access),
             "notices": list(self.notices),
             "active": self.active_tab().tab_id if self.active_tab() else None,
             "tabs": [
@@ -588,6 +695,7 @@ class Browser:
                     "url": tab.url,
                     "environment": tab.environment,
                     "active": index == self.active,
+                    "startPage": start_page_module.is_start_page(tab.url),
                 }
                 for index, tab in enumerate(self.tabs)
             ],
@@ -628,6 +736,15 @@ class Browser:
             "action": plan.action,
         }
         return payload
+
+    def home_page(self) -> dict:
+        return self._as_dict(self.home())
+
+    def window_minimize(self) -> dict:
+        return self._as_dict(self.minimize_window())
+
+    def window_maximize(self) -> dict:
+        return self._as_dict(self.maximize_window())
 
     def quit_browser(self) -> dict:
         outcome = self.shutdown()

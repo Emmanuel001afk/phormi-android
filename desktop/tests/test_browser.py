@@ -8,6 +8,7 @@ before it costs it.
 
 from __future__ import annotations
 
+import ast
 import sys
 import atexit
 import shutil
@@ -319,6 +320,175 @@ class EnvironmentTest(unittest.TestCase):
         app.start()
         self.assertFalse(app.capabilities.profile_folders)
         self.assertEqual(["Default"], app.environments())
+
+
+class StartPageTest(unittest.TestCase):
+    """The page a new tab opens onto. The phone renders it locally, so this does too."""
+
+    def setUp(self) -> None:
+        self.base = scratch("phormi-start-")
+
+    def test_a_new_tab_opens_a_page_of_our_own_and_not_an_address_that_has_to_exist(self) -> None:
+        """The first version opened https://phormi.app/start, which appears in no Android source
+        and resolves to nothing — so the packaged browser's first act was to fail to load a page,
+        and it looked like a browser that could not browse."""
+        backend, app, _ = make(base=self.base)
+        app.start()
+        page = backend.page_windows()[0]
+        self.assertIsNone(page.url, "the start page must not be fetched from anywhere")
+        self.assertIsNotNone(page.html)
+        self.assertIn("A little more room to explore.", page.html)
+        self.assertIn("Quick access", page.html)
+        self.assertFalse(browser.START_PAGE.startswith("http"))
+
+    def test_no_module_in_the_package_points_at_a_domain_that_is_not_a_real_one(self) -> None:
+        """Scanned as code rather than as text.
+
+        The module that explains the dead address has to be allowed to name it, or the explanation
+        has to be deleted for the guard to pass — and then the reason is gone from the code that
+        needs it. So docstrings are blanked first and only what is left is searched.
+        """
+        for path in Path(browser.__file__).resolve().parent.glob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if not isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
+                                         ast.AsyncFunctionDef)):
+                    continue
+                body = node.body
+                if (body and isinstance(body[0], ast.Expr)
+                        and isinstance(body[0].value, ast.Constant)
+                        and isinstance(body[0].value.value, str)):
+                    body[0].value.value = ""
+            self.assertNotIn("phormi.app", ast.unparse(tree), path.name)
+
+    def test_a_page_window_is_never_given_the_bridge(self) -> None:
+        """pywebview exposes ``js_api`` to every page a window ever loads, so a window that will
+        hold somebody else's website must not have one: a remote page that could call
+        ``api.delete_selected_environment`` is not a browser."""
+        backend, app, _ = make(base=self.base)
+        app.start()
+        app.open_tab(url="https://example.com/")
+        self.assertTrue(backend.page_windows())
+        for page in backend.page_windows():
+            self.assertIsNone(page.js_api)
+        self.assertIsNotNone(backend.chrome_window().js_api)
+
+    def test_the_bar_can_bring_a_page_back_to_the_start_page(self) -> None:
+        backend, app, _ = make(base=self.base, urls=("https://example.com/",))
+        app.start()
+        page = backend.page_windows()[0]
+        outcome = app.home()
+        self.assertTrue(outcome.ok, outcome.message)
+        self.assertEqual(browser.START_PAGE, app.tabs[0].url)
+        self.assertEqual(browser.START_PAGE_LABEL, app.tabs[0].label)
+        self.assertEqual(1, len(page.html_loads))
+        self.assertIn("Quick access", page.html_loads[0])
+
+    def test_a_page_can_be_kept_and_then_appears_on_the_start_page(self) -> None:
+        backend, app, _ = make(base=self.base, urls=("https://example.com/kept",))
+        app.start()
+        outcome = app.save_quick_access()
+        self.assertTrue(outcome.ok, outcome.message)
+        self.assertEqual(("https://example.com/kept",), app.settings.quick_access)
+        # A choice, not a session: it is in the settings file outside every profile.
+        self.assertEqual(("https://example.com/kept",), settings.read(self.base).quick_access)
+        app.home()
+        self.assertIn("example.com", backend.page_windows()[0].html_loads[-1])
+
+    def test_keeping_the_same_page_twice_is_one_tile_and_not_two(self) -> None:
+        backend, app, _ = make(base=self.base, urls=("https://example.com/kept",))
+        app.start()
+        app.save_quick_access()
+        second = app.save_quick_access()
+        self.assertTrue(second.ok, second.message)
+        self.assertEqual(("https://example.com/kept",), app.settings.quick_access)
+
+    def test_the_start_page_cannot_be_kept_on_the_start_page(self) -> None:
+        backend, app, _ = make(base=self.base)
+        app.start()
+        outcome = app.save_quick_access()
+        self.assertFalse(outcome.ok)
+        self.assertIn("no page here to keep", outcome.message)
+        self.assertEqual((), app.settings.quick_access)
+
+    def test_a_private_window_leaves_nothing_on_the_start_page(self) -> None:
+        """Keeping a page is writing a preference into a file that outlives the session, which is
+        the one mark a private window promises not to leave."""
+        backend, app, _ = make(base=self.base, ghost=True, urls=("https://example.com/",))
+        app.start()
+        outcome = app.save_quick_access()
+        self.assertFalse(outcome.ok)
+        self.assertIn("does not change them", outcome.message)
+        self.assertEqual((), app.settings.quick_access)
+        self.assertEqual((), settings.read(self.base).quick_access)
+
+    def test_an_open_start_page_is_redrawn_when_the_tiles_change(self) -> None:
+        backend, app, _ = make(base=self.base, urls=("https://example.com/kept",))
+        app.start()
+        app.open_tab()                                   # a second tab, on the start page
+        start_page = backend.page_windows()[1]
+        app.activate(app.tabs[0].tab_id)
+        app.save_quick_access()
+        self.assertEqual(1, len(start_page.html_loads))
+        self.assertIn("example.com", start_page.html_loads[0])
+
+
+class WindowControlTest(unittest.TestCase):
+    """The three controls a Windows user looks for in the top corner of an application."""
+
+    def setUp(self) -> None:
+        self.base = scratch("phormi-window-")
+
+    def test_minimise_takes_the_bar_down_with_the_pages(self) -> None:
+        """The bar is a window of its own, so minimising only the page would leave a strip floating
+        over whatever the user minimised to — an application that did not minimise."""
+        backend, app, _ = make(base=self.base, urls=("https://example.com/",))
+        app.start()
+        app.open_tab(url="https://example.org/")
+        outcome = app.minimize_window()
+        self.assertTrue(outcome.ok, outcome.message)
+        self.assertEqual(["minimize"], backend.chrome_window().states)
+        for page in backend.page_windows():
+            self.assertEqual(["minimize"], page.states)
+
+    def test_maximise_grows_the_page_and_leaves_the_bar_where_it_is(self) -> None:
+        """The bar is a fixed strip — the desktop equivalent of the phone's toolbar — and
+        maximising it would cover the page it exists to drive."""
+        backend, app, _ = make(base=self.base, urls=("https://example.com/",))
+        app.start()
+        page = backend.page_windows()[0]
+        outcome = app.maximize_window()
+        self.assertTrue(outcome.ok, outcome.message)
+        self.assertEqual(["maximize"], page.states)
+        self.assertEqual([], backend.chrome_window().states)
+        self.assertTrue(app.maximized)
+
+    def test_the_same_button_gives_the_window_its_size_back(self) -> None:
+        backend, app, _ = make(base=self.base, urls=("https://example.com/",))
+        app.start()
+        page = backend.page_windows()[0]
+        app.maximize_window()
+        restored = app.maximize_window()
+        self.assertTrue(restored.ok, restored.message)
+        self.assertEqual(["maximize", "restore"], page.states)
+        self.assertFalse(app.maximized)
+
+    def test_maximise_only_ever_touches_the_page_in_front_of_the_user(self) -> None:
+        backend, app, _ = make(base=self.base, urls=("https://example.com/",))
+        app.start()
+        app.open_tab(url="https://example.org/")
+        first, second = backend.page_windows()
+        app.maximize_window()
+        self.assertEqual([], first.states)
+        self.assertEqual(["maximize"], second.states)
+
+    def test_there_is_nothing_to_maximise_when_there_is_no_page(self) -> None:
+        backend, app, _ = make(base=self.base)
+        app.start()
+        app.close_tab(app.tabs[0].tab_id)
+        outcome = app.maximize_window()
+        self.assertFalse(outcome.ok)
+        self.assertIn("no page to maximise", outcome.message)
 
 
 class DeleteTest(unittest.TestCase):
