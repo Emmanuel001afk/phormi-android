@@ -64,6 +64,7 @@ shape — a refusal is displayed exactly as it was worded.
 | `notify.py` | How a sentence reaches the user when a windowed `.exe` has no console — and how it knows when nobody is there to read one. |
 | `backend_pywebview.py` | The only module that imports `webview`. |
 | `launcher.py` | The entry point **of the `.exe` only**. A packager runs the script it is given with no parent package, so the package's own `__main__.py` cannot be that script: its relative imports would fail inside the bundle while working everywhere else. This imports the package by name and catches a failure to import it at all. |
+| `start_page.py` | The page a new tab opens onto: the phone's `activity_start_page.xml` as local markup — logo, "Phormi", "A little more room to explore.", Quick Access. Loaded as HTML, never fetched, and given no bridge, because a window that will later hold somebody else's website must not be able to reach Python from it. |
 | `__main__.py` | The entry point of `python -m phormi_desktop`: resolve the webview, decide whether the process may start, create windows, run, then forget a private directory. |
 
 Everything that decides anything is importable without a display, which is why the suite runs on a
@@ -114,7 +115,7 @@ python3 -m phormi_desktop --environment Work https://example.com
 python3 -m phormi_desktop --ghost                 # a private window, in its own process
 python3 -m phormi_desktop --capabilities          # what this system's webview can do
 python3 -m phormi_desktop --renderer wkwebview --ghost   # refuse, in WKWebView's words
-python3 -m unittest discover -s tests -t .        # 115 checks, no display needed
+python3 -m unittest discover -s tests -t .        # 129 checks, no display needed
 ```
 
 Profiles live under `%APPDATA%\Phormi\profiles\<Name>` on Windows,
@@ -158,18 +159,36 @@ to the chrome page) is verified against a recording backend in `desktop/tests/fa
 rather than against a live webview. Running the `.exe` on a real machine is still the last step,
 and it is a step a human has to take.
 
-## What is not here yet
+## What is not here, and which kind of "not" each one is
 
 Stated plainly, because a replica that quietly omits half the phone is worse than one that says
-what it omits:
+what it omits — and because "we did not write it" and "this platform cannot do it" are different
+sentences that a reader is entitled to tell apart. Nothing in the first list was dropped because it
+might not work on a desktop. Every one of them is buildable on WebView2; they are simply unwritten.
 
-- no tab groups, tab overview grid, or Quick Access shortcuts;
-- no history, bookmarks, downloads UI, or find-in-page;
-- no search suggestions — the omnibox resolves a typed query through the shared table and opens it;
-- no per-site desktop-mode toggle, no reader mode, no translate, no PDF page-position restore;
-- no multi-monitor geometry: the bar takes the primary screen;
-- no sync with the phone, and no code signing or installer — the artifact is the `.exe` and a zip;
-- no window menu, no keyboard-driven tab reordering.
+**Not written yet.** Possible, absent, and the start page names them rather than drawing buttons
+that fail when clicked: tab groups, the tab overview grid, history, bookmarks ("Saved pages"),
+downloads ("Files"), the AI assistant ("Ask"), News, find-in-page, search suggestions, per-site
+desktop-mode toggle, reader mode, translate, PDF page-position restore, a window menu, and
+keyboard-driven tab reordering. Quick Access *is* here, but it fills from pages you star rather than
+from history, because there is no history yet.
+
+**Cannot be done, and what happens instead.** Two profiles in one process: pywebview writes
+`private_mode` and `storage_path` into module state once per process, so one window is one profile —
+which is the phone's own rule, not a loss. Multi-monitor geometry: the bar takes the primary screen.
+A private session on WKWebView, MSHTML, Qt or CEF: refused in a sentence rather than approximated,
+because on those a "private" window would clear or share the data your normal browsing uses. On
+Windows with WebView2 a private window works properly, so this costs a Windows user nothing.
+
+**Needs something this repository does not have.** Code signing, and so an installer that Windows
+would not warn about: SmartScreen warns on any unsigned `.exe` from the internet, and signing needs
+a certificate. The artifact today is the `.exe` and a zip.
+
+**Not a defect, a difference.** The start page has no search box of its own. The phone needs one
+because the phone has no permanent address bar; the desktop bar is always on screen above the page.
+A second box here could only be a plain HTML form, which would send a typed `example.com` to a
+search engine instead of through `policy.resolve_navigation` — and that rule is the reason the two
+platforms answer the same question the same way. So the page says where the address bar is.
 
 ## `desktop/windows` — the C# prototype
 

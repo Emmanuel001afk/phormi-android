@@ -71,7 +71,7 @@ jobs:
     runs-on: windows-latest
     needs: desktop-rules
     # Bounded on purpose. A onefile build compresses the bundle single-threaded and the smoke stage
-    # then launches that bundle fifteen times, so this job is genuinely slow -- but "slow" has to
+    # then launches that bundle sixteen times, so this job is genuinely slow -- but "slow" has to
     # have an end. Without a ceiling a stuck PyInstaller holds a runner for the six hours GitHub
     # allows by default, which is a worse answer than a red job.
     timeout-minutes: 60

@@ -147,16 +147,41 @@ That decision then shapes the smoke test, which is the part of the build worth r
 
 ```
 PASS the binary answers --version
+PASS the binary answers --help
+PASS the bundle still contains a start page
 PASS capabilities are reported for edgechromium | gtkwebkit2 | wkwebview | mshtml | qt | cef
 PASS a private window is refused on mshtml | wkwebview | qt | cef and creates nothing
 PASS a process started to delete its own profile deletes it
 PASS the default environment survives a delete asked for by hand
 PASS a ghost directory is not a deletable environment
-smoke: ran=15 failed=0
+smoke: ran=16 of 16 failed=0
 ```
 
 Every check is an **exit code plus an effect on disk**, never printed text — a smoke test that
-greps a windowed binary's output is a smoke test that always passes.
+greps a windowed binary's output is a smoke test that always passes. "The bundle still contains a
+start page" is that rule applied to packaging: `--start-page PATH` renders the page and writes it,
+and the check reads the file, because a frozen bundle can lose a module and still answer
+`--version` from one that was already imported.
+
+### What all of this did not prove
+
+Every check above runs without opening a window, because a CI runner has no interactive desktop.
+That is a sound reason, and it left a hole exactly the size of the product: **nothing ever proved
+the browser looked like a browser.** A person running the `.exe` on a laptop found two defects in
+the first minute that fifteen smoke cases, 129 tests and 100 injections had all passed —
+
+* it opened onto `https://phormi.app/start`, a domain that appears nowhere in the Android app and
+  resolves to nothing, because the phone's start page is a *layout in the APK* and the replica had
+  invented a URL for it;
+* the bar is a frameless window, so Windows drew no title bar, and its only control was a text
+  button labelled "Close" — no minimise, no maximise, no ✕.
+
+Neither is reachable from a headless runner, and neither is a packaging failure, which is the class
+of thing the smoke stage was built to catch. They are the difference between an artifact that
+answers questions correctly and an application a person can sit down and use. Both are fixed —
+`start_page.py` renders the phone's own screen as local markup, and the bar carries `– □ ✕` — but
+the honest statement is that **the last check on this product is still a human being on a real
+machine**, and no amount of CI substitutes for it.
 
 ### The timeout that was not one
 
@@ -317,7 +342,7 @@ does the opposite — which is why the table includes `a*b~c`.
 
 `.github/workflows/desktop-exe.yml`:
 
-- **`desktop-rules` (ubuntu-latest)** — `tools/audit_desktop_exe.py`, then the 115-check desktop
+- **`desktop-rules` (ubuntu-latest)** — `tools/audit_desktop_exe.py`, then the 129-check desktop
   suite, then a negative check that `build_exe.py --skip-build` *fails* when there is no binary to
   smoke (so the smoke stage cannot silently detach from the artifact).
 - **`windows-exe` (windows-latest)** — installs pywebview + pythonnet + PyInstaller, audits again,
@@ -349,7 +374,8 @@ does not have.
 | Path | What it is |
 | --- | --- |
 | `desktop/phormi_desktop/` | the product (see `desktop/README.md` for the module table) |
-| `desktop/tests/` | 115 checks: parity, browser behaviour, layout, settings, entry point |
+| `desktop/tests/` | 129 checks: parity, browser behaviour, layout, settings, entry point |
+| `desktop/phormi_desktop/start_page.py` | the page a new tab opens onto, rendered locally |
 | `desktop/launcher.py` | the entry point of the `.exe` only — outside the package, because a packager runs its script with no parent package |
 | `desktop/PhormiDesktop.spec` | the PyInstaller build |
 | `desktop/build_exe.py` | suite → build → smoke → bundle, with the artifact's sha256 |

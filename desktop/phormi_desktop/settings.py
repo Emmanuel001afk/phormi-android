@@ -5,6 +5,7 @@ Two of them, and both are deliberately stored *outside* every profile directory,
 
 ``search_engine``   Which engine a typed query goes to.
 ``new_tabs``        Which environment new tabs open in, when the user has picked one.
+``quick_access``    The pages the user kept on the start page, in the order they kept them.
 
 Outside, for three reasons that all come from rules the phone already enforces. The phone keeps
 both in one ``SharedPreferences`` file for the whole app, so a Ghost window searches with the
@@ -40,6 +41,9 @@ class Settings:
     new_tabs: Optional[str] = None
     #: ``None`` means the default engine, not "no engine": the address bar always has one.
     search_engine: Optional[str] = None
+    #: The start page's Quick Access tiles. The user's own pages, not a list shipped with the app:
+    #: a start page that opens with somebody else's favourites is a start page about them.
+    quick_access: tuple[str, ...] = ()
 
     def engine(self) -> str:
         """The engine a typed query goes to, defaulting the way the phone defaults."""
@@ -83,9 +87,12 @@ def read(base_dir: Optional[str]) -> Settings:
         return Settings()
     new_tabs = raw.get("new_tabs")
     engine = raw.get("search_engine")
+    kept = raw.get("quick_access")
     return Settings(
         new_tabs=new_tabs if isinstance(new_tabs, str) else None,
         search_engine=engine if isinstance(engine, str) else None,
+        quick_access=(tuple(item for item in kept if isinstance(item, str))
+                      if isinstance(kept, list) else ()),
     )
 
 
@@ -102,7 +109,11 @@ def write(base_dir: Optional[str], settings: Settings, private: bool = False) ->
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             json.dumps(
-                {"new_tabs": settings.new_tabs, "search_engine": settings.search_engine},
+                {
+                    "new_tabs": settings.new_tabs,
+                    "search_engine": settings.search_engine,
+                    "quick_access": list(settings.quick_access),
+                },
                 ensure_ascii=False,
                 indent=2,
             ),

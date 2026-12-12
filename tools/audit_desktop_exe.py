@@ -294,6 +294,7 @@ persistence_source = read(PACKAGE / "persistence.py")
 notify_source = read(PACKAGE / "notify.py")
 chrome_source = read(PACKAGE / "chrome.py")
 main_source = read(PACKAGE / "__main__.py")
+start_page_source = read(PACKAGE / "start_page.py")
 
 try:
     from phormi_desktop import policy as policy_module  # noqa: E402
@@ -480,7 +481,8 @@ require(address_block, "policy.search_destination",
         "a search must go where the shared table sends it")
 for name, source in (("browser.py", browser_source), ("chrome.py", chrome_source),
                      ("session.py", session_source), ("settings.py", settings_source),
-                     ("persistence.py", persistence_source), ("__main__.py", main_source)):
+                     ("persistence.py", persistence_source), ("__main__.py", main_source),
+                     ("start_page.py", start_page_source)):
     forbid(source, "google.com/search",
            f"{name} hard-codes a search engine; the table lives in policy.py alone")
     forbid(source, "duckduckgo.com",
@@ -827,6 +829,90 @@ require_phrase(guide, "PhormiDesktop.exe", "the guide must name the artifact")
 
 status = read(ROOT / "docs/FEATURE_COMPLETION_STATUS.md")
 require_phrase(status, "## The desktop .exe", "FEATURE_COMPLETION_STATUS.md needs the desktop section")
+
+# -----------------------------------------------------------------------------------------
+# The start page and the window controls: both found by a person on a laptop, not by a check.
+# -----------------------------------------------------------------------------------------
+
+require(browser_source, "START_PAGE = start_page_module.START_PAGE",
+        "the start page must be the local marker, not a URL: the phone's start page is a layout in "
+        "the APK, and a replica that points at a domain nobody registered opens onto a dead page")
+forbid_code(browser_source, "phormi.app",
+            "no module may point at a domain that does not exist; the start page is rendered here")
+create_tab = block(browser_source, "def _create_tab")
+require(create_tab, "start_page_module.is_start_page",
+        "a tab on the start page must be recognised before anything is fetched")
+require(create_tab, "html=self._start_page_html()",
+        "the start page must be loaded as markup of our own")
+require(create_tab, "url=None if on_start else url",
+        "the start page must not be asked of a server")
+forbid_code(create_tab, "js_api",
+            "a page window must never be given the bridge: pywebview exposes js_api to every page "
+            "that window ever loads, so a remote site could call the browser's own methods")
+require(browser_source, "def load_html(self, handle: Any, markup: str) -> None: ...",
+        "the backend protocol needs a way to put a page of our own into a window")
+for method in ("minimize", "maximize", "restore"):
+    require(browser_source, f"def {method}(self, handle: Any) -> None: ...",
+            f"the backend protocol needs {method}: a frameless bar with no minimise, maximise or "
+            "close is not an application a Windows user can drive")
+require(browser_source, "def home(self)", "the bar must be able to bring a page back to the start page")
+require(browser_source, "def save_quick_access(self)",
+        "the start page's tiles must be the user's own pages, kept from the bar which has the "
+        "bridge, rather than a list of sites chosen for them")
+minimise = block(browser_source, "def minimize_window")
+require(minimise, "_every_window()",
+        "minimise must take the bar down with the pages: minimising only the page leaves a strip "
+        "floating over whatever the user minimised to")
+maximise = block(browser_source, "def maximize_window")
+require(maximise, "self.backend.restore(",
+        "the same control must give the window its size back, or maximise is a one-way door")
+
+require(start_page_source, 'SUBTITLE = "A little more room to explore."',
+        "the start page must keep the phone's own words from activity_start_page.xml")
+require(start_page_source, "chrome.css_variables()",
+        "the start page must take its colours from the one table the bar uses, so the two cannot "
+        "drift into different Phormis")
+require(start_page_source, "NOT_HERE_YET",
+        "what the phone's start page has and this one does not must be named on the page, not "
+        "drawn as a button that fails when it is clicked")
+forbid_code(start_page_source, "pywebview.api",
+            "the start page must not call the bridge: it sits in a window that will later hold "
+            "somebody else's website")
+
+require(settings_source, "quick_access: tuple[str, ...] = ()",
+        "the tiles a user keeps must survive the window that kept them")
+require(settings_source, '"quick_access": list(settings.quick_access)',
+        "the kept tiles must be written to the settings file outside every profile")
+
+for method in ("load_html", "minimize", "maximize", "restore"):
+    body = block(backend_source, f"def {method}")
+    require(body, "managed.act(",
+            f"{method} must be queued behind 'shown': pywebview wraps it in _shown_call, which "
+            "blocks for twenty seconds and then fails when the window is not up yet")
+
+require(chrome_source, 'id="window-controls"',
+        "the bar must carry the window controls where a Windows user looks for them")
+for control, call in (("minimize", "window_minimize"), ("maximize", "window_maximize"),
+                      ("home", "home_page"), ("keep", "save_quick_access")):
+    require(chrome_source, f'id="{control}"', f"the bar must draw a {control} control")
+    require(chrome_source, f"call('{call}')", f"the {control} control must reach {call}")
+
+require(main_source, "def _render_start_page(",
+        "--start-page must exist: it is how the smoke stage proves the start page survived "
+        "packaging, which a frozen bundle can lose while still answering --version")
+render = block(main_source, "def _render_start_page")
+require(render, "write_text(markup",
+        "--start-page must write to a file, not to stdout: the packaged build is windowed and has "
+        "no stdout, so a report printed there is a report nobody reads")
+require(main_source, 'if "--start-page" in arguments:',
+        "the flag must be dispatched: a renderer nobody calls is a flag that silently opens a "
+        "window on a CI runner instead of writing a file")
+require(smoke_block, "the bundle still contains a start page",
+        "the smoke stage must prove the start page is in the bundle, by reading a file the binary "
+        "wrote rather than by reading anything it printed")
+require(guide, "What all of this did not prove",
+        "the guide must say plainly that no check opens a window, and that the two defects a person "
+        "found on a laptop were invisible to all of them")
 
 if errors:
     print("PHORMI DESKTOP EXE AUDIT: FAIL")
