@@ -115,7 +115,7 @@ python3 -m phormi_desktop --environment Work https://example.com
 python3 -m phormi_desktop --ghost                 # a private window, in its own process
 python3 -m phormi_desktop --capabilities          # what this system's webview can do
 python3 -m phormi_desktop --renderer wkwebview --ghost   # refuse, in WKWebView's words
-python3 -m unittest discover -s tests -t .        # 129 checks, no display needed
+python3 -m unittest discover -s tests -t .        # 147 checks, no display needed
 ```
 
 Profiles live under `%APPDATA%\Phormi\profiles\<Name>` on Windows,
@@ -159,6 +159,40 @@ to the chrome page) is verified against a recording backend in `desktop/tests/fa
 rather than against a live webview. Running the `.exe` on a real machine is still the last step,
 and it is a step a human has to take.
 
+## Installing it on Windows
+
+```sh
+cd desktop
+python3 build_installer.py --skip-smoke    # compile PhormiDesktop-Setup.exe with Inno Setup
+python3 build_installer.py --skip-compile  # install it, use it, uninstall it, and check each
+```
+
+The installer is `desktop/installer/PhormiDesktop.iss`, compiled by Inno Setup, which the Windows
+runner image already carries. It needs `dist/PhormiDesktop.exe` from the build above, and Microsoft's
+WebView2 bootstrapper at `desktop/installer/WebView2/MicrosoftEdgeWebview2Setup.exe` — the workflow
+downloads that and checks its signature, and `.gitignore` keeps it out of the repository because it
+is Microsoft's file and not ours.
+
+What it does on the machine it runs on:
+
+- installs **per-user**, into `%LOCALAPPDATA%\Programs\Phormi`, so it asks for no administrator.
+  Anyone who wants it in Program Files for every account is offered that choice instead.
+- puts **Phormi** in the Start Menu, with the uninstall beside it, and offers a desktop shortcut.
+- appears in Windows' list of installed applications with a name, a version, a publisher and the
+  product's own icon — the version being the one `phormi_desktop/version.py` states, which is also
+  the one the program answers `--version` with, so the three cannot disagree.
+- runs Microsoft's WebView2 bootstrapper **only** if this machine has no WebView2 runtime, and waits
+  for it, so the installer never reports success while the renderer is still arriving. That needs
+  network access on the installing machine; Phormi carries no engine of its own, and this is what
+  that costs at install time.
+- refuses to run on Windows 7 or 8, where Microsoft ended WebView2 support and there would be
+  nothing to render with.
+- leaves `%APPDATA%\Phormi` alone when it uninstalls. That folder is your environments, your saved
+  pages and your settings; an uninstaller that takes them has deleted something nobody asked it to.
+
+It is **unsigned**, so SmartScreen will warn. That is the absence of a certificate and not a
+statement about the program.
+
 ## What is not here, and which kind of "not" each one is
 
 Stated plainly, because a replica that quietly omits half the phone is worse than one that says
@@ -180,9 +214,11 @@ A private session on WKWebView, MSHTML, Qt or CEF: refused in a sentence rather 
 because on those a "private" window would clear or share the data your normal browsing uses. On
 Windows with WebView2 a private window works properly, so this costs a Windows user nothing.
 
-**Needs something this repository does not have.** Code signing, and so an installer that Windows
-would not warn about: SmartScreen warns on any unsigned `.exe` from the internet, and signing needs
-a certificate. The artifact today is the `.exe` and a zip.
+**Needs something this repository does not have.** Code signing. There *is* an installer —
+`PhormiDesktop-Setup.exe`, above — and it installs per-user, appears in the Start Menu and in
+Windows' installed applications, and uninstalls without touching your data. What it cannot be is
+signed: SmartScreen warns on any unsigned `.exe` from the internet, and signing needs a certificate
+this repository does not have. The published files are the installer, the `.exe` and a zip.
 
 **Not a defect, a difference.** The start page has no search box of its own. The phone needs one
 because the phone has no permanent address bar; the desktop bar is always on screen above the page.

@@ -146,11 +146,152 @@ jobs:
       - name: Bundle the artifact
         timeout-minutes: 10
         run: python desktop/build_exe.py --skip-tests --skip-build --skip-smoke --zip
-      - name: Publish the binary
+      - name: Fetch the WebView2 bootstrapper
+        # The installer carries Microsoft's Evergreen bootstrapper, so a machine with no WebView2
+        # runtime gets one instead of getting a browser that cannot draw a page. The URL is the one
+        # Microsoft publishes for it, and nothing here trusts that on the strength of the URL being
+        # written in this file: what arrives is checked before anything is built with it. A valid
+        # Authenticode signature, from Microsoft, on a real PE image, too small to be the offline
+        # runtime and too large to be an error page.
+        timeout-minutes: 10
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $folder = 'desktop/installer/WebView2'
+          New-Item -ItemType Directory -Force -Path $folder | Out-Null
+          $file = Join-Path $folder 'MicrosoftEdgeWebview2Setup.exe'
+          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $file
+          $size = (Get-Item $file).Length
+          $signature = Get-AuthenticodeSignature $file
+          $signer = "$($signature.SignerCertificate.Subject)"
+          $header = [System.IO.File]::ReadAllBytes($file)[0..1]
+          Write-Output "bootstrapper: $size bytes, signature $($signature.Status), signer $signer"
+          $problems = @()
+          if ($signature.Status -ne 'Valid') { $problems += "its signature is $($signature.Status), not Valid" }
+          if ($signer -notmatch 'Microsoft') { $problems += "it is signed by $signer rather than by Microsoft" }
+          if ($header[0] -ne 77 -or $header[1] -ne 90) { $problems += 'it does not start with the two bytes of a Windows executable' }
+          if ($size -lt 500000) { $problems += "$size bytes is too small to be the bootstrapper and is probably an error page" }
+          if ($size -gt 20000000) { $problems += "$size bytes is the offline runtime rather than the bootstrapper that fetches it" }
+          if ($problems.Count -gt 0) {
+            Write-Output "::error title=WebView2 bootstrapper::$($problems -join '; ')"
+            exit 1
+          }
+          $digest = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+          Write-Output "::notice::the WebView2 bootstrapper is Microsoft's own signed file, $size bytes, sha256 $($digest.Substring(0,16))"
+      - name: Compile the installer
+        # Separate from the step that uses it, so a compile that hangs is distinguishable from an
+        # install that hangs by the step timings alone.
+        timeout-minutes: 20
+        run: python desktop/build_installer.py --skip-smoke
+      - name: Install it, use it and uninstall it
+        # The checks that separate a product from an artifact: a Start Menu entry a person can click,
+        # an entry in Windows' installed applications carrying a version and a publisher, a program
+        # that answers for itself once installed, an uninstaller that removes all of it, and the
+        # user's own environments still on the disk afterwards.
+        # Above the sum of the budgets inside it -- a 10-minute install, a 5-minute uninstall and
+        # three 2-minute questions -- so the internal bounds are the ones that fire.
+        timeout-minutes: 40
+        run: python desktop/build_installer.py --skip-compile
+      - name: Publish the binary and the installer
         uses: actions/upload-artifact@v4
         with:
           name: PhormiDesktop-windows
           path: |
             desktop/dist/PhormiDesktop.exe
+            desktop/dist/PhormiDesktop-Setup.exe
             desktop/dist/PhormiDesktop-windows.zip
           if-no-files-found: error
+
+  # The installer as something a person can download without an account. An Actions artifact is
+  # behind a login and expires, which is right for proving a build and useless for handing somebody
+  # the product. Main only: a pull request produces an artifact to be checked, not a release to be
+  # installed on a laptop.
+  publish-installer:
+    name: Publish the installer as a release
+    runs-on: ubuntu-latest
+    needs: windows-exe
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    permissions:
+      contents: write
+    timeout-minutes: 20
+    steps:
+      - name: Checkout committed source
+        uses: actions/checkout@v6
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download what the Windows runner built
+        uses: actions/download-artifact@v4
+        with:
+          name: PhormiDesktop-windows
+          path: built
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for file in built/PhormiDesktop-Setup.exe built/PhormiDesktop-windows.zip built/PhormiDesktop.exe; do
+            if [ ! -f "$file" ]; then
+              echo "::error title=Release::$file is not in the artifact, so there is nothing to publish"
+              missing=1
+            fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+
+          version=$(cd desktop && python3 -c 'from phormi_desktop.version import VERSION; print(VERSION)')
+          short=${GITHUB_SHA::7}
+          built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          ( cd built && sha256sum PhormiDesktop-Setup.exe PhormiDesktop-windows.zip PhormiDesktop.exe ) \
+            > PhormiDesktop-checksums.txt
+          cat PhormiDesktop-checksums.txt
+
+          # One rolling release rather than one per commit, because the version is the product's and
+          # not the build's: a hundred commits at version 1.0.0 are a hundred releases named the same
+          # thing. The notes carry the commit, so what is installed can always be traced back.
+          cat > notes.md <<NOTES
+          Phormi for Windows, version $version, built from commit \`$short\` at $built_at.
+
+          **PhormiDesktop-Setup.exe** is the installer. It installs per-user, so it asks for no
+          administrator, and it puts Phormi in the Start Menu and in Windows' list of installed
+          applications with an uninstaller beside it. **PhormiDesktop-windows.zip** is the same
+          program without any of that, for a machine where installing is not wanted.
+
+          What it needs:
+
+          - Windows 10 or later. The installer refuses earlier versions rather than installing a
+            window that cannot draw.
+          - The WebView2 runtime, which is what renders every page. Windows 11 has it and an
+            up-to-date Windows 10 has it; a machine that does not gets it during the install, which
+            needs network access. Phormi carries no browser engine of its own -- it renders through
+            the operating system's webview, the same way the phone app renders through Android
+            WebView.
+
+          What is known about it:
+
+          - It is **unsigned**. SmartScreen will warn, because signing needs a certificate this
+            repository does not have. That warning is about the absence of a signature and not about
+            anything the program does.
+          - The build was checked on a Windows runner, not on a laptop: the packaged program
+            answered every smoke check the build planned, and the installer was really installed,
+            listed by Windows, run and uninstalled there. The counts are in the build that produced
+            these files: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.
+            Neither kind of check can prove what a real desktop looks like, and the list of what is
+            not built yet is in \`desktop/README.md\`.
+
+          \`PhormiDesktop-checksums.txt\` holds the SHA-256 of each file.
+          NOTES
+
+          if gh release view desktop-latest >/dev/null 2>&1; then
+            gh release upload desktop-latest \
+              built/PhormiDesktop-Setup.exe built/PhormiDesktop-windows.zip \
+              PhormiDesktop-checksums.txt --clobber
+            gh release edit desktop-latest --title "Phormi for Windows $version" --notes-file notes.md
+            echo "::notice::updated the desktop-latest release with the installer built from $short"
+          else
+            gh release create desktop-latest \
+              built/PhormiDesktop-Setup.exe built/PhormiDesktop-windows.zip \
+              PhormiDesktop-checksums.txt \
+              --title "Phormi for Windows $version" --notes-file notes.md --target "$GITHUB_SHA"
+            echo "::notice::published the desktop-latest release with the installer built from $short"
+          fi

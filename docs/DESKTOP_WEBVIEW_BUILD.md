@@ -351,19 +351,27 @@ does the opposite — which is why the table includes `a*b~c`.
 
 `.github/workflows/desktop-exe.yml`:
 
-- **`desktop-rules` (ubuntu-latest)** — `tools/audit_desktop_exe.py`, then the 129-check desktop
+- **`desktop-rules` (ubuntu-latest)** — `tools/audit_desktop_exe.py`, then the 147-check desktop
   suite, then a negative check that `build_exe.py --skip-build` *fails* when there is no binary to
   smoke (so the smoke stage cannot silently detach from the artifact).
 - **`windows-exe` (windows-latest)** — installs pywebview + pythonnet + PyInstaller, audits again,
-  reports the runner's WebView2 runtime version, then runs **four separate steps** — suite, build,
-  smoke, bundle — each with its own `timeout-minutes`, and publishes `PhormiDesktop-windows` (the
-  `.exe` plus a zip with a README). Four steps rather than one command is a diagnostic choice: when
+  reports the runner's WebView2 runtime version, then runs the suite, the build, the smoke and the
+  bundle as **separate steps**, then three more for the installer — fetch the WebView2 bootstrapper,
+  compile, install and uninstall — each with its own `timeout-minutes`, and publishes
+  `PhormiDesktop-windows` (the `.exe`, `PhormiDesktop-Setup.exe` and a zip with a README). Separate
+  steps rather than one command is a diagnostic choice: when
   a stage hangs, per-step start and end times name it, and those are readable from the API even when
   the log archive host is not — which is how the six-hour hang above was diagnosed. Every job is
   bounded too, because the alternative ceiling is GitHub's six hours, and in-progress runs are
   cancelled, because each commit on a branch supersedes the last and a superseded artifact is one
   nobody downloads. It builds `main` on push and everything else through its pull request, so a
   commit is built once rather than twice.
+- **`publish-installer` (ubuntu-latest, main only)** — downloads the artifact and publishes it as a
+  GitHub Release, so the installer can be had without logging in to Actions. An artifact is behind a
+  login and expires; that is right for proving a build and useless for handing somebody a product.
+  One rolling release rather than one per commit, because the version is the product's and not the
+  build's, and the notes carry the commit so what somebody installed can be traced back. The release
+  carries `PhormiDesktop-Setup.exe`, the portable zip and `PhormiDesktop-checksums.txt`.
 - **`code-quality.yml`** — runs the same audit alongside the other eleven, and runs
   `PhormiDesktopParityTest` inside `testDebugUnitTest`, which is the Android side of the contract.
 
@@ -374,24 +382,47 @@ against a recording backend (`desktop/tests/fake_backend.py`) that asserts what 
 the OS to do, and the packaged binary is verified by behaviour that needs no display. Running
 `PhormiDesktop.exe` on a real machine remains the last step, and it is a human step.
 
-Also honest about the artifact: it is unsigned and there is no installer. Windows SmartScreen will
-warn about an unsigned `.exe` from the internet; code signing needs a certificate this repository
-does not have.
+### What the installer stage proves, and what it still cannot
+
+Three steps, after the binary is smoked: fetch Microsoft's WebView2 bootstrapper, compile
+`desktop/installer/PhormiDesktop.iss` with Inno Setup, then install it, use it and uninstall it. The
+bootstrapper is downloaded from the URL Microsoft publishes for it and then checked rather than
+trusted — a valid Authenticode signature, from Microsoft, on a real PE image, too small to be the
+offline runtime and too large to be an error page — because a URL written in this repository is not a
+reason to believe what came back from it.
+
+The install stage runs the installer silently on the runner and asserts eleven things: that it
+exits 0; that the program lands in the account's own programs folder, which is also the proof that
+no administrator was needed; that the Start Menu has an entry a person can click; that Windows lists
+the product among its installed applications with a version equal to the one the program reports and
+a publisher beside it; that the installed program answers `--version`; that the installer is not so
+large that it can be carrying a browser engine; that the uninstaller removes the program, the Start
+Menu entry and the entry in Windows' list; and that a file written into `%APPDATA%\Phormi` before
+the install is still there afterwards. That last one is the reason the check exists at all — an
+uninstaller that takes the user's environments with it has not uninstalled anything.
+
+Still honest about what none of this is: the installer is **unsigned**, so SmartScreen will warn,
+because signing needs a certificate this repository does not have. And a runner is not a laptop — it
+has no interactive desktop, no person, and a WebView2 runtime that was already there, so the branch
+that fetches one is compiled and carried but never exercised by CI.
 
 ## 6. Where things live
 
 | Path | What it is |
 | --- | --- |
 | `desktop/phormi_desktop/` | the product (see `desktop/README.md` for the module table) |
-| `desktop/tests/` | 129 checks: parity, browser behaviour, layout, settings, entry point |
+| `desktop/tests/` | 147 checks: parity, browser behaviour, layout, settings, entry point, the installer's locations and its honesty when it cannot run |
 | `desktop/phormi_desktop/start_page.py` | the page a new tab opens onto, rendered locally |
 | `desktop/launcher.py` | the entry point of the `.exe` only — outside the package, because a packager runs its script with no parent package |
 | `desktop/PhormiDesktop.spec` | the PyInstaller build |
 | `desktop/build_exe.py` | suite → build → smoke → bundle, with the artifact's sha256 |
+| `desktop/build_installer.py` | compile the installer, then install, use and uninstall it, asserting each |
+| `desktop/installer/PhormiDesktop.iss` | the Inno Setup script: per-user, Start Menu, WebView2 if absent, no `[UninstallDelete]` |
+| `desktop/installer/find_installed_app.ps1` | asks Windows whether the product is in its installed-applications list |
 | `desktop/assets/phormi.ico` | the `.exe` icon, generated from the shipping launcher PNG |
 | `desktop/assets/phormi.png` | the 256 px source that `.ico` was made from, kept so the icon can be regenerated |
 | `tools/policy_vectors/` | the generated contract |
 | `tools/audit_desktop_exe.py` | the guardrails, including semantic checks that import the package |
-| `tools/teeth_desktop_exe.py` | 56 defects injected on purpose, to prove those guardrails bite. Edits the tree, so no workflow runs it, and it refuses to start against a tree that is already red |
+| `tools/teeth_desktop_exe.py` | 139 defects injected on purpose, to prove those guardrails bite. Edits the tree, so no workflow runs it, and it refuses to start against a tree that is already red |
 | `.github/workflows/desktop-exe.yml` | the build |
 | `desktop/windows/Phormi.Desktop/` | the earlier C# + WebView2 prototype, kept as the Windows-native reference |

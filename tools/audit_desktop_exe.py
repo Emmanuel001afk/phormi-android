@@ -874,7 +874,10 @@ else:
     require(workflow, "if-no-files-found: error",
             "a build that produced no binary must fail the job rather than publish nothing")
     require(workflow, "PhormiDesktop", "the published artifact must be named for the product")
-    require(workflow, "pull_request", "the workflow must gate pull requests")
+    require(workflow, "pull_request:\n    branches: [ main ]",
+            "the workflow must gate pull requests with a trigger of its own: the string appears in a "
+            "release job's condition too, so asking only whether it appears somewhere is asking "
+            "nothing, and a workflow with no pull-request trigger finds every defect on main")
     require(workflow, "audit_desktop_exe.py", "the workflow must run this audit")
 
 quality = read(WORKFLOWS / "code-quality.yml")
@@ -1005,6 +1008,275 @@ require(smoke_block, "the bundle still contains a start page",
 require(guide, "What all of this did not prove",
         "the guide must say plainly that no check opens a window, and that the two defects a person "
         "found on a laptop were invisible to all of them")
+
+# -----------------------------------------------------------------------------------------
+# The installer: the difference between an artifact somebody has to fetch and an application
+# that is installed on a laptop.
+# -----------------------------------------------------------------------------------------
+
+installer_script = DESKTOP / "installer" / "PhormiDesktop.iss"
+entry_finder = DESKTOP / "installer" / "find_installed_app.ps1"
+builder_path = DESKTOP / "build_installer.py"
+builder = read(builder_path) if builder_path.is_file() else ""
+desktop_workflow = read(WORKFLOWS / "desktop-exe.yml")
+
+if not installer_script.is_file():
+    errors.append("desktop/installer/PhormiDesktop.iss is missing, so nothing produces an installer "
+                  "and the only Windows file this repository makes is one a person has to fetch from "
+                  "behind a login and run from a folder they chose")
+else:
+    script = read(installer_script)
+    # Comments come out before anything is forbidden. The script explains the absence of
+    # [UninstallDelete] in a comment, and a guard that matched its own explanation would fail the
+    # file for saying why it is right -- so the explanation would get deleted to satisfy the guard.
+    directives = "\n".join(line for line in script.splitlines()
+                           if not line.lstrip().startswith(";"))
+    # Every pin below is on `directives`, not on `script`, and the reason is that a comment
+    # explaining a directive has to quote it. Pinning the whole file let the script's own header --
+    # which says why PrivilegesRequired is lowest and why MinVersion is 10.0 -- satisfy both pins
+    # after the directives themselves had been changed, and two injected defects walked straight
+    # through. A rule has to be pinned where it is a rule. The [Code] section keeps `script`, since
+    # Pascal comments start with // and are not stripped here, and nothing in it is a directive.
+    require(directives, "PrivilegesRequired=lowest",
+            "the installer must ask for no administrator: a browser only an administrator can "
+            "install is not installed by whoever is sitting at the laptop")
+    require(directives, "PrivilegesRequiredOverridesAllowed=dialog",
+            "anyone who does want it in Program Files for every account on the machine must be able "
+            "to choose that rather than have the choice made for them")
+    require(directives, "DefaultDirName={autopf}",
+            "the install folder has to be the one Inno resolves from the privileges it was given, so "
+            "a per-user install lands in the account and a per-machine one in Program Files")
+    require(directives, 'Name: "{autoprograms}\\{#MyAppName}"',
+            "there must be a Start Menu entry: it is where a person looks for a program they "
+            "installed, and a program with no entry there is one they have to remember a path to")
+    require(directives, "{cm:UninstallProgram",
+            "the Start Menu folder must also offer the uninstall, which is where a person who does "
+            "not know about Settings looks for it")
+    require(directives, "{autodesktop}",
+            "a desktop shortcut must be offered: a browser nobody can find on the desktop is one "
+            "they will open from a folder again")
+    require(directives, "UninstallDisplayName=",
+            "the installed-applications list must show a name rather than an identifier")
+    require(directives, "UninstallDisplayIcon={app}",
+            "the installed-applications list must show this product's own icon")
+    require(directives, "SetupIconFile=..\\assets\\phormi.ico",
+            "the installer itself must carry the app icon")
+    require(directives, "MinVersion=10.0",
+            "Microsoft ended WebView2 support for Windows 7 and 8, so on those there is no renderer "
+            "to use: refusing at the installer is the honest place to refuse, and installing anyway "
+            "would install a window that cannot draw")
+    require(directives, "SetupLogging=yes",
+            "an install that fails on somebody's laptop has to be explainable from a file they can "
+            "send, and the log is off by default")
+    require(directives, "#ifndef AppVersion",
+            "the script must refuse to compile with no version given to it, rather than fall back to "
+            "one written where it can go stale")
+    require(directives, "#error AppVersion must be passed as /DAppVersion=",
+            "the version must come from the build, which reads the module the packaged program "
+            "answers --version from: a version written by hand in the script is a version that can "
+            "disagree with the program inside it and with the uninstall entry")
+    require(directives, "AppVersion={#AppVersion}",
+            "the version shown in the installed-applications list must be the one the build gave")
+    require(directives, "VersionInfoVersion={#AppVersion}",
+            "the installer file's own version resource must agree with the version it installs, "
+            "because that is what a person reads in the file's properties before running it")
+    identifier = re.search(r'(?m)^APP_ID = "(\{[0-9A-F-]+\})"$', builder)
+    if not identifier:
+        errors.append("build_installer.py no longer states the installer's identifier, so nothing "
+                      "can check that the script and the stage agree on it")
+    else:
+        require(directives, "AppId={{" + identifier.group(1)[1:],
+                "the installer's identifier must be the one the build stage expects: two identifiers "
+                "is two installations side by side, and an upgrade then installs a third")
+    carried = [line for line in directives.splitlines()
+               if "MicrosoftEdgeWebview2Setup.exe" in line and "Source:" in line]
+    if len(carried) != 1:
+        errors.append(f"the installer carries the WebView2 bootstrapper {len(carried)} times in "
+                      "[Files]; it has to be exactly once, and unconditionally")
+    else:
+        forbid(carried[0], "Check:",
+               "the bootstrapper must not be carried conditionally: an installer compiled without it "
+               "installs a browser that cannot draw a page on a machine with no runtime, and the "
+               "compile has to fail instead")
+    require(directives, 'Source: "..\\dist\\{#MyAppExeName}"',
+            "the installer installs the program the build stage produced, from where it put it")
+    require(directives, "Check: WebView2IsMissing",
+            "the bootstrapper must run only when the runtime is genuinely absent, or every install "
+            "fetches a runtime the machine already has")
+    require(directives, "waituntilterminated",
+            "the installer must not report success while the renderer is still being fetched: that "
+            "hands somebody a window that draws nothing, which is the failure this browser was "
+            "reported for")
+    require(directives, "skipifsilent",
+            "a silent install must not launch the browser afterwards; on a runner with no desktop "
+            "that is a window nobody closes")
+    forbid(directives, "[UninstallDelete]",
+           "the uninstaller must not be given anything to delete beyond the program: the user's "
+           "environments and settings live in %APPDATA%\\Phormi, and an uninstaller that takes them "
+           "has deleted something nobody asked it to delete")
+    forbid(directives, "Type: filesandordirs",
+           "no uninstall rule may remove a folder tree: this product writes the user's environments "
+           "outside its own install folder and they have to survive it")
+    require(script, "WOW6432Node\\Microsoft\\EdgeUpdate\\Clients",
+            "the runtime is registered machine-wide under the 32-bit view, and reading only the "
+            "64-bit one is how an installer comes to fetch a runtime that is already there")
+    require(script, "RegQueryStringValue(HKCU",
+            "the runtime is also registered per-user, and a machine where only that is true must not "
+            "be told it has no renderer")
+    require(script, "SuppressibleMsgBox",
+            "a machine with no WebView2 after the attempt has to be told, in words that say what is "
+            "missing and that nothing else is")
+    forbid_re(script, r"(?<!Suppressible)MsgBox\(",
+              "an ordinary MsgBox puts a dialog in front of a silent install, where nobody is there "
+              "to dismiss it")
+
+if not entry_finder.is_file():
+    errors.append("desktop/installer/find_installed_app.ps1 is missing, so nothing can ask Windows "
+                  "whether this product is installed, and the installer smoke cannot check the one "
+                  "claim that makes it an application rather than a copied file")
+else:
+    finder = read(entry_finder)
+    if "HKCU:" not in finder or "HKLM:" not in finder:
+        errors.append("the installed-entry reader must read both the account's list and the "
+                      "machine's, because which one holds the entry depends on the privileges the "
+                      "installer was given")
+    elif finder.index("HKCU:") > finder.index("HKLM:"):
+        errors.append("the installed-entry reader looks at the machine before the account: this "
+                      "installer registers itself per-user, so that is the list to read first")
+    require(finder, "exit 0",
+            "not being listed is an answer rather than an error, and the caller decides whether that "
+            "answer is a failure")
+
+if not builder:
+    errors.append("desktop/build_installer.py is missing, so nothing compiles the installer or "
+                  "proves that it installs anything")
+else:
+    launch_frame = block(builder, "def launch(")
+    require(launch_frame, "except OSError as problem:",
+            "handing a bounded runner a program that is not installed raises out of Popen, and a "
+            "stage that dies on a traceback reports no verdict at all")
+    require(launch_frame, "return 127",
+            "a program that could not be started has to come back as a failure code rather than as "
+            "an exception the caller did not expect")
+    forbid_code(builder, "capture_output",
+                "build_installer.py must not capture output through a pipe: a bounded child killed "
+                "while a grandchild holds the write end drains that pipe with no timeout at all, "
+                "which is how this build once held a Windows runner for six hours")
+    forbid_code(builder, "subprocess.PIPE",
+                "build_installer.py must not capture output through a pipe, for the same reason it "
+                "must not use capture_output")
+    require(builder, "from build_exe import",
+            "the installer stage must use the bounded runner and the annotation channel the .exe "
+            "build already has, rather than grow a second copy of them that can drift")
+    smoke_frame = block(builder, "def install_smoke(")
+    require(smoke_frame, "environ: Optional[dict]",
+            "the smoke has to take the environment it works in: the folders are chosen by the "
+            "environment, and a check that can only run against the real one cannot be checked at "
+            "all on a machine that is not Windows")
+    require(smoke_frame, "asked += 1",
+            "every planned check has to be asked, and counted as asked")
+    for claim in ("the installer runs silently and says it succeeded",
+                  "the program is installed per-user, where no administrator was needed",
+                  "the Start Menu has an entry a person can click",
+                  "Windows lists it as an installed application",
+                  "the installed program answers for itself",
+                  "the installer carries no browser engine of its own",
+                  "the uninstaller removes the program",
+                  "the program is gone afterwards",
+                  "the Start Menu entry is gone afterwards",
+                  "Windows stops listing it as an installed application",
+                  "the user's own environments survived all of it"):
+        require(smoke_frame, claim, f"the installer smoke must still check that {claim}")
+    require(smoke_frame, 'entry.get("version") != VERSION',
+            "the version Windows lists has to be the version the program reports, and both have to "
+            "come from one file")
+    require(smoke_frame, "NO_BUNDLED_ENGINE_CEILING",
+            "the size of the installer is the check that it carries no engine of its own")
+    require(smoke_frame, "sentinel.write_text",
+            "the claim that the user's data survived has to be checked against something written "
+            "before the install, not against a folder that merely exists afterwards")
+    ceiling = re.search(r"(?m)^NO_BUNDLED_ENGINE_CEILING = (\d+) \* 1024 \* 1024$", builder)
+    if not ceiling:
+        errors.append("the ceiling on the installer's size is no longer a stated number of "
+                      "megabytes, so nothing can tell whether it still means anything")
+    elif not 20 < int(ceiling.group(1)) < 150:
+        errors.append(f"the installer's size ceiling is {ceiling.group(1)} MiB, which is either "
+                      "below what this product is or above what a bundled engine would be, and in "
+                      "both cases it proves nothing")
+    compile_frame = block(builder, "def compile_installer(")
+    require(compile_frame, 'os.name != "nt"',
+            "compiling an Inno Setup installer anywhere else is impossible, and the stage has to say "
+            "so rather than report a compile it did not do")
+    require(compile_frame, "the WebView2 bootstrapper",
+            "the bootstrapper must be a required input: compiling without it would produce an "
+            "installer that can leave the product unable to draw a page")
+    require(compile_frame, "Inno Setup did not compile the installer",
+            "a failed compile must name itself in an annotation and carry the last of what the "
+            "compiler said, because the log is not always reachable from where it is read")
+    require(compile_frame, "reported success but",
+            "a compiler that exits 0 without producing the file it was asked for is a disagreement "
+            "about where the installer lands, and has to be reported as one")
+    require(compile_frame, r'"/DAppVersion=',
+            "the compile must hand the version to the compiler rather than let the script invent one")
+    main_frame = block(builder, "def main(")
+    require(main_frame, "if smoked < planned:",
+            "the installer stage must never be able to report success having asked fewer checks than "
+            "it planned")
+    require(main_frame, "cannot be checked on",
+            "on a machine that cannot install anything the stage has to refuse, because a report of "
+            "zero checks passed reads as a proof that was never attempted")
+
+require(desktop_workflow, "Get-AuthenticodeSignature",
+        "the WebView2 bootstrapper is downloaded from a URL, and what arrives has to be checked "
+        "before anything is built with it")
+require(desktop_workflow, "$signature.Status -ne 'Valid'",
+        "a bootstrapper whose signature is not valid must stop the build")
+require(desktop_workflow, "$signer -notmatch 'Microsoft'",
+        "a bootstrapper signed by anybody other than Microsoft must stop the build: the URL being "
+        "written in this repository is not a reason to trust what it returned")
+require(desktop_workflow, "build_installer.py --skip-smoke",
+        "compiling the installer must be its own step, so a compile that hangs is distinguishable "
+        "from an install that hangs by the step timings alone")
+require(desktop_workflow, "build_installer.py --skip-compile",
+        "installing, using and uninstalling must be their own step, for the same reason")
+require(desktop_workflow, "desktop/dist/PhormiDesktop-Setup.exe",
+        "the installer must be in the published artifact: an installer nobody can download is not a "
+        "product anybody can install")
+require(desktop_workflow, "publish-installer:",
+        "there must be a job that publishes a release, because an Actions artifact is behind a login "
+        "and expires, which is right for proving a build and useless for handing somebody a product")
+release_job = desktop_workflow.split("publish-installer:", 1)[1]
+require(release_job, "if: github.ref == 'refs/heads/main'",
+        "a release is published from main only: a pull request produces an artifact to be checked, "
+        "not something to install on a laptop")
+require(release_job, "github.event_name != 'pull_request'",
+        "the release job must not run for a pull request, whatever else triggered it")
+require(release_job, "contents: write",
+        "publishing a release needs write permission, and this workflow's own default is read")
+require(release_job, "gh release create desktop-latest",
+        "the first publish has to create the release; a job that can only update one never publishes "
+        "anything at all")
+require(release_job, "--clobber",
+        "an existing release has to be updated rather than fail the publish")
+require(release_job, "sha256sum",
+        "the checksums have to be computed from the files that are actually published, not restated "
+        "from the build log")
+require(release_job, "PhormiDesktop-checksums.txt",
+        "the release must carry the SHA-256 of what it publishes, so a download from it can be "
+        "checked by whoever downloaded it")
+require(release_job, "**unsigned**",
+        "the release notes must say the installer is unsigned and why, because the first thing "
+        "anybody installing it meets is SmartScreen saying exactly that")
+
+ignore_file = ROOT / ".gitignore"
+if not ignore_file.is_file():
+    errors.append("there is no .gitignore, so the WebView2 bootstrapper the build downloads can be "
+                  "committed: it is Microsoft's file and it does not belong in this history")
+else:
+    require(read(ignore_file), "desktop/installer/WebView2/",
+            "the bootstrapper the build downloads must be ignored: committing a third party's binary "
+            "puts it in the history permanently, and it is fetchable and signed anyway")
+
 
 if errors:
     print("PHORMI DESKTOP EXE AUDIT: FAIL")

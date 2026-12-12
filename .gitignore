@@ -10,3 +10,7 @@ __pycache__/
 desktop/dist/
 desktop/build/
 desktop/*.egg-info/
+
+# Microsoft's WebView2 bootstrapper, fetched by the build and signed by them. It is theirs, it is
+# downloadable, and committing it would put a third party's binary in this repository's history.
+desktop/installer/WebView2/
