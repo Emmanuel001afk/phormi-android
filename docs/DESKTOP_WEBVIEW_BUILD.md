@@ -163,6 +163,15 @@ start page" is that rule applied to packaging: `--start-page PATH` renders the p
 and the check reads the file, because a frozen bundle can lose a module and still answer
 `--version` from one that was already imported.
 
+One failure is still unexplained, and is written down as such. The Windows job once failed at "Run
+the desktop suite" saying only `exit code 1`, while the same suite passed on ubuntu minutes earlier.
+The stage now annotates its verdict and names its failing tests, and it states the child's encoding
+as UTF-8 rather than inheriting cp1252 — the suite carries a search vector with an emoji in it, and
+a child left to the locale can die encoding its own report. The next run passed and the encoding is
+the only behavioural change between them, **but the suite also passes here with its output forced to
+cp1252**, so the write that died on that runner has not been reproduced. Naming a cause this
+document cannot support would be exactly the kind of confident sentence the rest of it avoids.
+
 ### What all of this did not prove
 
 Every check above runs without opening a window, because a CI runner has no interactive desktop.
