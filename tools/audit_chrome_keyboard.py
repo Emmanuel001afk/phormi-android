@@ -38,6 +38,7 @@ service = read(SRC / "PhormiKeyboardServiceV2.kt")
 resize = read(SRC / "PhormiKeyboardResizeOverlay.kt")
 prefs = read(SRC / "PhormiKeyboardPreferences.kt")
 settings = read(SRC / "PhormiBrowserSettingsActivity.kt")
+browser_prefs = read(SRC / "PhormiBrowserPreferences.kt")
 kbsettings = read(SRC / "PhormiKeyboardSettingsActivity.kt")
 
 for token in ("PhormiBrowserChrome.resolve", "currentChromeState", "btn_top_back", "btn_top_forward"):
@@ -189,8 +190,14 @@ if "PhormiTabMemoryPolicy.DEFAULT_GRACE_MILLIS" not in main:
     errors.append("tab memory budget must honour the recently-used grace window")
 if "PhormiDesktopMode.reflowScript()" not in main:
     errors.append("rotation must reflow pages instead of reloading them")
-if "SCREEN_ORIENTATION_FULL_SENSOR" not in main:
-    errors.append("fullscreen video must follow the device sensor")
+if "fullscreenSensorRotation(this@MainActivity)" not in main or "FULLSCREEN_SENSOR_ROTATION" not in settings:
+    errors.append("fullscreen sensor rotation must be an explicit browser setting")
+if not re.search(r"fullscreenSensorRotation\(this@MainActivity\).*?SCREEN_ORIENTATION_FULL_SENSOR.*?else\s*\{.*?SCREEN_ORIENTATION_USER\b", main, re.S):
+    errors.append("fullscreen must use the device preference unless sensor rotation is enabled")
+if not re.search(r"getBoolean\(FULLSCREEN_SENSOR_ROTATION,\s*false\)", browser_prefs):
+    errors.append("fullscreen sensor rotation must default off")
+if "SCREEN_ORIENTATION_FULL_USER" not in member(main, "private fun exitFullscreenVideo"):
+    errors.append("fullscreen exit must restore ordinary browser orientation")
 if "requestLoadUrl" not in main or "PhormiNetworkPolicy" not in main:
     errors.append("page navigation must use the LAN/HTTPS address policy")
 

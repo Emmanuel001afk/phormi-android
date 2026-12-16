@@ -545,10 +545,7 @@ object PhormiDownloadEngine {
                 .joinToString("") { "%02x".format(it) }
         }.getOrElse { "phormi-external:" + sourceUrl.hashCode() }
         synchronized(lock) {
-            val existing = records(context).firstOrNull {
-                normalizeSourceUrl(it.sourceUrl) == sourceKey && it.state == State.COMPLETED
-            }
-            if (existing != null) return
+            // Every saved copy has its own destination, even if the page reuses the URL.
             save(context, Record(
                 id = UUID.randomUUID().toString(),
                 title = title,

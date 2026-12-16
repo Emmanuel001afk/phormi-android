@@ -81,6 +81,8 @@ class PhormiBrowserSettingsActivity : AppCompatActivity() {
             PhormiBrowserPreferences.BOTTOM_TOOLBAR, false)
         option(content, "Pull to refresh", "Off by default so an ordinary up/down scroll never reloads a page. The top-bar ↻ button is the normal way to refresh; when this is on, use a long deliberate pull at the very top of a page. Holding two fingers still on a page always refreshes, with or without this setting.",
             PhormiBrowserPreferences.PULL_TO_REFRESH, false)
+        option(content, "Allow sensor rotation in fullscreen", "Off: fullscreen websites follow your phone's auto-rotate setting. On: fullscreen websites can follow all four sensor orientations even when your phone's rotation lock is on. This does not force landscape. Applies to normal browser tabs, not Ghost or the separate media player; takes effect the next time fullscreen opens.",
+            PhormiBrowserPreferences.FULLSCREEN_SENSOR_ROTATION, false)
         description(content, "Top bar: ${PhormiBrowserChrome.topSummary()}. Refresh is always visible: it shows × while a page loads (tap to stop) and ↻ when the page is idle. On a blank tab it is empty, exactly like Chrome. In the menu: ${PhormiBrowserChrome.menuHomeSummary()}.")
         description(content, "Menu: tapping \u22ee opens a sheet anchored to the button, so the page stays visible behind it and a tap outside — or Back — closes it. Page actions across the top: ${PhormiBrowserMenu.pageActionSummary()}. Below them: ${PhormiBrowserMenu.quickSummary()}. The full catalogue of browser tools stays one tap further in, under All browser tools.")
 

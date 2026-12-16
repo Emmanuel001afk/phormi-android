@@ -64,8 +64,9 @@ height.
 
 Nothing in Phormi is locked to portrait. Every screen either declares `fullUser` — it
 follows the phone's own rotation setting — or declares nothing at all and follows the
-sensor, and a page that asks to go landscape is obeyed rather than fought. There is no
-rotate button and no force-rotate option: rotation is the device's decision, and the
+system's choice. Android WebView does not reliably support a page's Screen Orientation
+`lock()` request, so a page asking for landscape is not guaranteed to be obeyed. There is no
+rotate button and no force-rotate option for ordinary browsing: rotation is the device's decision, and the
 app's job is only to survive it without losing what the user was doing.
 
 **The browser.** `MainActivity` declares its configuration changes, so turning the phone
@@ -84,9 +85,14 @@ re-lays-out the screen instead of rebuilding it. On rotation it:
 - **dismisses the menu popup**, which was measured and anchored for the old orientation.
   One tap on ⋮ brings it back in the right place.
 
-Entering HTML5 fullscreen (a movie player) switches to `full_sensor`, so turning the
-phone gives landscape and turning it back gives portrait — like Chrome. Leaving
-fullscreen returns to `fullUser`; it no longer restores a stale `unspecified` value.
+Fullscreen in normal browser tabs follows the phone's auto-rotate setting and normal device
+orientation policy (`user`) by default, instead of explicitly enabling every orientation. Under Browser settings → Controls, **Allow sensor rotation in fullscreen** is an
+opt-in: it switches fullscreen content to `fullSensor`, allowing four orientations even if
+Android's rotation lock is on. The setting applies to all fullscreen website content, not
+only video; it does not force landscape and takes effect on the next fullscreen entry.
+The device may still allow upside-down rotation when auto-rotate is on; this setting is not
+an orientation lock. Device and multi-window restrictions apply. Leaving fullscreen always returns to `fullUser`. Ghost fullscreen follows
+the phone's setting and the separate media viewer retains its own sensor behavior.
 
 **Screens that hold something the user is doing** declare the same changes and re-layout
 instead of being destroyed: the tab overview (a rebuild used to empty the
