@@ -8,6 +8,8 @@ object PhormiBrowserPreferences {
     const val TEXT_ZOOM = "browser_text_zoom"
     const val BOTTOM_TOOLBAR = "browser_bottom_toolbar"
     const val PULL_TO_REFRESH = "pull_to_refresh"
+    /** Optional sensor override for fullscreen websites in the normal browser. */
+    const val FULLSCREEN_SENSOR_ROTATION = "fullscreen_sensor_rotation"
     const val TAB_RETENTION = "tab_retention"
     /** The engine the omnibox and a Ghost window both search with: one key, one choice. */
     const val SEARCH_PROVIDER = "search_provider"
@@ -33,6 +35,9 @@ object PhormiBrowserPreferences {
 
     fun javaScriptEnabled(context: Context): Boolean = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
         .getBoolean(JAVASCRIPT, true)
+
+    fun fullscreenSensorRotation(context: Context): Boolean = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+        .getBoolean(FULLSCREEN_SENSOR_ROTATION, false)
 
     // An accidental swipe on a long page should not reload and discard form state.
     fun pullToRefresh(context: Context): Boolean = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)

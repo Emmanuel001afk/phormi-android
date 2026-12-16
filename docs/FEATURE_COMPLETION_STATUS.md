@@ -144,7 +144,7 @@ Reported issues and what changed:
 | Website "closed itself", URL left in the field | Omnibox, tab chips and refresh state are rendered from one policy (`PhormiBrowserChrome.addressText`); Home/close/clear resets all of them. Recently used tabs are inside a 10-minute memory grace window. |
 | Menu/tab access from the tab page | Menu starts with New tab · Close current tab · Tab overview · Tab groups, then THIS PAGE (Back · Forward · Refresh · Find · Share · Desktop site · Home); `REQUEST_CODE` is shared with tests. |
 | Desktop mode hid parts of the page | Viewport is the real screen width at scale 1 (no 1280px slab), UA no longer contains `Mobile`, rotation re-applies it without reloading. |
-| Video fullscreen did not rotate | HTML5 fullscreen uses `full_sensor`; leaving it restores `fullUser`. |
+| Video fullscreen rotation | The normal browser uses `user` by default; optional sensor override uses `fullSensor` in fullscreen, then restores `fullUser`. |
 | Keyboard floats above a gap | Docked IME inset no longer collapses to 0 on gesture navigation; window reaches the physical edge with a 24dp pill clearance. |
 | LAN transfer server could not open | `PhormiNetworkPolicy` allows loopback/LAN/`.local` HTTP, asks before public HTTP, and `network_security_config` permits the browser to make the request. |
 | Data saver wanted | Cache-first, no autoplay, and image requests **refused before download** (`blockNetworkImage` is inert from API 30), stated honestly with no compression proxy. Refresh bypasses the cache; a mode change reloads once and says so. |
@@ -220,9 +220,12 @@ fix, **not** a force-rotate feature or a rotate button. Neither was added.
 
 The review found no portrait lock anywhere: all 28 activities declare `fullUser` or
 nothing, `grep -rni portrait` over `app/src/main` returns two comments and no code, and
-the only places `setRequestedOrientation` is called are HTML5 fullscreen video (`FULL_SENSOR`
-on show, `FULL_USER` on exit) and the media player (`FULL_SENSOR`). A page asking to go
-landscape was always obeyed. What rotation *did* break was everything the app was
+the orientation requests included HTML5 fullscreen (`FULL_SENSOR` on show, `FULL_USER` on
+exit) and the media player (`FULL_SENSOR`). Current behavior changed: normal-browser fullscreen
+now defaults to `USER`, with `FULL_SENSOR` available only through the opt-in browser
+setting. Android WebView may not support `screen.orientation.lock()`; neither behavior
+proves that a website's orientation-lock request is obeyed. `FULL_SENSOR` can override the
+user's system rotation lock. What rotation *did* break was everything the app was
 holding when the phone turned:
 
 | Report / finding | Fix |

@@ -34,7 +34,9 @@ object PhormiTabOverview {
         .lowercase(Locale.ROOT).removePrefix("www.")
 
     fun displayTitle(title: String?, url: String?): String {
-        val value = title.orEmpty().trim()
+        val rawTitle = title.orEmpty().trim()
+        val value = if (PhormiTabErrorPolicy.isDataHtml(rawTitle)) "" else rawTitle
+        if (PhormiTabErrorPolicy.isDataHtml(url) && (value.isBlank() || value == url)) return "Local HTML page"
         val placeholder = value.isBlank() || value.equals("New tab", true) ||
             value.equals("Tab", true) || value == url || value == host(url)
         if (!isNewTab(url) && placeholder) {
@@ -47,7 +49,11 @@ object PhormiTabOverview {
         return value.ifBlank { "New tab" }
     }
 
-    fun address(url: String?): String = if (isNewTab(url)) "Ready to browse" else url.orEmpty().trim()
+    fun address(url: String?): String = when {
+        isNewTab(url) -> "Ready to browse"
+        PhormiTabErrorPolicy.isDataHtml(url) -> "Local HTML page"
+        else -> url.orEmpty().trim()
+    }
     fun shortAddress(url: String?): String = if (isNewTab(url)) "New tab" else host(url).ifBlank { address(url) }
     fun monogram(url: String?): String = host(url).firstOrNull()?.uppercase(Locale.ROOT) ?: "+"
 

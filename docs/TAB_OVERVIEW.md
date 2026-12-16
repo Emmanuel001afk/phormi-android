@@ -166,3 +166,19 @@ surface a phone shows, chips must wear their group's colour, page-born tabs must
 opener's group while an explicit New tab does not, the swipe must ask the policy and must not
 read storage inside a touch handler, a husk must be retired and a never-populated group must
 not be, and the dead URL membership API must not come back.
+
+## Network errors and `data:text/html` tabs
+
+Phormi displays its own HTML when a page cannot be reached. Previously WebView callbacks
+could overwrite the failed site's address and title with the error document's `data:` URL,
+which was then persisted and shown verbatim in the tab list. The tab now keeps the failed
+address while this particular error document is displayed; refresh retries the site rather
+than reloading the error. Its generated document is not saved as the tab's WebView snapshot,
+and a suspended error tab reloads the failed address when reopened. Error pages use an opaque
+origin rather than the failed site's origin. This applies to background tabs too.
+
+Existing data URLs may be real pages created by websites, so they remain intact and are
+labelled "Local HTML page" rather than exposing the encoded contents. An old tab whose
+address was already overwritten cannot reliably be recovered from an arbitrary data page;
+WebView Back or browser history may still have it. Phormi does not automatically navigate
+to addresses extracted from untrusted HTML.

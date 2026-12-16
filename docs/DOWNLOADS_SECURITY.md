@@ -132,3 +132,15 @@ the pure policy decisions, including which states count as stranded, what each q
 says to the user, which I/O failures are worth waiting out, how a name collision in the
 public folder is resolved, and which changes to a download have to reach disk immediately. A connected Android transfer/device test is still desirable
 for platform-specific MediaStore truncation and redirect behavior.
+
+## Page-generated blob downloads
+
+A WebView JavaScript evaluation callback does not await a Promise. The previous blob
+saver returned a Promise from an async function and tried to decode the callback as a
+data URL, so page-generated downloads failed before creating a file. Blob downloads
+now keep the async result in the source page and read it in 64 KiB chunks. File writes
+run on a worker; the page's state is removed when the transfer finishes or fails.
+Pending MediaStore entries and partial files are removed on failure, interruption, or
+an idle timeout. Navigating away from the originating page interrupts the transfer.
+Repeated saves create separate Downloads records. `PhormiBlobDownloadTest` exercises
+multi-chunk and empty files and a revoked blob on an Android device (API 29+).

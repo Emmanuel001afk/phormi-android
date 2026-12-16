@@ -106,7 +106,9 @@ class MainActivity : AppCompatActivity() {
          * A resume needs a renderer and a page request, and either can be refused, so the tab
          * holds its address here until a page really arrives - see [PhormiTabResumePolicy].
          */
-        var resumingUrl: String? = null
+        var resumingUrl: String? = null,
+        // Set only for Phormi's own generated error document, never a site's data URL.
+        var networkErrorUrl: String? = null
     ) {
         val currentUrl: String get() = PhormiTabOverview.navigationUrl(deferredUrl, lastKnownUrl, webView?.url)
     }
@@ -1811,6 +1813,7 @@ class MainActivity : AppCompatActivity() {
             tab.searchQuery = null
             tab.lastSearchHtml = null
             tab.lastKnownUrl = NEW_TAB_URL
+            tab.networkErrorUrl = null
             tab.deferredUrl = null
             tab.resumingUrl = null
             tab.savedState = null
@@ -1924,7 +1927,10 @@ class MainActivity : AppCompatActivity() {
         // with search results, which is the same class of bug as a stale address.
         val onSearchPage = page?.url?.let { PhormiSearchHistory.isSearchUrl(it) } == true
         val query = tab?.searchQuery?.takeIf { onSearchPage }
-        if (query != null) {
+        if (tab?.networkErrorUrl != null && page != null) {
+            // Reloading the local error document just redraws the error. Retry the site.
+            navigateTopLevel(page, tab.networkErrorUrl!!)
+        } else if (query != null) {
             // Reloading the cached result document keeps the user's scroll position
             // and avoids firing the whole provider fan-out again for a simple refresh.
             // The in-page "Refresh results" link explicitly requests new network data.
@@ -2288,7 +2294,10 @@ class MainActivity : AppCompatActivity() {
         val url = rawUrl.trim()
         val scheme = runCatching { Uri.parse(url).scheme?.lowercase(Locale.US) }.getOrNull().orEmpty()
         return when (scheme) {
-            "http", "https" -> requestLoadUrl(webView, url, onCancelled = onCancelled)
+            "http", "https" -> requestLoadUrl(webView, url, onAllowed = {
+                tabs.firstOrNull { it.webView === webView }?.networkErrorUrl = null
+                webView.loadUrl(url)
+            }, onCancelled = onCancelled)
             "about" -> if (url.equals(NEW_TAB_URL, ignoreCase = true)) {
                 webView.loadUrl(url); true
             } else false
@@ -2327,6 +2336,7 @@ class MainActivity : AppCompatActivity() {
                 targetTab?.let { tab ->
                     tab.searchQuery = null
                     tab.lastSearchHtml = null
+                    tab.networkErrorUrl = null
                     recordTabNavigation(tab, url)
                 }
                 startPageContainer.visibility = View.GONE
@@ -2760,9 +2770,11 @@ class MainActivity : AppCompatActivity() {
                 if (!safe) { tab.discardReason = "Protected: loading, playing media or unsaved edits"; return }
                 if (tabs.count { it.webView != null } <= limit) return
                 val target = tab.currentUrl
-                val snapshot = saveWebViewState(view)
-                if (snapshot == null && target != NEW_TAB_URL) { tab.discardReason = "Protected: navigation snapshot unavailable"; return }
+                val errorDocument = tab.networkErrorUrl != null
+                val snapshot = if (errorDocument) null else saveWebViewState(view)
+                if (snapshot == null && target != NEW_TAB_URL && !errorDocument) { tab.discardReason = "Protected: navigation snapshot unavailable"; return }
                 tab.savedState = snapshot; tab.savedScrollY = view.scrollY; tab.deferredUrl = target
+                tab.networkErrorUrl = null
                 tab.resumingUrl = null
                 sitePermissions.cancel(view)
                 tab.webView = null // Detach ownership before callbacks from stop/destroy.
@@ -2961,7 +2973,10 @@ class MainActivity : AppCompatActivity() {
             createdAt.put(tab.createdAt)
             profiles.put(tab.profileName)
             ids.put(tab.id)
-            if (captureWebViewState && tab.deferredUrl == null) {
+            if (tab.networkErrorUrl != null) {
+                // Restoring an error document can resurrect its synthetic data: URL.
+                tab.savedState = null
+            } else if (captureWebViewState && tab.deferredUrl == null) {
                 tab.webView?.let(::saveWebViewState)?.let { tab.savedState = it }
             }
             webViewStates.put(tab.savedState.orEmpty())
@@ -3568,42 +3583,24 @@ class MainActivity : AppCompatActivity() {
         requestLoadUrl(webView, url, onAllowed = queueDownload)
     }
 
+    private val blobDownloads = mutableSetOf<PhormiBlobDownload>()
+
     private fun downloadBlobUrl(url: String, contentDisposition: String?, mimeType: String?, sourceWebView: WebView?) {
         val webView = sourceWebView ?: run {
             Toast.makeText(this, "No active page", Toast.LENGTH_SHORT).show()
             return
         }
-
         Toast.makeText(this, "Preparing download…", Toast.LENGTH_SHORT).show()
-        val quotedUrl = JSONObject.quote(url)
-        val script = """(async function(){
-            try {
-                const response = await fetch($quotedUrl);
-                if (!response.ok) return "ERROR:HTTP " + response.status;
-                const blob = await response.blob();
-                const reader = new FileReader();
-                return await new Promise((resolve, reject) => {
-                    reader.onloadend = () => resolve(reader.result);
-                    reader.onerror = () => reject(reader.error);
-                    reader.readAsDataURL(blob);
-                });
-            } catch (e) {
-                return "ERROR:" + (e && e.message ? e.message : String(e));
-            }
-        })()"""
-
-        webView.evaluateJavascript(script) { result ->
-            try {
-                val value = org.json.JSONTokener(result).nextValue() as? String
-                if (value.isNullOrBlank() || value.startsWith("ERROR:")) {
-                    Toast.makeText(this, "Download failed", Toast.LENGTH_LONG).show()
-                    return@evaluateJavascript
-                }
-                saveDataUrl(value, contentDisposition, mimeType, url)
-            } catch (e: Exception) {
-                Toast.makeText(this, "Download failed: ${e.message}", Toast.LENGTH_LONG).show()
+        lateinit var transfer: PhormiBlobDownload
+        transfer = PhormiBlobDownload(this, webView, url, contentDisposition, mimeType) { error ->
+            blobDownloads.remove(transfer)
+            if (!isFinishing && !isDestroyed) {
+                Toast.makeText(this, if (error == null) "Download complete" else "Download failed: $error", Toast.LENGTH_LONG).show()
+                updateDownloadBadge()
             }
         }
+        blobDownloads.add(transfer)
+        transfer.start()
     }
 
     private fun downloadDataUrl(url: String, contentDisposition: String?, mimeType: String?) {
@@ -3977,6 +3974,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        blobDownloads.toList().forEach { it.abort("Download interrupted") }
+        blobDownloads.clear()
         budgetWork?.let(memoryHandler::removeCallbacks)
         discardChecks.clear()
         tabSaveRunnable?.let(tabSaveHandler::removeCallbacks)
@@ -4254,7 +4253,10 @@ class MainActivity : AppCompatActivity() {
                     return true
                 }
                 if (scheme.isBlank() || scheme == "http" || scheme == "https" ||
-                    scheme == "data" || scheme == "blob") return false
+                    scheme == "data" || scheme == "blob") {
+                    if (request?.isForMainFrame == true) tabs.firstOrNull { it.webView === view }?.networkErrorUrl = null
+                    return false
+                }
 
                 // Browser schemes such as mailto:, tel:, geo:, intent:, and custom
                 // app links belong to Android's external intent system, not WebView.
@@ -4280,8 +4282,8 @@ class MainActivity : AppCompatActivity() {
                 error: android.webkit.WebResourceError?
             ) {
                 super.onReceivedError(view, request, error)
-                if (request?.isForMainFrame == true && view != null && view == activeWebView()) {
-                    swipeRefresh?.isRefreshing = false
+                if (request?.isForMainFrame == true && view != null && tabs.any { it.webView === view }) {
+                    if (view == activeWebView()) swipeRefresh?.isRefreshing = false
                     val description = error?.description?.toString()?.trim().orEmpty()
                     val failedUrl = request.url?.toString().orEmpty()
                     if (failedUrl.startsWith("http", true)) {
@@ -4331,6 +4333,8 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 val owner = tabs.firstOrNull { it.webView === view }
                 if (owner?.deferredUrl != null) return
+                val errorDocument = PhormiTabErrorPolicy.isErrorCallback(owner?.networkErrorUrl, url)
+                if (!errorDocument && !url.isNullOrBlank()) owner?.networkErrorUrl = null
                 // A blocked main-frame request is answered with an empty local response, so that
                 // start is not a page: it must neither end the resume in progress nor drop the
                 // snapshot that is the way back to the page.
@@ -4339,7 +4343,7 @@ class MainActivity : AppCompatActivity() {
                     PhormiTabResumePolicy.endsTheResume(owner.resumingUrl, awaitingDecision)
                 ) owner.resumingUrl = null
                 if (!awaitingDecision) owner?.savedState = null
-                if (!url.isNullOrBlank()) owner?.let { started ->
+                if (!errorDocument && !url.isNullOrBlank()) owner?.let { started ->
                     started.lastKnownUrl = url
                     if (started.searchQuery == null) started.title = PhormiTabOverview.displayTitle(null, url)
                     refreshTabIdentity(started)
@@ -4347,7 +4351,7 @@ class MainActivity : AppCompatActivity() {
                 owner?.documentEpoch = (owner?.documentEpoch ?: 0) + 1
                 owner?.hasDeviceAccess = false
                 view?.let { sitePermissions.cancel(it) }
-                if (view === activeWebView() && !urlBar.hasFocus() && url != NEW_TAB_URL && !url.orEmpty().startsWith("https://phormi.local/")) urlBar.setText(url.orEmpty())
+                if (!errorDocument && view === activeWebView() && !urlBar.hasFocus() && url != NEW_TAB_URL && !url.orEmpty().startsWith("https://phormi.local/")) urlBar.setText(url.orEmpty())
                 tabs.find { it.webView === view }?.let { PhormiBrowserPerformance.start(it.id) }
                 if (view != null && view === pendingCacheRestoreFor?.get()) {
                     pendingCacheRestoreFor = null
@@ -4420,7 +4424,7 @@ class MainActivity : AppCompatActivity() {
                 if (view == null) return true
                 val tab = tabs.firstOrNull { it.webView === view } ?: return true
                 val tabId = tab.id
-                val oldUrl = view.url?.takeIf { it.isNotBlank() && it != "about:blank" }
+                val oldUrl = tab.currentUrl.takeIf { it.isNotBlank() && it != NEW_TAB_URL }
                 val profile = tab.profileName
                 val ghost = tab.isGhost
                 val created = tab.createdAt
@@ -4473,7 +4477,9 @@ class MainActivity : AppCompatActivity() {
                     val t = view?.title ?: ""
                     val u = view?.url ?: url ?: ""
                     val tab = tabs.find { it.webView === view }
-                    if (tab != null && !tab.isGhost && tab.searchQuery == null &&
+                    val errorDocument = PhormiTabErrorPolicy.isErrorCallback(tab?.networkErrorUrl, url) ||
+                        PhormiTabErrorPolicy.isErrorCallback(tab?.networkErrorUrl, u)
+                    if (!errorDocument && tab != null && !tab.isGhost && tab.searchQuery == null &&
                         (u.startsWith("https://") || u.startsWith("http://"))) {
                         HistoryActivity.record(this@MainActivity, t, u)
                     }
@@ -4508,8 +4514,8 @@ class MainActivity : AppCompatActivity() {
                     updateSiteSecurityIndicator()
                 }
                 tabs.find { it.webView === view }?.let { finished ->
-                    if (u.isNotBlank()) finished.lastKnownUrl = u
-                    finished.title = PhormiTabOverview.displayTitle(t.ifBlank { finished.title }, finished.currentUrl)
+                    if (!errorDocument && u.isNotBlank()) finished.lastKnownUrl = u
+                    if (!errorDocument) finished.title = PhormiTabOverview.displayTitle(t.ifBlank { finished.title }, finished.currentUrl)
                     refreshTabIdentity(finished)
                     PhormiBrowserPerformance.finish(finished.id, u)
                     view?.evaluateJavascript(PhormiTabMemoryPolicy.INSTALL_DIRTY_TRACKER, null)
@@ -4532,7 +4538,8 @@ class MainActivity : AppCompatActivity() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) { updatePageProgress(view, newProgress) }
             override fun onReceivedTitle(view: WebView?, title: String?) {
                 super.onReceivedTitle(view, title)
-                onTitleChanged(title)
+                val tab = tabs.firstOrNull { it.webView === view }
+                if (tab?.networkErrorUrl == null) onTitleChanged(title)
             }
 
             /** Thin horizontal load indicator under the omnibox. */
@@ -4620,10 +4627,15 @@ class MainActivity : AppCompatActivity() {
                     )
                 )
                 window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-                // Follow the device sensor while a player is fullscreen (the 16:9 movie
-                // case): turning the phone gives landscape and turning it back gives
-                // portrait, exactly like Chrome. Nothing is forced on the user.
-                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                // All fullscreen website content follows the user's rotation setting by
+                // default. Only an explicit opt-in overrides the phone's rotation lock.
+                requestedOrientation = if (PhormiBrowserPreferences.fullscreenSensorRotation(this@MainActivity)) {
+                    ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                } else {
+                    // USER respects rotation lock and the device's normal orientation
+                    // policy; FULL_USER would explicitly enable all four directions.
+                    ActivityInfo.SCREEN_ORIENTATION_USER
+                }
                 findViewById<View>(R.id.top_toolbar)?.visibility = View.GONE
                 findViewById<View>(R.id.bottom_toolbar)?.visibility = View.GONE
                 swipeRefresh?.visibility = View.GONE
@@ -5423,7 +5435,13 @@ class MainActivity : AppCompatActivity() {
             <div class='url'>$safeUrl</div><p>Check your connection, then try again.</p>
             <a href='$safeUrl'>Try again</a></body></html>
         """.trimIndent()
-        view?.loadDataWithBaseURL(url, page, "text/html", "UTF-8", null)
+        val tab = tabs.firstOrNull { it.webView === view }
+        tab?.networkErrorUrl = url
+        tab?.lastKnownUrl = url
+        tab?.savedState = null
+        // A null base gives the local document an opaque origin; the failed address is
+        // only its history URL, not an origin under which injected content can execute.
+        view.loadDataWithBaseURL(null, page, "text/html", "UTF-8", url)
     }
 
     private fun updateSiteSecurityIndicator() {
