@@ -64,7 +64,7 @@
         <TextView android:id="@+id/menu_disposable_email" style="@style/PhormiMenuItem" android:text="✉  Disposable Email Lab" />
         <TextView style="@style/PhormiMenuSection" android:text="PRIVACY TOOLS" />
         <TextView android:id="@+id/menu_ghost" style="@style/PhormiMenuItem" android:text="◌  Ghost mode" />
-        <TextView android:id="@+id/menu_vpn" style="@style/PhormiMenuItem" android:text="⇄  VPN · external OpenVPN" />
+        <TextView android:id="@+id/menu_vpn" style="@style/PhormiMenuItem" android:text="⇄  VPN · Phormi OpenVPN" />
         <TextView android:id="@+id/menu_vpn_quick" style="@style/PhormiMenuItem" android:text="⚡  Reconnect last VPN server" />
         <TextView android:id="@+id/menu_data_saver" style="@style/PhormiMenuItem" android:text="⇣  Data saver" />
       </LinearLayout>

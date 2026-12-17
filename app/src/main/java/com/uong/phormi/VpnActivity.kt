@@ -28,8 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * The free public VPN list, and an honest report of what the tunnel is doing.
  *
- * Phormi does not own a tunnel. It saves the OpenVPN profile the user picked and hands it to the
- * open-source OpenVPN for Android engine, which owns the `VpnService` role and the TUN interface.
+ * Phormi runs the selected profile using its bundled ics-openvpn engine and Android VPN service.
  * This screen therefore reports what [PhormiVpnMonitor] derived from evidence - the operating
  * system's view of VPN networks and the engine's own status callback - and never what a request
  * was sent. It also does not create a second local TUN or drain packets, which is what used to

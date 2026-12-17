@@ -157,7 +157,13 @@ object PhormiVpnMonitor : OpenVpnController.Listener {
             val active = manager.activeNetwork
             val activeCaps = if (active == null) null else manager.getNetworkCapabilities(active)
             if (activeCaps != null && activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                return PhormiVpnStatePolicy.Tunnel.ACTIVE
+                if (android.os.Build.VERSION.SDK_INT < 29) return PhormiVpnStatePolicy.Tunnel.UNVERIFIED
+                val owner = activeCaps.ownerUid
+                return when (owner) {
+                    android.os.Process.myUid() -> PhormiVpnStatePolicy.Tunnel.ACTIVE
+                    -1 -> PhormiVpnStatePolicy.Tunnel.UNVERIFIED
+                    else -> PhormiVpnStatePolicy.Tunnel.OTHER
+                }
             }
             val anyVpn = manager.allNetworks.any { network ->
                 manager.getNetworkCapabilities(network)
@@ -367,8 +373,9 @@ object PhormiVpnMonitor : OpenVpnController.Listener {
             recompute()
             return
         }
+        // A consent result can arrive after the user cancelled the pending request.
+        if (!isPending(app)) return
         stopReason = null
-        if (!isPending(app)) markPending(app)
         engineController(app).continueAfterConsent { outcome ->
             if (outcome is OpenVpnController.Outcome.Unreachable ||
                 outcome is OpenVpnController.Outcome.Refused

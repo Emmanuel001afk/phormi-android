@@ -11,7 +11,7 @@
         <activity android:name="de.blinkt.openvpn.activities.DisconnectVPN" android:exported="false" android:theme="@style/blinkt.dialog" />
         <activity android:name="de.blinkt.openvpn.LaunchVPN" android:exported="false" android:theme="@style/blinkt.dialog" />
         <activity android:name="de.blinkt.openvpn.activities.NotImplemented" android:exported="false" />
-        <activity-alias android:name="de.blinkt.openvpn.activities.LogWindow" android:targetActivity="de.blinkt.openvpn.activities.NotImplemented" android:exported="false" />
-        <activity-alias android:name="de.blinkt.openvpn.activities.Req" android:targetActivity="de.blinkt.openvpn.activities.NotImplemented" android:exported="false" />
+        <activity-alias android:name="${applicationId}.activities.LogWindow" android:targetActivity="de.blinkt.openvpn.activities.NotImplemented" android:exported="false" />
+        <activity-alias android:name="${applicationId}.activities.Req" android:targetActivity="de.blinkt.openvpn.activities.NotImplemented" android:exported="false" />
     </application>
 </manifest>

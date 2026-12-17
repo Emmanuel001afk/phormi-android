@@ -27,6 +27,10 @@ jobs:
     steps:
       - name: Checkout committed source
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Remove unused upstream Gradle wrapper
+        run: rm third_party/ics-openvpn/gradle/wrapper/gradle-wrapper.jar
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
@@ -110,6 +114,9 @@ jobs:
         run: |
           mkdir -p dist/phormi-android
           cp -R app dist/phormi-android/
+          cp -R embedded-openvpn dist/phormi-android/
+          tar --exclude=.git --exclude=build -cf - third_party | tar -xf - -C dist/phormi-android/
+          cp .gitmodules dist/phormi-android/
           cp -R .github dist/phormi-android/
           cp -R tools dist/phormi-android/ 2>/dev/null || true
           cp -R docs dist/phormi-android/ 2>/dev/null || true

@@ -28,6 +28,7 @@ android {
             res.srcDirs(upstream.resolve("main/res"), upstream.resolve("skeleton/res"))
             java.srcDir(upstream.resolve("skeleton/java"))
             assets.srcDir(upstream.resolve("main/assets"))
+            assets.srcDir(rootProject.file("third_party/ics-openvpn/doc"))
         }
     }
     externalNativeBuild { cmake { path = upstream.resolve("main/cpp/CMakeLists.txt") } }

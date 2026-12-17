@@ -1,10 +1,10 @@
 # Embedded ics-openvpn: integration investigation
 
-Status: **not implemented**. Phormi continues to use the external OpenVPN for Android API. Do not advertise the embedded engine as working or remove the existing bridge until the replacement is built and tested.
+Status: **integration in progress** on the working branch. Phormi is being changed to call the embedded engine; a real tunnel must be tested before advertising it as working or distributing this build.
 
 ## Upstream and licensing
 
-Investigated upstream [ics-openvpn](https://github.com/schwabe/ics-openvpn) commit `406ca60e28a6a927064539c32f97a0b6839f8d3f` (upstream master; not a compatibility-tested pin). Its `doc/LICENSE.txt` identifies GPL v2 terms with additional terms and exceptions, and its `doc/README.txt` distinguishes embedding the engine from using the external Apache-licensed API. It requires checking the licenses of bundled components as well. Phormi has no repository-wide license file. Before distributing an integrated build, the project owner should ensure they have the necessary rights in all Phormi code and dependencies, satisfy applicable source, notice and distribution obligations, or obtain an alternative license from the upstream copyright holder. Publishing a repository alone is not automatically proof of compliance.
+Upstream [ics-openvpn](https://github.com/schwabe/ics-openvpn) v0.7.62 is pinned at commit `9aee9b529a67cbc03dc10f9484d915b3440a2e81`; its native dependencies are pinned by its own submodules. This version must receive an ongoing security-update review. Its `doc/LICENSE.txt` identifies GPL v2 terms with additional terms and exceptions, and its `doc/README.txt` distinguishes embedding the engine from using the external Apache-licensed API. It requires checking the licenses of bundled components as well. Phormi has no repository-wide license file. Before distributing an integrated build, the project owner should ensure they have the necessary rights in all Phormi code and dependencies, satisfy applicable source, notice and distribution obligations, or obtain an alternative license from the upstream copyright holder. Publishing a repository alone is not automatically proof of compliance.
 
 ## Build work
 
@@ -27,4 +27,4 @@ Avoid wholesale manifest merging: upstream declares exported activities and an e
 - Test against a controlled OpenVPN server, verify network routing and DNS/IPv4/IPv6 behavior and test VPNGate profiles separately on real devices and an emulator. Never claim a kill switch or leak protection without demonstrating it.
 - Run existing JVM, source audits and device tests. Record exact Android versions, ABIs, server profiles and results. Confirm current platform foreground-service rules and store policy before release.
 
-The investigation environment did not have Java, an Android SDK/NDK, CMake or SWIG, so no engine build or tunnel was tested.
+The local environment has no Android toolchain or device. GitHub Actions builds the native engine and tests on an emulator; a real tunnel still needs verification.
