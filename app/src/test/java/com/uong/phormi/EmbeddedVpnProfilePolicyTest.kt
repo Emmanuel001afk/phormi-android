@@ -16,5 +16,10 @@ class EmbeddedVpnProfilePolicyTest {
         assertNull(EmbeddedVpnProfilePolicy.rejection("<ca>\nup not-a-directive\n</ca>"))
         assertNotNull(EmbeddedVpnProfilePolicy.rejection("<ca>\nabc"))
         assertNotNull(EmbeddedVpnProfilePolicy.rejection("</ca>"))
+        assertNotNull(EmbeddedVpnProfilePolicy.rejection("<ca>\nabc\n</CA>"))
+        assertNotNull(EmbeddedVpnProfilePolicy.rejection("<connection>\nup /tmp/script\n</connection>"))
+        assertNotNull(EmbeddedVpnProfilePolicy.rejection("<unknown>\nanything\n</unknown>"))
+        assertNotNull(EmbeddedVpnProfilePolicy.rejection("\"up\" /tmp/script"))
+        assertNotNull(EmbeddedVpnProfilePolicy.rejection("\uFEFFup /tmp/script"))
     }
 }

@@ -1,6 +1,6 @@
 # Embedded ics-openvpn: integration investigation
 
-Status: **integration in progress** on the working branch. Phormi is being changed to call the embedded engine; a real tunnel must be tested before advertising it as working or distributing this build.
+Status: **embedded engine integrated and controlled-server tunnel tested** on the working branch. This is not a release-readiness or security certification; see the remaining verification below.
 
 ## Upstream and licensing
 
@@ -27,4 +27,8 @@ Avoid wholesale manifest merging: upstream declares exported activities and an e
 - Test against a controlled OpenVPN server, verify network routing and DNS/IPv4/IPv6 behavior and test VPNGate profiles separately on real devices and an emulator. Never claim a kill switch or leak protection without demonstrating it.
 - Run existing JVM, source audits and device tests. Record exact Android versions, ABIs, server profiles and results. Confirm current platform foreground-service rules and store policy before release.
 
-The local environment has no Android toolchain or device. GitHub Actions builds the native engine and tests on an emulator; a real tunnel still needs verification.
+## Verification recorded
+
+GitHub Actions [run 50145721712](https://github.com/Emmanuel001afk/phormi-android/actions/runs/50145721712) passed the debug build, JVM tests, packaged native library checks for arm64-v8a, armeabi-v7a and x86_64, and 3 Android instrumentation tests on an Android 10 (API 29), x86_64 emulator. The controlled-server test exercised Phormi's monitor and activity consent flow, connected over UDP to a disposable OpenVPN server using inline certificates and AES-256-GCM, received HTTP traffic from an address reachable through that tunnel, and verified disconnect. No separate VPN client app was installed for the test.
+
+This is one controlled profile and platform, not evidence that arbitrary VPNGate servers work, that all traffic or DNS is protected, or that the app implements a kill switch. Physical devices, other Android versions and ABIs, public VPNGate servers, IPv6, DNS, failure/reconnection and release builds remain to be tested. The local environment has no Android toolchain or device; GitHub Actions provides the build and emulator.

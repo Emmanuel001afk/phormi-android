@@ -15,23 +15,31 @@ object EmbeddedVpnProfilePolicy {
     /** This is a conservative prefilter, not a complete OpenVPN parser. */
     fun rejection(config: String): String? {
         var inline: String? = null
-        for (raw in config.lineSequence()) {
-            val line = raw.trim()
+        for ((index, raw) in config.lineSequence().withIndex()) {
+            // ConfigParser strips a UTF-8 BOM only on the first line.
+            val line = (if (index == 0) raw.removePrefix("\uFEFF") else raw).trim()
             if (inline != null) {
-                if (line.equals("</$inline>", ignoreCase = true)) inline = null
+                if (line == "</$inline>") inline = null
                 continue
             }
             if (line.isBlank() || line.startsWith('#') || line.startsWith(';')) continue
             val open = tag.matchEntire(line)
             if (open != null) {
-                val name = open.groupValues[1].lowercase()
-                if (name in forbidden) return "Profile contains unsupported directive $name."
+                val name = open.groupValues[1]
+                // A <connection> block is parsed as another config by upstream, not as
+                // inert certificate data. Unknown blocks may also become custom options.
+                if (name !in inlineOnly) return "Profile contains unsupported inline block $name."
                 inline = name
                 continue
             }
             if (line.startsWith('<')) return "Profile contains an invalid inline block."
             val parts = line.split(Regex("\\s+"), limit = 2)
-            val name = parts[0].removePrefix("--").lowercase()
+            val rawName = parts[0].removePrefix("--")
+            // Upstream accepts quoting and escapes in option names. Do not try to
+            // reinterpret those differently from its parser for downloaded profiles.
+            if (!rawName.matches(Regex("[a-zA-Z0-9_-]+")))
+                return "Profile contains an unsupported directive name."
+            val name = rawName.lowercase()
             if (name in forbidden) return "Profile contains unsupported directive $name."
             if (name in inlineOnly && parts.getOrNull(1)?.substringBefore(' ') != "[inline]")
                 return "Profile requires a local $name file; choose a server with inline certificates."
