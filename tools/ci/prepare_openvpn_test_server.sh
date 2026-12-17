@@ -48,4 +48,6 @@ for attempt in $(seq 1 30); do
   sleep 1
 done
 ip -4 addr show | grep -q '10\.55\.0\.1/' || { cat "$work/openvpn.log"; exit 1; }
-nohup python3 -m http.server 18080 --bind 10.55.0.1 --directory "$work" > "$work/http.log" 2>&1 &
+mkdir -p "$work/public"
+printf "Phormi VPN test server\n" > "$work/public/index.html"
+nohup python3 -m http.server 18080 --bind 10.55.0.1 --directory "$work/public" > "$work/http.log" 2>&1 &
