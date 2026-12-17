@@ -10,6 +10,7 @@ android {
     defaultConfig {
         applicationId = "com.uong.phormi"
         minSdk = 26
+        missingDimensionStrategy("implementation", "skeleton")
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = providers.environmentVariable("PHORMI_VERSION_CODE").orNull?.toIntOrNull() ?: 1
@@ -31,12 +32,15 @@ android {
 
     buildFeatures { aidl = true }
 
+    packaging { jniLibs { useLegacyPackaging = true } }
+
     lint {
         disable += "UnsafeOptInUsageError"
     }
 }
 
 dependencies {
+    implementation(project(":embedded-openvpn"))
     testImplementation("junit:junit:4.13.2")
     // The disposable-email policy parses JSON, and 33 main sources already use org.json - but on a
     // plain JVM unit test the android.jar copy is a stub that throws "not mocked". This puts a real

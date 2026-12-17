@@ -1,0 +1,30 @@
+# Embedded ics-openvpn: integration investigation
+
+Status: **not implemented**. Phormi continues to use the external OpenVPN for Android API. Do not advertise the embedded engine as working or remove the existing bridge until the replacement is built and tested.
+
+## Upstream and licensing
+
+Investigated upstream [ics-openvpn](https://github.com/schwabe/ics-openvpn) commit `406ca60e28a6a927064539c32f97a0b6839f8d3f` (upstream master; not a compatibility-tested pin). Its `doc/LICENSE.txt` identifies GPL v2 terms with additional terms and exceptions, and its `doc/README.txt` distinguishes embedding the engine from using the external Apache-licensed API. It requires checking the licenses of bundled components as well. Phormi has no repository-wide license file. Before distributing an integrated build, the project owner should ensure they have the necessary rights in all Phormi code and dependencies, satisfy applicable source, notice and distribution obligations, or obtain an alternative license from the upstream copyright holder. Publishing a repository alone is not automatically proof of compliance.
+
+## Build work
+
+The upstream project is an Android **application**, not a supported AAR. Its engine includes Android Java/Kotlin, resources, a VPN service, OpenVPN native components, and several pinned Git submodules. A proper integration needs a maintainable, pinned source import or fork; an adapted Android library module and manifest; and CI checkout of the native submodules. Upstream's build requires Android SDK/NDK, CMake, SWIG and native tooling. Its current master declares compile/target SDK 37 and Android Gradle plugin 9.4.1; Phormi currently uses SDK 36 and AGP 8.9.1. The older upstream v0.7.61 declares SDK 35 and AGP 8.8.2, but choosing it would require assessing the security and compatibility fixes it lacks; it has not been tested in Phormi. Compatibility and toolchain versions need to be resolved and tested, not assumed. Native builds and license notices must be included reproducibly for every supported ABI.
+
+Avoid wholesale manifest merging: upstream declares exported activities and an external control service, package-query permissions, its own Application, and other app-specific components. Add only required components and permissions, protect the `VpnService` with `BIND_VPN_SERVICE`, and validate the selected foreground-service type and Play requirements for the actual implementation. Keep external control interfaces unexported or remove them unless specifically required.
+
+## Runtime work
+
+1. Parse the selected VPNGate profile using the embedded engine's parser and reject unsupported or unsafe directives with a useful error. Do not claim universal profile compatibility.
+2. Request Android VPN consent from a foreground activity. Start the foreground service only after approval, and handle denial, revoked permission, process death and user cancellation.
+3. Route engine status and stop/reconnect actions into `PhormiVpnMonitor`; retain the distinction between a request, engine progress and an OS-confirmed tunnel. An arbitrary other application's VPN is not proof that Phormi's tunnel is active. Avoid activity-lifetime ownership of the service and avoid leaking profiles or credentials to logs.
+4. Update the UI, diagnostics, policy tests, audit scripts and notifications to describe the embedded engine. Remove the external API bridge and package queries only when the replacement passes verification.
+5. Disclose that public VPNGate servers are volunteer-operated and that availability and privacy are not guaranteed. Android allows only one active VPN per user/profile; another VPN may be replaced.
+
+## Verification before declaring complete
+
+- Build clean debug and release APKs with pinned source and all supported ABIs; inspect the APK for actual native binaries and license notices.
+- Exercise consent accepted/denied, malformed and unsupported profiles, connection failure, disconnect, retry, process/activity recreation and airplane/network changes.
+- Test against a controlled OpenVPN server, verify network routing and DNS/IPv4/IPv6 behavior and test VPNGate profiles separately on real devices and an emulator. Never claim a kill switch or leak protection without demonstrating it.
+- Run existing JVM, source audits and device tests. Record exact Android versions, ABIs, server profiles and results. Confirm current platform foreground-service rules and store policy before release.
+
+The investigation environment did not have Java, an Android SDK/NDK, CMake or SWIG, so no engine build or tunnel was tested.

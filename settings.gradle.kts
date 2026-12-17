@@ -15,3 +15,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Phormi"
 include(":app")
+
+include(":embedded-openvpn")

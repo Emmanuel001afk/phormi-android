@@ -1,0 +1,36 @@
+plugins {
+    id("com.android.library")
+}
+
+// Source is pinned as a Git submodule; native dependencies are pinned by upstream's submodules.
+val upstream = rootProject.file("third_party/ics-openvpn/main/src")
+
+android {
+    namespace = "de.blinkt.openvpn"
+    compileSdk = 36
+    ndkVersion = "29.0.14206865"
+    defaultConfig {
+        minSdk = 26
+        buildConfigField("boolean", "openvpn3", "false")
+        externalNativeBuild { cmake { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") } }
+    }
+    buildFeatures { aidl = true; buildConfig = true }
+    flavorDimensions += "implementation"
+    productFlavors { create("skeleton") { dimension = "implementation" } }
+    sourceSets {
+        getByName("main") {
+            java.srcDir(upstream.resolve("main/java"))
+            aidl.srcDir(upstream.resolve("main/aidl"))
+            res.srcDirs(upstream.resolve("main/res"), upstream.resolve("skeleton/res"))
+            java.srcDir(upstream.resolve("skeleton/java"))
+            assets.srcDir(upstream.resolve("main/assets"))
+        }
+    }
+    externalNativeBuild { cmake { path = upstream.resolve("main/cpp/CMakeLists.txt") } }
+    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+}
+
+dependencies {
+    implementation("androidx.annotation:annotation:1.9.1")
+    implementation("androidx.core:core-ktx:1.15.0")
+}
