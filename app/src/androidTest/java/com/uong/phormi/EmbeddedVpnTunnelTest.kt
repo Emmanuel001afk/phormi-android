@@ -3,6 +3,7 @@ package com.uong.phormi
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -44,8 +45,15 @@ class EmbeddedVpnTunnelTest {
                 scenario.onActivity { controller.connect(it, config) { result -> outcome.set(result) } }
                 if (outcome.get() is OpenVpnController.Outcome.ConsentNeeded) {
                     assertTrue("Android VPN consent was not shown", device.wait(Until.hasObject(By.res("android", "button1")), 15_000))
-                    device.findObject(By.res("android", "button1")).click()
-                    device.waitForIdle()
+                    val button = device.findObject(By.res("android", "button1"))
+                    val promptText = button.text
+                    val promptPackage = device.currentPackageName
+                    button.click()
+                    val consentDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+                    while (VpnService.prepare(context) != null && System.nanoTime() < consentDeadline) {
+                        Thread.sleep(100)
+                    }
+                    assertNull("VPN consent did not become active; tapped $promptText in $promptPackage; current=${device.currentPackageName}", VpnService.prepare(context))
                     scenario.onActivity { controller.continueAfterConsent { result -> outcome.set(result) } }
                 }
                 assertTrue("VPN did not start: ${outcome.get()}", outcome.get() is OpenVpnController.Outcome.Sent)
