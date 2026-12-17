@@ -72,6 +72,10 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Start a disposable local OpenVPN server
+        run: |
+          sudo apt-get install -y openvpn
+          tools/ci/prepare_openvpn_test_server.sh
       - name: Test embedded VPN on Android
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -83,9 +87,12 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
+            adb push /tmp/phormi-openvpn-test/client.ovpn /data/local/tmp/phormi-test-client.ovpn
             set +e
-            gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.EmbeddedVpnEngineTest > /tmp/phormi-device-tests.log 2>&1
+            gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.EmbeddedVpnEngineTest,com.uong.phormi.EmbeddedVpnTunnelTest > /tmp/phormi-device-tests.log 2>&1
             cat /tmp/phormi-device-tests.log
+            adb logcat -d > /tmp/phormi-vpn-logcat.log
+            sudo cat /tmp/phormi-openvpn-test/openvpn.log > /tmp/phormi-openvpn-server.log
             exit 0
       - name: Validate test results
         if: always()
@@ -98,4 +105,6 @@ jobs:
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
             /tmp/phormi-device-tests.log
+            /tmp/phormi-vpn-logcat.log
+            /tmp/phormi-openvpn-server.log
           if-no-files-found: ignore
