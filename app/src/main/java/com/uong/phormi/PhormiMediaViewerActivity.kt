@@ -62,7 +62,8 @@ class PhormiMediaViewerActivity : AppCompatActivity() {
     private var gestureStartX = 0f
     private var gestureStartPosition = 0L
     private var sleepRunnable: Runnable? = null
-    private val hintHandler = Handler(mainLooper)
+    // Activity context is not attached while its fields are initialized.
+    private val hintHandler = Handler(android.os.Looper.getMainLooper())
     private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
     override fun onCreate(savedInstanceState: Bundle?) {
