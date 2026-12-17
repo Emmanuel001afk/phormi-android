@@ -12,6 +12,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      # The upstream app wrapper is not used; validate only Phormi's root wrapper.
+      - run: rm third_party/ics-openvpn/gradle/wrapper/gradle-wrapper.jar
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
