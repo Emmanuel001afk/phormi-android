@@ -144,3 +144,21 @@ Pending MediaStore entries and partial files are removed on failure, interruptio
 an idle timeout. Navigating away from the originating page interrupts the transfer.
 Repeated saves create separate Downloads records. `PhormiBlobDownloadTest` exercises
 multi-chunk and empty files and a revoked blob on an Android device (API 29+).
+
+## Opening completed downloads
+
+Completed Downloads rows offer the normal Open/Play action and a separate **Open with…**
+action for Android's app chooser. The chooser receives a read-only content URI, including
+for legacy `file:` downloads converted through Phormi's FileProvider; legacy DownloadManager
+entries prefer its own content URI. A generic or missing MIME type can be inferred from the
+saved filename instead of sticking with `application/octet-stream`. A chooser can still be
+empty if no installed app handles the format; launching it is not proof that a file opened.
+
+The media viewer plays a completed content URI directly rather than copying a whole movie
+into internal cache before starting. Unsupported, damaged, missing or unreadable media gets
+an error with **Open with…** and **Back to downloads**, rather than automatically closing
+onto the previous screen. Images have a back button and an external-app option too. This
+does not promise every codec will work: codec support depends on Android and the device, and
+some providers may supply a non-seekable stream. `PhormiDownloadOpenTest` exercises URI
+grants, filename-based MIME resolution, a MediaStore audio transfer, an invalid video error,
+and the Downloads row; CI runs it in the API 29 device smoke suite.

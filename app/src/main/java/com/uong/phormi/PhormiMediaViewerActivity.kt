@@ -38,7 +38,6 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.TrackSelectionDialogBuilder
 import kotlin.math.abs
 import kotlin.math.max
-import java.io.File
 
 /** Full-screen local media player used directly by completed Downloads rows. */
 @UnstableApi
@@ -59,12 +58,12 @@ class PhormiMediaViewerActivity : AppCompatActivity() {
     private var locked = false
     private var baseBrightness = 0.5f
     private var isVideo = false
-    private var cacheFallbackAttempted = false
-    private var playbackCacheFile: File? = null
+    private var playbackErrorShown = false
     private var gestureStartX = 0f
     private var gestureStartPosition = 0L
     private var sleepRunnable: Runnable? = null
-    private val hintHandler = Handler(mainLooper)
+    // Activity context is not attached while its fields are initialized.
+    private val hintHandler = Handler(android.os.Looper.getMainLooper())
     private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,11 +110,36 @@ class PhormiMediaViewerActivity : AppCompatActivity() {
             val image = android.widget.ImageView(this).apply {
                 setBackgroundColor(PhormiUiColors.mediaBackground(this@PhormiMediaViewerActivity))
                 scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-                setImageURI(uri)
+                runCatching { setImageURI(uri) }
                 contentDescription = title
             }
             root.addView(image, FrameLayout.LayoutParams(-1, -1))
+            val bar = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundColor(PhormiUiColors.mediaScrim(this@PhormiMediaViewerActivity))
+            }
+            bar.addView(button("‹", "Back") { finish() }, LinearLayout.LayoutParams(64, 56))
+            bar.addView(TextView(this).apply {
+                text = title
+                setTextColor(PhormiUiColors.onMedia(this@PhormiMediaViewerActivity))
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, 56, 1f))
+            bar.addView(button("⋮", "Open image with another app") {
+                if (!PhormiFileOpener.openExternal(this, uri, mime, title)) {
+                    Toast.makeText(this, "Could not open this image in another app.", Toast.LENGTH_LONG).show()
+                }
+            }, LinearLayout.LayoutParams(64, 56))
+            root.addView(bar, FrameLayout.LayoutParams(-1, 64).apply { gravity = Gravity.TOP })
             setContentView(root)
+            if (image.drawable == null) {
+                AlertDialog.Builder(this).setTitle("Cannot display image")
+                    .setMessage("The file may be missing, damaged, or unsupported.")
+                    .setPositiveButton("Open with…") { _, _ ->
+                        if (!PhormiFileOpener.openExternal(this, uri, mime, title))
+                            Toast.makeText(this, "Could not open this image in another app.", Toast.LENGTH_LONG).show()
+                    }.setNegativeButton("Close", null).show()
+            }
             return
         }
 
@@ -175,9 +199,7 @@ class PhormiMediaViewerActivity : AppCompatActivity() {
             configureGestures()
             updatePictureInPictureParams()
         }.onFailure { error ->
-            Toast.makeText(this, "Phormi could not start the media player: ${error.message ?: "startup error"}", Toast.LENGTH_LONG).show()
-            runCatching { PhormiFileOpener.openExternal(this, uri, mime) }
-            finish()
+            showPlaybackError(uri, mime, error.message ?: "startup error")
         }
     }
 
@@ -195,45 +217,9 @@ class PhormiMediaViewerActivity : AppCompatActivity() {
         }
 
     private fun configurePlayer(uri: Uri, mime: String) {
-        // Downloads stored through MediaStore are content:// URIs. ExoPlayer can normally
-        // read them directly, but a provider can expose a descriptor that is not seekable
-        // or whose lifetime changes when the Downloads screen/activity is replaced. That
-        // was the source of the black/blank player path. Materialize the completed local
-        // download into Phormi's private cache first, then give Media3 a stable local file.
-        if (uri.scheme == "content") {
-            Toast.makeText(this, "Preparing media…", Toast.LENGTH_SHORT).show()
-            Thread {
-                val cached = runCatching {
-                    val name = PhormiFileOpener.displayName(this, uri, "media")
-                    val safeExt = name.substringAfterLast('.', "bin").replace(Regex("[^A-Za-z0-9]"), "").take(12)
-                    val suffix = if (safeExt.isBlank()) ".bin" else ".$safeExt"
-                    val target = File.createTempFile("phormi_play_", suffix, cacheDir)
-                    contentResolver.openInputStream(uri)?.use { input ->
-                        target.outputStream().use { output -> input.copyTo(output) }
-                    } ?: throw IllegalStateException("Downloaded media could not be read")
-                    target
-                }.getOrNull()
-                runOnUiThread {
-                    if (isFinishing || isDestroyed) {
-                        cached?.delete()
-                        return@runOnUiThread
-                    }
-                    if (cached != null) {
-                        playbackCacheFile = cached
-                        configurePlayerFromUri(Uri.fromFile(cached), mime, uri, allowCopyRetry = false)
-                    } else {
-                        // Keep one direct-URI attempt as a compatibility fallback for
-                        // providers that intentionally disallow copying but support playback.
-                        configurePlayerFromUri(uri, mime, uri)
-                    }
-                }
-            }.start()
-            return
-        }
-        configurePlayerFromUri(uri, mime, uri)
-    }
-
-    private fun configurePlayerFromUri(playUri: Uri, mime: String, originalUri: Uri, allowCopyRetry: Boolean = true) {
+        // Media3 can read and seek content URIs directly. Copying a whole movie into
+        // cache before playback delayed startup, consumed gigabytes and could fail on a
+        // full device. Never duplicate the user's download merely to start the player.
         val exo = ExoPlayer.Builder(this).build()
         player = exo
         playerView.player = exo
@@ -243,13 +229,9 @@ class PhormiMediaViewerActivity : AppCompatActivity() {
             AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(if (isVideo) C.AUDIO_CONTENT_TYPE_MOVIE else C.AUDIO_CONTENT_TYPE_MUSIC)
-                .build(),
-            true
+                .build(), true
         )
         exo.setHandleAudioBecomingNoisy(true)
-        val item = MediaItem.Builder().setUri(playUri).apply {
-            if (mime.isNotBlank() && mime != "application/octet-stream") setMimeType(mime)
-        }.build()
         exo.addListener(object : androidx.media3.common.Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == androidx.media3.common.Player.STATE_READY) {
@@ -257,72 +239,32 @@ class PhormiMediaViewerActivity : AppCompatActivity() {
                     playerView.showController()
                 }
             }
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                updatePictureInPictureParams()
-            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { updatePictureInPictureParams() }
             override fun onPlayerError(error: PlaybackException) {
-                if (allowCopyRetry) {
-                    retryFromAccessibleCopy(originalUri, mime, error)
-                } else {
-                    val opened = PhormiFileOpener.openExternal(this@PhormiMediaViewerActivity, originalUri, mime)
-                    if (opened) finish()
-                    else Toast.makeText(
-                        this@PhormiMediaViewerActivity,
-                        "Phormi could not play this file (" + error.errorCodeName + ").",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
+                showPlaybackError(uri, mime, error.errorCodeName)
             }
         })
-        exo.setMediaItem(item)
+        // Let Media3 sniff local containers instead of forcing a possibly incorrect server MIME.
+        exo.setMediaItem(MediaItem.fromUri(uri))
         exo.prepare()
         exo.playWhenReady = true
         mediaSession = runCatching { MediaSession.Builder(this, exo).build() }.getOrNull()
     }
 
-    private fun retryFromAccessibleCopy(uri: Uri, mime: String, error: PlaybackException? = null) {
-        if (cacheFallbackAttempted) {
-            runOnUiThread {
-                // The internal player has already had a direct-URI attempt and a readable
-                // local-copy attempt. Do not strand the user on a black screen: let Android
-                // choose an installed player that may support this codec/container.
-                val opened = PhormiFileOpener.openExternal(this, uri, mime)
-                if (!opened) {
-                    val detail = error?.errorCodeName?.takeIf { it.isNotBlank() } ?: "unsupported or unreadable media"
-                    Toast.makeText(this, "Phormi could not play this file ($detail).", Toast.LENGTH_LONG).show()
-                }
-                if (opened) finish()
-            }
-            return
-        }
-        cacheFallbackAttempted = true
-        Toast.makeText(this, "Preparing the media for playback…", Toast.LENGTH_SHORT).show()
-        Thread {
-            val cached = runCatching {
-                val name = PhormiFileOpener.displayName(this, uri, "media")
-                val ext = name.substringAfterLast('.', "bin").take(12)
-                val target = File.createTempFile("phormi_media_", ".$ext", cacheDir)
-                contentResolver.openInputStream(uri)?.use { input ->
-                    target.outputStream().use { output -> input.copyTo(output) }
-                } ?: throw IllegalStateException("Media URI could not be opened")
-                Uri.fromFile(target)
-            }.getOrNull()
-            runOnUiThread {
-                if (cached != null) {
-                    player?.apply {
-                        stop()
-                        clearMediaItems()
-                        setMediaItem(MediaItem.fromUri(cached))
-                        prepare()
-                        playWhenReady = true
-                    }
-                } else {
-                    val opened = PhormiFileOpener.openExternal(this, uri, mime)
-                    if (!opened) Toast.makeText(this, "Phormi could not read this media file.", Toast.LENGTH_LONG).show()
-                    if (opened) finish()
+    private fun showPlaybackError(uri: Uri, mime: String, detail: String) {
+        if (playbackErrorShown || isFinishing || isDestroyed) return
+        playbackErrorShown = true
+        AlertDialog.Builder(this)
+            .setTitle("Can't play this file")
+            .setMessage("Phormi couldn't play this file ($detail). It may be missing, damaged, or use an unsupported format. Try another app.")
+            .setPositiveButton("Open with…") { _, _ ->
+                if (!PhormiFileOpener.openExternal(this, uri, mime)) {
+                    Toast.makeText(this, "Could not open this file in another app.", Toast.LENGTH_LONG).show()
                 }
             }
-        }.start()
+            .setNegativeButton("Back to downloads") { _, _ -> finish() }
+            .setNeutralButton("Stay here", null)
+            .show()
     }
 
     private fun configureGestures() {
@@ -460,14 +402,24 @@ class PhormiMediaViewerActivity : AppCompatActivity() {
                     }
                     true
                 }
-                "Open with another app" -> PhormiFileOpener.openExternal(this, uri, mime)
-                "Share file" -> {
-                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                        type = mime.ifBlank { "*/*" }
-                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                "Open with another app" -> {
+                    if (!PhormiFileOpener.openExternal(this, uri, mime)) {
+                        Toast.makeText(this, "Could not open this file in another app.", Toast.LENGTH_LONG).show()
                     }
-                    startActivity(android.content.Intent.createChooser(send, "Share media"))
+                    true
+                }
+                "Share file" -> {
+                    val sharedUri = PhormiFileOpener.shareableUri(this, uri)
+                    val shared = sharedUri != null && runCatching {
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = mime.ifBlank { "*/*" }
+                            putExtra(android.content.Intent.EXTRA_STREAM, sharedUri)
+                            clipData = android.content.ClipData.newRawUri("Media", sharedUri)
+                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(android.content.Intent.createChooser(send, "Share media"))
+                    }.isSuccess
+                    if (!shared) Toast.makeText(this, "Could not share this file.", Toast.LENGTH_LONG).show()
                     true
                 }
                 else -> {
@@ -687,8 +639,6 @@ class PhormiMediaViewerActivity : AppCompatActivity() {
         if (::playerView.isInitialized) playerView.player = null
         player?.release()
         player = null
-        playbackCacheFile?.let { runCatching { it.delete() } }
-        playbackCacheFile = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onDestroy()
     }
