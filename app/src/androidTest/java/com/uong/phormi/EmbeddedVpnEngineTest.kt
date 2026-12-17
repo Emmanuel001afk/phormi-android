@@ -19,6 +19,9 @@ class EmbeddedVpnEngineTest {
         val service = context.packageManager.getServiceInfo(ComponentName(context, OpenVPNService::class.java), 0)
         assertEquals("android.permission.BIND_VPN_SERVICE", service.permission)
         assertEquals(context.applicationInfo.uid, service.applicationInfo.uid)
+        val keeper = context.packageManager.getServiceInfo(
+            ComponentName(context, de.blinkt.openvpn.core.keepVPNAlive::class.java), 0)
+        assertEquals("android.permission.BIND_JOB_SERVICE", keeper.permission)
     }
 
     @Test fun unsafeProfileIsRefusedBeforeStartingTheVpn() {

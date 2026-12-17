@@ -26,7 +26,16 @@ jobs:
       - name: Build embedded engine and app
         run: |
           set -o pipefail
-          gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee /tmp/embedded-build.log
+          for attempt in 1 2 3; do
+            set +e
+            gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee /tmp/embedded-build.log
+            result=${PIPESTATUS[0]}
+            set -e
+            if [ "$result" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -eq 3 ] || ! grep -q 'Received status code 429' /tmp/embedded-build.log; then exit "$result"; fi
+            echo "Maven rate-limited dependency downloads; retrying (attempt $attempt)."
+            sleep 30
+          done
       - name: Verify native binaries in APK
         run: |
           unzip -Z1 app/build/outputs/apk/debug/app-debug.apk > /tmp/apk-files.txt
