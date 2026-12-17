@@ -105,6 +105,14 @@ jobs:
             adb logcat -d > /tmp/phormi-vpn-logcat.log
             sudo cat /tmp/phormi-openvpn-test/openvpn.log > /tmp/phormi-openvpn-server.log
             exit 0
+      - name: Show local test server diagnostics
+        if: always()
+        run: |
+          if [ -f /tmp/phormi-openvpn-server.log ]; then
+            tail -30 /tmp/phormi-openvpn-server.log | while IFS= read -r line; do
+              echo "::notice title=Test VPN server::$line"
+            done
+          fi
       - name: Validate test results
         if: always()
         run: python3 tools/annotate_device_failures.py --strict

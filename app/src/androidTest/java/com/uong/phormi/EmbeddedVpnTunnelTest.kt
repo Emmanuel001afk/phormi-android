@@ -73,7 +73,9 @@ class EmbeddedVpnTunnelTest {
                     } catch (_: Exception) { /* The tunnel may still be connecting. */ }
                     if (!successfulRequest) Thread.sleep(250)
                 }
-                assertTrue("No traffic through controlled VPN server. Last engine state: ${state.get()}", successfulRequest)
+                val engineLog = de.blinkt.openvpn.core.VpnStatus.getlogbuffer().takeLast(12)
+                    .joinToString(" | ") { it.getString(context) }.takeLast(2500)
+                assertTrue("No traffic through controlled VPN server. Last state: ${state.get()} Log: $engineLog", successfulRequest)
             } finally {
                 val stopped = CountDownLatch(1)
                 instrumentation.runOnMainSync { controller.disconnect { stopped.countDown() } }

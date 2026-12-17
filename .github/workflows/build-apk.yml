@@ -113,9 +113,7 @@ jobs:
       - name: Package committed source and APK
         run: |
           mkdir -p dist/phormi-android
-          cp -R app dist/phormi-android/
-          cp -R embedded-openvpn dist/phormi-android/
-          tar --exclude=.git --exclude=build -cf - third_party | tar -xf - -C dist/phormi-android/
+          tar --exclude=.git --exclude=build --exclude=.cxx -cf - app embedded-openvpn third_party | tar -xf - -C dist/phormi-android/
           cp .gitmodules dist/phormi-android/
           cp -R .github dist/phormi-android/
           cp -R tools dist/phormi-android/ 2>/dev/null || true
