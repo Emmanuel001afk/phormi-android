@@ -157,7 +157,8 @@ object PhormiVpnMonitor : OpenVpnController.Listener {
             val active = manager.activeNetwork
             val activeCaps = if (active == null) null else manager.getNetworkCapabilities(active)
             if (activeCaps != null && activeCaps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
-                if (android.os.Build.VERSION.SDK_INT < 29) return PhormiVpnStatePolicy.Tunnel.UNVERIFIED
+                if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S)
+                    return PhormiVpnStatePolicy.Tunnel.UNVERIFIED
                 val owner = activeCaps.ownerUid
                 return when (owner) {
                     android.os.Process.myUid() -> PhormiVpnStatePolicy.Tunnel.ACTIVE

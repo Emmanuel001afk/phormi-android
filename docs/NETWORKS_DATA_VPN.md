@@ -80,7 +80,7 @@ Help → OpenVPN licenses and notices. The server still needs to be available: V
 operated by volunteers and their privacy practices vary.
 
 The engine reports its status and `PhormiVpnMonitor` watches Android's `TRANSPORT_VPN` networks.
-A request is not a connection and an unanswered request expires after 90 seconds. On Android 10+
+A request is not a connection and an unanswered request expires after 90 seconds. On Android 12+
 the owner UID is checked; another app's VPN is not claimed as Phormi's. When Android doesn't
 identify an owner, the tunnel is explicitly **not confirmed** as Phormi's. A VPN transport alone
 does not establish complete DNS, IPv6 or leak protection. Starting this VPN can replace another
