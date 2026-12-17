@@ -54,6 +54,19 @@
     </LinearLayout>
 
     <TextView
+        android:id="@+id/download_open_with"
+        android:layout_width="wrap_content"
+        android:layout_height="48dp"
+        android:gravity="center_vertical"
+        android:paddingStart="8dp"
+        android:paddingEnd="16dp"
+        android:text="Open with…"
+        android:textColor="@color/phormi_text"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/download_status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

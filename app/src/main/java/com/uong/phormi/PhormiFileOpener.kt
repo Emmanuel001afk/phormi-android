@@ -1,8 +1,10 @@
 package com.uong.phormi
 
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.ClipData
+import androidx.core.content.FileProvider
+import java.io.File
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -24,10 +26,13 @@ object PhormiFileOpener {
         return uri.lastPathSegment?.substringAfterLast('/').takeIf { !it.isNullOrBlank() } ?: fallback
     }
 
-    fun resolveMimeType(context: Context, uri: Uri, knownMime: String? = null): String {
-        knownMime?.takeIf { it.isNotBlank() && !it.equals("application/octet-stream", true) }?.let { return it }
-        if (uri.scheme == "content") context.contentResolver.getType(uri)?.takeIf { it.isNotBlank() }?.let { return it }
-        val name = displayName(context, uri, "")
+    fun resolveMimeType(context: Context, uri: Uri, knownMime: String? = null, suggestedName: String? = null): String {
+        fun specific(value: String?): String? = value?.substringBefore(';')?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("application/octet-stream", true) && it != "*/*" }
+        specific(knownMime)?.let { return it }
+        if (uri.scheme == "content") runCatching { context.contentResolver.getType(uri) }.getOrNull()
+            ?.let(::specific)?.let { return it }
+        val name = suggestedName?.takeIf { it.isNotBlank() } ?: displayName(context, uri, "")
         val ext = name.substringAfterLast('.', "").lowercase()
         val explicit = when (ext) {
             "webm" -> "video/webm"
@@ -47,6 +52,8 @@ object PhormiFileOpener {
             "flac" -> "audio/flac"
             "wav" -> "audio/wav"
             "ogg", "oga" -> "audio/ogg"
+            "aac" -> "audio/aac"
+            "opus" -> "audio/opus"
             "m3u8" -> "application/x-mpegURL"
             "apk" -> "application/vnd.android.package-archive"
             "zip" -> "application/zip"
@@ -65,18 +72,36 @@ object PhormiFileOpener {
         return ext in setOf("kt","kts","java","js","jsx","ts","tsx","py","c","h","cpp","hpp","cc","cs","go","rs","swift","dart","php","rb","sh","bash","zsh","fish","html","htm","css","scss","sass","xml","json","json5","yaml","yml","toml","ini","cfg","conf","properties","gradle","sql","graphql","gql","md","markdown","txt","log","csv","env","vue","svelte","astro")
     }
 
-    fun openExternal(context: Context, uri: Uri, knownMime: String? = null): Boolean {
-        val mime = resolveMimeType(context, uri, knownMime)
-        fun view(type: String) = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, type)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        return runCatching {
-            try {
-                context.startActivity(Intent.createChooser(view(mime), "Open with"))
-            } catch (_: ActivityNotFoundException) {
-                context.startActivity(Intent.createChooser(view("*/*"), "Open with"))
+    /** Convert legacy file paths into grantable content URIs before handing them to an app. */
+    fun shareableUri(context: Context, uri: Uri): Uri? {
+        return when (uri.scheme?.lowercase()) {
+            "content" -> uri
+            "file" -> {
+                val path = uri.path ?: return null
+                runCatching { FileProvider.getUriForFile(context, context.packageName + ".fileprovider", File(path)) }.getOrNull()
             }
+            else -> null
+        }
+    }
+
+    internal fun externalViewIntent(context: Context, uri: Uri, knownMime: String? = null, suggestedName: String? = null): Intent? {
+        val safeUri = shareableUri(context, uri) ?: return null
+        val mime = resolveMimeType(context, uri, knownMime, suggestedName)
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(safeUri, mime)
+            clipData = ClipData.newRawUri("Downloaded file", safeUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    fun openExternal(context: Context, uri: Uri, knownMime: String? = null, suggestedName: String? = null): Boolean {
+        val view = externalViewIntent(context, uri, knownMime, suggestedName) ?: return false
+        return runCatching {
+            val chooser = Intent.createChooser(view, "Open with").apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
             true
         }.getOrDefault(false)
     }
@@ -124,32 +149,7 @@ object PhormiFileOpener {
                 true
             }.getOrElse { openExternal(context, uri, mime) }
         }
-        if (mime == "application/vnd.android.package-archive") {
-            return runCatching {
-                val installer = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, mime)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(Intent.createChooser(installer, "Install APK with"))
-                true
-            }.getOrDefault(false)
-        }
-        fun intent(type: String) = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, type)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        return try {
-            try {
-                context.startActivity(intent(mime))
-                true
-            } catch (_: ActivityNotFoundException) {
-                context.startActivity(intent("*/*"))
-                true
-            }
-        } catch (_: ActivityNotFoundException) {
-            false
-        } catch (_: SecurityException) {
-            false
-        }
+        if (mime == "application/vnd.android.package-archive") return openExternal(context, uri, mime)
+        return openExternal(context, uri, mime)
     }
 }

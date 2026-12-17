@@ -151,7 +151,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             set +e
-            gradle connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.TabOverviewSmokeTest,com.uong.phormi.ChromeKeyboardSmokeTest,com.uong.phormi.MenuContractSmokeTest,com.uong.phormi.PhormiBlobDownloadTest,com.uong.phormi.PhormiTabNetworkErrorTest,com.uong.phormi.PhormiFullscreenRotationTest > /tmp/phormi-device-tests.log 2>&1
+            gradle connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.TabOverviewSmokeTest,com.uong.phormi.ChromeKeyboardSmokeTest,com.uong.phormi.MenuContractSmokeTest,com.uong.phormi.PhormiBlobDownloadTest,com.uong.phormi.PhormiTabNetworkErrorTest,com.uong.phormi.PhormiFullscreenRotationTest,com.uong.phormi.PhormiDownloadOpenTest > /tmp/phormi-device-tests.log 2>&1
             cat /tmp/phormi-device-tests.log
             mkdir -p /tmp/phormi-device-screenshots
             adb pull /sdcard/Android/data/com.uong.phormi/files/tab-overview-list.png /tmp/phormi-device-screenshots/ || true

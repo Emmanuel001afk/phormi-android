@@ -70,6 +70,10 @@ class DownloadsActivity : AppCompatActivity() {
 
                 val action = view.findViewById<TextView>(R.id.download_action)
                 val delete = view.findViewById<TextView>(R.id.download_delete)
+                val openWith = view.findViewById<TextView>(R.id.download_open_with)
+                openWith.visibility = if (row.state == "COMPLETED") View.VISIBLE else View.GONE
+                openWith.contentDescription = "Open ${row.title} with another app"
+                openWith.setOnClickListener { openRowExternally(row) }
                 val playable = row.state == "COMPLETED" && isPlayable(row.mimeType, row.title)
                 val completed = row.state == "COMPLETED"
                 action.visibility = if (completed || (!row.legacy && row.state !in setOf("COMPLETED", "CANCELLED"))) View.VISIBLE else View.GONE
@@ -174,7 +178,9 @@ class DownloadsActivity : AppCompatActivity() {
                 val mimeCol = cursor.getColumnIndex(DownloadManager.COLUMN_MEDIA_TYPE)
                 while (cursor.moveToNext()) {
                     if (cursor.getInt(statusCol) != DownloadManager.STATUS_SUCCESSFUL) continue
-                    val local = if (uriCol >= 0) cursor.getString(uriCol) else null
+                    val downloadId = cursor.getLong(idCol)
+                    val local = runCatching { manager.getUriForDownloadedFile(downloadId)?.toString() }.getOrNull()
+                        ?: if (uriCol >= 0) cursor.getString(uriCol) else null
                     if (!local.isNullOrBlank() && local in phormiUris) continue
                     val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() }
                         ?: local?.let { PhormiFileOpener.displayName(this, Uri.parse(it), "Download") }
@@ -216,7 +222,7 @@ class DownloadsActivity : AppCompatActivity() {
             Toast.makeText(this, "The downloaded media is no longer available.", Toast.LENGTH_LONG).show()
             return
         }
-        val mime = PhormiFileOpener.resolveMimeType(this, uri, row.mimeType)
+        val mime = PhormiFileOpener.resolveMimeType(this, uri, row.mimeType, row.title)
         if (!mime.startsWith("video/") && !mime.startsWith("audio/")) {
             openRow(row)
             return
@@ -239,9 +245,16 @@ class DownloadsActivity : AppCompatActivity() {
             Toast.makeText(this, "The downloaded file is no longer available.", Toast.LENGTH_LONG).show()
             return
         }
-        val mime = PhormiFileOpener.resolveMimeType(this, uri, row.mimeType)
-        if (!PhormiFileOpener.open(this, uri, mime) && !PhormiFileOpener.openExternal(this, uri, mime)) {
+        val mime = PhormiFileOpener.resolveMimeType(this, uri, row.mimeType, row.title)
+        if (!PhormiFileOpener.open(this, uri, mime)) {
             Toast.makeText(this, "No installed app can open ${row.title}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openRowExternally(row: Row) {
+        val uri = row.localUri?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+        if (uri == null || !PhormiFileOpener.openExternal(this, uri, row.mimeType, row.title)) {
+            Toast.makeText(this, "Could not share this file with another app. It may have been moved or deleted.", Toast.LENGTH_LONG).show()
         }
     }
 
