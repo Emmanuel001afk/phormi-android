@@ -12,7 +12,11 @@ android {
     defaultConfig {
         minSdk = 26
         buildConfigField("boolean", "openvpn3", "false")
-        externalNativeBuild { cmake { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") } }
+        externalNativeBuild { cmake {
+            // NDK 29 supplies basename; avoid upstream compat declaration clashing with bionic.
+            cFlags += "-DHAVE_BASENAME=1"
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        } }
     }
     buildFeatures { aidl = true; buildConfig = true }
     flavorDimensions += "implementation"
