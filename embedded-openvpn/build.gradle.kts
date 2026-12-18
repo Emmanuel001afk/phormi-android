@@ -34,7 +34,11 @@ android {
     }
     externalNativeBuild { cmake { path = upstream.resolve("main/cpp/CMakeLists.txt") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
-    kotlinOptions { jvmTarget = "17" }
+    kotlinOptions {
+        jvmTarget = "17"
+        // Upstream uses Base64, experimental in this project's Kotlin 2.1 compiler.
+        freeCompilerArgs += "-opt-in=kotlin.io.encoding.ExperimentalEncodingApi"
+    }
 }
 
 dependencies {
