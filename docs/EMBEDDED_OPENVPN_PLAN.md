@@ -1,6 +1,6 @@
 # Embedded ics-openvpn: integration investigation
 
-Status: **engine upgrade under verification** on the working branch. Controlled and public-server results below were obtained with v0.7.62; they do not by themselves validate the current v0.7.69 upgrade. This is not a release-readiness or security certification.
+Status: **updated embedded engine passed controlled and public-server emulator checks** on the working branch. This is not a release-readiness or security certification; see the remaining gates below.
 
 ## Upstream and licensing
 
@@ -29,7 +29,9 @@ Avoid wholesale manifest merging: upstream declares exported activities and an e
 
 ## Verification recorded
 
-The following runs were made before upgrading from v0.7.62 to v0.7.69; the updated engine must pass the same checks again.
+The v0.7.69 upgrade passed [controlled build and device run 50339467684](https://github.com/Emmanuel001afk/phormi-android/actions/runs/50339467684): debug and unsigned release builds, JVM tests, packaged native binaries/notices, and three Android 10 x86_64 device tests, including DNS, IPv4, IPv6, malformed and unreachable profiles, server-restart recovery and reconnect. The separate [public VPNGate run 50339480882](https://github.com/Emmanuel001afk/phormi-android/actions/runs/50339480882) passed one test with no skips, including an HTTPS request over at least one live VPNGate profile.
+
+The following earlier runs used v0.7.62 and are retained as historical context.
 
 GitHub Actions [run 50145721712](https://github.com/Emmanuel001afk/phormi-android/actions/runs/50145721712) passed the debug build, JVM tests, packaged native library checks for arm64-v8a, armeabi-v7a and x86_64, and 3 Android instrumentation tests on an Android 10 (API 29), x86_64 emulator. The controlled-server test exercised Phormi's monitor and activity consent flow, connected over UDP to a disposable OpenVPN server using inline certificates and AES-256-GCM, received HTTP traffic from an address reachable through that tunnel, and verified disconnect. No separate VPN client app was installed for the test.
 
