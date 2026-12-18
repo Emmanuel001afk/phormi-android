@@ -1,5 +1,6 @@
 plugins {
     id("com.android.library")
+    id("org.jetbrains.kotlin.android")
 }
 
 // Source is pinned as a Git submodule; native dependencies are pinned by upstream's submodules.
@@ -33,6 +34,7 @@ android {
     }
     externalNativeBuild { cmake { path = upstream.resolve("main/cpp/CMakeLists.txt") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = "17" }
 }
 
 dependencies {
