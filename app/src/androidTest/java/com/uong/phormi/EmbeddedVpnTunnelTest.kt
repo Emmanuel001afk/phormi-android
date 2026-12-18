@@ -77,6 +77,11 @@ class EmbeddedVpnTunnelTest {
                     val engineLog = de.blinkt.openvpn.core.VpnStatus.getlogbuffer().takeLast(12)
                         .joinToString(" | ") { it.getString(context) }.takeLast(2500)
                     assertTrue("No traffic through controlled VPN server. Status: ${PhormiVpnMonitor.verdict(context).statusText()} Log: $engineLog", successfulRequest)
+                    val ipv6 = URL("http://[fd55:55::1]:18081/").openConnection() as HttpURLConnection
+                    ipv6.connectTimeout = 5_000
+                    ipv6.readTimeout = 5_000
+                    try { assertEquals("No IPv6 traffic through controlled VPN", 200, ipv6.responseCode) }
+                    finally { ipv6.disconnect() }
                     val vpn = manager.activeNetwork ?: error("VPN network disappeared")
                     val properties = manager.getLinkProperties(vpn) ?: error("VPN link properties missing")
                     assertTrue("VPN DNS was not installed: ${properties.dnsServers}",

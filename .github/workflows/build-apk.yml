@@ -119,7 +119,8 @@ jobs:
           cp -R tools dist/phormi-android/ 2>/dev/null || true
           cp -R docs dist/phormi-android/ 2>/dev/null || true
           cp -R shared dist/phormi-android/ 2>/dev/null || true
-          cp build.gradle.kts settings.gradle.kts gradle.properties dist/phormi-android/ 2>/dev/null || true
+          cp build.gradle.kts settings.gradle.kts gradle.properties gradlew gradlew.bat README.md dist/phormi-android/
+          cp -R gradle dist/phormi-android/
           cp "$RELEASE_APK" dist/phormi-android/phormi-release-unsigned.apk
           cp "$DEBUG_APK" dist/phormi-android/phormi-debug.apk
           cd dist

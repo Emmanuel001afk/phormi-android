@@ -22,7 +22,8 @@ key $work/server.key
 dh none
 topology subnet
 server 10.55.0.0 255.255.255.0
-push "redirect-gateway def1"
+server-ipv6 fd55:55::/64
+push "redirect-gateway def1 ipv6"
 push "dhcp-option DNS 10.55.0.1"
 cipher AES-256-GCM
 data-ciphers AES-256-GCM:AES-128-GCM
@@ -50,9 +51,11 @@ for attempt in $(seq 1 30); do
   sleep 1
 done
 ip -4 addr show | grep -q '10\.55\.0\.1/' || { cat "$work/openvpn.log"; exit 1; }
+ip -6 addr show | grep -qi 'fd55:55::1/' || { cat "$work/openvpn.log"; exit 1; }
 mkdir -p "$work/public"
 printf "Phormi VPN test server\n" > "$work/public/index.html"
 nohup python3 -m http.server 18080 --bind 10.55.0.1 --directory "$work/public" > "$work/http.log" 2>&1 &
+nohup python3 -m http.server 18081 --bind fd55:55::1 --directory "$work/public" > "$work/http6.log" 2>&1 &
 
 # The test resolver only answers a synthetic name and is reachable solely through the tunnel.
 sudo nohup python3 "$GITHUB_WORKSPACE/tools/ci/vpn_test_dns.py" > "$work/dns.log" 2>&1 &
