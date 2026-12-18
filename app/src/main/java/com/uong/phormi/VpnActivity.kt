@@ -446,7 +446,7 @@ class VpnActivity : AppCompatActivity(), PhormiVpnMonitor.Listener {
 
     private fun writeCache(file: File, servers: List<PhormiVpnSourcePolicy.Server>) {
         try {
-            file.writeText(PhormiVpnSourcePolicy.encodeCache(servers))
+            file.bufferedWriter().use { PhormiVpnSourcePolicy.writeCache(it, servers) }
         } catch (_: Exception) {
             // A cache that cannot be written costs a download next time, nothing more.
         }

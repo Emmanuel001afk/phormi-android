@@ -424,16 +424,24 @@ object PhormiVpnSourcePolicy {
      * a line-per-server format with a unit separator cannot be confused by the free text the
      * feed publishes in the operator and message columns.
      */
-    fun encodeCache(servers: List<Server>): String = buildString {
-        append(CACHE_HEADER).append('\n')
-        for (server in servers) {
+    fun encodeCache(servers: List<Server>): String = buildString { writeCache(this, servers) }
+
+    /** Stream rows to disk instead of constructing a second multi-megabyte cache in memory. */
+    fun writeCache(output: Appendable, servers: List<Server>) {
+        output.append(CACHE_HEADER).append('\n')
+        for (server in servers.take(MAX_ROWS)) {
             val cells = listOf(
                 server.country, server.countryCode, server.host, server.ip,
                 server.score.toString(), server.ping.toString(), server.speed.toString(),
                 server.sessions.toString(), server.logType, server.operator, server.message,
                 server.ovpnBase64
-            ).map { cell(it) } + server.sources.joinToString("|") { cell(it) }
-            append(cells.joinToString(FIELD_SEPARATOR.toString())).append('\n')
+            )
+            cells.forEachIndexed { index, value ->
+                if (index > 0) output.append(FIELD_SEPARATOR)
+                output.append(cell(value))
+            }
+            output.append(FIELD_SEPARATOR)
+                .append(server.sources.joinToString("|") { cell(it) }).append('\n')
         }
     }
 

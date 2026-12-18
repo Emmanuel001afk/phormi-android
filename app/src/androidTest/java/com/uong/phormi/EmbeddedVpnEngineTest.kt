@@ -14,6 +14,7 @@ class EmbeddedVpnEngineTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test fun nativeEngineIsPackagedAndVpnServiceIsProtected() {
+        assertFalse("Embedded engine defaults were not initialized", de.blinkt.openvpn.core.GlobalPreferences.getForceConnected())
         val controller = OpenVpnController(context)
         assertTrue("Embedded OpenVPN binaries are missing for this ABI", controller.isInstalled())
         val service = context.packageManager.getServiceInfo(ComponentName(context, OpenVPNService::class.java), 0)

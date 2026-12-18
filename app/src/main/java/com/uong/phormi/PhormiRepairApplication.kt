@@ -30,6 +30,9 @@ class PhormiRepairApplication : Application() {
             // The VPN outlives its screen: the tunnel, the engine and the shade entry all do, so
             // the evidence is watched for as long as the process lives. The ghost process runs no
             // VPN screen and has no business holding a network callback.
+            // The embedded engine does not use upstream's managed-app restrictions UI.
+            // Its newer service still expects these defaults to be initialized on process start.
+            de.blinkt.openvpn.core.GlobalPreferences.setInstance(false, false, false)
             PhormiVpnMonitor.start(this)
             PhormiKeyboardPreferences.warm(this)
             Thread({
