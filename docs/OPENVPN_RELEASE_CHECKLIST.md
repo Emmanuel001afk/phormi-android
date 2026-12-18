@@ -5,7 +5,7 @@ responsible for approving distribution and for the rights to all Phormi and thir
 
 ## Source and license obligations
 
-* Phormi embeds ics-openvpn v0.7.62 at `9aee9b529a67cbc03dc10f9484d915b3440a2e81`.
+* Phormi embeds ics-openvpn v0.7.69 at `f669267e2547fddca04d0bc699739137085eb633`.
   Read `third_party/ics-openvpn/doc/LICENSE.txt` and `doc/README.txt`, including the GPL terms,
   upstream's additional terms and exceptions, and the licenses of bundled components. Renaming
   or modifying the engine does not remove copyright or license obligations. Upstream says its
@@ -26,8 +26,11 @@ responsible for approving distribution and for the rights to all Phormi and thir
 
 ## Security and operational gates
 
-* The engine and its native dependencies are pinned for reproducibility, **not** because this
-  version has passed a vulnerability review. Review upstream security releases and each shipped
+* The former v0.7.62 pin included OpenSSL 3.6.0; OpenSSL published later security fixes in
+  3.6.1 and 3.6.2. The upgrade to v0.7.69 replaces it with upstream's OpenSSL 4.1.0, subject to
+  successful integration testing and a current advisory review. The engine and its native
+  dependencies are pinned for reproducibility, **not** because this version has passed a
+  vulnerability review. Review upstream security releases and each shipped
   native dependency before release; update and retest regularly. `openvpn3` is checked out as an
   upstream dependency, while this build selects the OpenVPN 2/skeleton implementation.
 * Profiles from public feeds are untrusted. Phormi accepts a narrow set of directives and inline
