@@ -34,74 +34,77 @@ class EmbeddedVpnTunnelTest {
         assertTrue("Controlled-server profile missing", config.contains("remote 10.0.2.2"))
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences(PhormiVpnMonitor.PREFS, Context.MODE_PRIVATE)
-        prefs.edit().putString(PhormiVpnMonitor.KEY_LABEL, "CI test server")
-            .putString(PhormiVpnMonitor.KEY_PROFILE, Base64.getEncoder().encodeToString(config.toByteArray()))
-            .commit()
-        val outcome = AtomicReference<OpenVpnController.Outcome>()
-        val manager = context.getSystemService(ConnectivityManager::class.java)
-        var successfulRequest = false
-        ActivityScenario.launch(VpnActivity::class.java).use { scenario ->
-            try {
-                // Exercise the same monitor, consent callback and controller that the screen uses.
-                scenario.onActivity { PhormiVpnMonitor.connect(context, it) { result -> outcome.set(result) } }
-                if (outcome.get() is OpenVpnController.Outcome.ConsentNeeded) {
-                    assertTrue("Android VPN consent was not shown", device.wait(Until.hasObject(By.res("android", "button1")), 15_000))
-                    val button = device.findObject(By.res("android", "button1"))
-                    val promptText = button.text
-                    val promptPackage = device.currentPackageName
-                    button.click()
-                    val consentDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
-                    while (VpnService.prepare(context) != null && System.nanoTime() < consentDeadline) Thread.sleep(100)
-                    assertNull("VPN consent did not become active; tapped $promptText in $promptPackage; current=${device.currentPackageName}", VpnService.prepare(context))
-                    // Wait until VpnActivity's onActivityResult has had the opportunity to run.
-                    scenario.onActivity { }
-                } else {
-                    assertTrue("VPN did not start: ${outcome.get()}", outcome.get() is OpenVpnController.Outcome.Sent)
-                }
-                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
-                while (!successfulRequest && System.nanoTime() < deadline) {
-                    try {
-                        val network = manager.activeNetwork
-                        val caps = if (network != null) manager.getNetworkCapabilities(network) else null
-                        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
-                            val conn = URL("http://10.55.0.1:18080/").openConnection() as HttpURLConnection
-                            conn.connectTimeout = 1_000
-                            conn.readTimeout = 1_000
-                            try { successfulRequest = conn.responseCode == 200 } finally { conn.disconnect() }
-                        }
-                    } catch (_: Exception) { /* The tunnel may still be connecting. */ }
-                    if (!successfulRequest) Thread.sleep(250)
-                }
-                val engineLog = de.blinkt.openvpn.core.VpnStatus.getlogbuffer().takeLast(12)
-                    .joinToString(" | ") { it.getString(context) }.takeLast(2500)
-                assertTrue("No traffic through controlled VPN server. Status: ${PhormiVpnMonitor.verdict(context).statusText()} Log: $engineLog", successfulRequest)
-                val vpn = manager.activeNetwork ?: error("VPN network disappeared")
-                val properties = manager.getLinkProperties(vpn) ?: error("VPN link properties missing")
-                assertTrue("VPN DNS was not installed: ${properties.dnsServers}",
-                    properties.dnsServers.any { it.hostAddress == "10.55.0.1" })
-                val resolved = InetAddress.getAllByName("vpn-test.phormi.invalid")
-                assertTrue("Synthetic name did not resolve through VPN DNS: ${resolved.toList()}",
-                    resolved.any { it.hostAddress == "10.55.0.1" })
-            } finally {
-                val stopped = CountDownLatch(1)
-                val stopOutcome = AtomicReference<OpenVpnController.Outcome>()
-                instrumentation.runOnMainSync {
-                    PhormiVpnMonitor.disconnect(context) { result -> stopOutcome.set(result); stopped.countDown() }
-                }
-                assertTrue("VPN disconnect request did not finish", stopped.await(10, TimeUnit.SECONDS))
-                if (successfulRequest) {
-                    assertTrue("VPN stop failed: ${stopOutcome.get()}", stopOutcome.get() is OpenVpnController.Outcome.Sent)
-                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
-                    var vpnActive = true
-                    while (vpnActive && System.nanoTime() < deadline) {
-                        val active = manager.activeNetwork
-                        vpnActive = active != null && manager.getNetworkCapabilities(active)
-                            ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-                        if (vpnActive) Thread.sleep(100)
+        // A second complete start/stop checks that the embedded service can be reused.
+        repeat(2) {
+            prefs.edit().putString(PhormiVpnMonitor.KEY_LABEL, "CI test server")
+                .putString(PhormiVpnMonitor.KEY_PROFILE, Base64.getEncoder().encodeToString(config.toByteArray()))
+                .commit()
+            val outcome = AtomicReference<OpenVpnController.Outcome>()
+            val manager = context.getSystemService(ConnectivityManager::class.java)
+            var successfulRequest = false
+            ActivityScenario.launch(VpnActivity::class.java).use { scenario ->
+                try {
+                    // Exercise the same monitor, consent callback and controller that the screen uses.
+                    scenario.onActivity { PhormiVpnMonitor.connect(context, it) { result -> outcome.set(result) } }
+                    if (outcome.get() is OpenVpnController.Outcome.ConsentNeeded) {
+                        assertTrue("Android VPN consent was not shown", device.wait(Until.hasObject(By.res("android", "button1")), 15_000))
+                        val button = device.findObject(By.res("android", "button1"))
+                        val promptText = button.text
+                        val promptPackage = device.currentPackageName
+                        button.click()
+                        val consentDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12)
+                        while (VpnService.prepare(context) != null && System.nanoTime() < consentDeadline) Thread.sleep(100)
+                        assertNull("VPN consent did not become active; tapped $promptText in $promptPackage; current=${device.currentPackageName}", VpnService.prepare(context))
+                        // Wait until VpnActivity's onActivityResult has had the opportunity to run.
+                        scenario.onActivity { }
+                    } else {
+                        assertTrue("VPN did not start: ${outcome.get()}", outcome.get() is OpenVpnController.Outcome.Sent)
                     }
-                    assertFalse("VPN remained active after disconnect", vpnActive)
+                    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
+                    while (!successfulRequest && System.nanoTime() < deadline) {
+                        try {
+                            val network = manager.activeNetwork
+                            val caps = if (network != null) manager.getNetworkCapabilities(network) else null
+                            if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+                                val conn = URL("http://10.55.0.1:18080/").openConnection() as HttpURLConnection
+                                conn.connectTimeout = 1_000
+                                conn.readTimeout = 1_000
+                                try { successfulRequest = conn.responseCode == 200 } finally { conn.disconnect() }
+                            }
+                        } catch (_: Exception) { /* The tunnel may still be connecting. */ }
+                        if (!successfulRequest) Thread.sleep(250)
+                    }
+                    val engineLog = de.blinkt.openvpn.core.VpnStatus.getlogbuffer().takeLast(12)
+                        .joinToString(" | ") { it.getString(context) }.takeLast(2500)
+                    assertTrue("No traffic through controlled VPN server. Status: ${PhormiVpnMonitor.verdict(context).statusText()} Log: $engineLog", successfulRequest)
+                    val vpn = manager.activeNetwork ?: error("VPN network disappeared")
+                    val properties = manager.getLinkProperties(vpn) ?: error("VPN link properties missing")
+                    assertTrue("VPN DNS was not installed: ${properties.dnsServers}",
+                        properties.dnsServers.any { it.hostAddress == "10.55.0.1" })
+                    val resolved = InetAddress.getAllByName("vpn-test.phormi.invalid")
+                    assertTrue("Synthetic name did not resolve through VPN DNS: ${resolved.toList()}",
+                        resolved.any { it.hostAddress == "10.55.0.1" })
+                } finally {
+                    val stopped = CountDownLatch(1)
+                    val stopOutcome = AtomicReference<OpenVpnController.Outcome>()
+                    instrumentation.runOnMainSync {
+                        PhormiVpnMonitor.disconnect(context) { result -> stopOutcome.set(result); stopped.countDown() }
+                    }
+                    assertTrue("VPN disconnect request did not finish", stopped.await(10, TimeUnit.SECONDS))
+                    if (successfulRequest) {
+                        assertTrue("VPN stop failed: ${stopOutcome.get()}", stopOutcome.get() is OpenVpnController.Outcome.Sent)
+                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+                        var vpnActive = true
+                        while (vpnActive && System.nanoTime() < deadline) {
+                            val active = manager.activeNetwork
+                            vpnActive = active != null && manager.getNetworkCapabilities(active)
+                                ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                            if (vpnActive) Thread.sleep(100)
+                        }
+                        assertFalse("VPN remained active after disconnect", vpnActive)
+                    }
+                    instrumentation.runOnMainSync { PhormiVpnMonitor.clearSelection(context) }
                 }
-                instrumentation.runOnMainSync { PhormiVpnMonitor.clearSelection(context) }
             }
         }
     }
