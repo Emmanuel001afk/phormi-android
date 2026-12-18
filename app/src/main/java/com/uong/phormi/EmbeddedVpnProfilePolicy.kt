@@ -2,12 +2,16 @@ package com.uong.phormi
 
 /** Reject directives that could make a downloaded profile execute code or access local files. */
 object EmbeddedVpnProfilePolicy {
-    private val forbidden = setOf(
-        "up", "down", "route-up", "route-pre-down", "ipchange", "tls-verify", "learn-address",
-        "client-connect", "client-disconnect", "auth-user-pass-verify", "plugin", "script-security",
-        "management", "config", "cd", "chroot", "daemon", "log", "log-append", "status",
-        "writepid", "askpass", "pkcs12", "secret", "auth-user-pass", "http-proxy-user-pass",
-        "pkcs11-providers", "capath", "extra-certs", "dh"
+    // Downloaded profiles are untrusted. ConfigParser passes unknown options through to
+    // OpenVPN as custom configuration, so a denylist is not a safe boundary.
+    private val allowed = setOf(
+        "client", "tls-client", "dev", "proto", "remote", "remote-random", "port", "rport",
+        "nobind", "persist-key", "persist-tun", "resolv-retry", "connect-retry",
+        "connect-retry-max", "connect-timeout", "server-poll-timeout", "float", "verb",
+        "cipher", "data-ciphers", "ncp-ciphers", "auth", "auth-nocache", "remote-cert-tls",
+        "verify-x509-name", "tls-version-min", "tls-version-max", "tls-cipher",
+        "tls-ciphersuites", "tls-cert-profile", "key-direction", "comp-lzo", "compress",
+        "ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2", "crl-verify"
     )
     private val inlineOnly = setOf("ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2", "crl-verify")
     private val tag = Regex("^<([a-zA-Z0-9_-]+)>$")
@@ -39,8 +43,8 @@ object EmbeddedVpnProfilePolicy {
             // reinterpret those differently from its parser for downloaded profiles.
             if (!rawName.matches(Regex("[a-zA-Z0-9_-]+")))
                 return "Profile contains an unsupported directive name."
-            val name = rawName.lowercase()
-            if (name in forbidden) return "Profile contains unsupported directive $name."
+            val name = rawName
+            if (name !in allowed) return "Profile contains unsupported directive $name."
             if (name in inlineOnly && parts.getOrNull(1)?.substringBefore(' ') != "[inline]")
                 return "Profile requires a local $name file; choose a server with inline certificates."
         }
