@@ -28,7 +28,7 @@ push "dhcp-option DNS 10.55.0.1"
 cipher AES-256-GCM
 data-ciphers AES-256-GCM:AES-128-GCM
 auth SHA256
-keepalive 10 120
+keepalive 2 8
 persist-key
 persist-tun
 verb 3
@@ -59,3 +59,4 @@ nohup python3 -m http.server 18081 --bind fd55:55::1 --directory "$work/public" 
 
 # The test resolver only answers a synthetic name and is reachable solely through the tunnel.
 sudo nohup python3 "$GITHUB_WORKSPACE/tools/ci/vpn_test_dns.py" > "$work/dns.log" 2>&1 &
+sudo nohup python3 "$GITHUB_WORKSPACE/tools/ci/vpn_test_control.py" > "$work/control.log" 2>&1 &

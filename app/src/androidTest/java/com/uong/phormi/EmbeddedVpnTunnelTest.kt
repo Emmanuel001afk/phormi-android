@@ -1,6 +1,7 @@
 package com.uong.phormi
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
@@ -12,6 +13,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import de.blinkt.openvpn.core.ConnectionStatus
+import de.blinkt.openvpn.core.VpnStatus
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,6 +25,7 @@ import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** CI supplies a short-lived local OpenVPN server and a test-only certificate profile. */
 @RunWith(AndroidJUnit4::class)
@@ -89,6 +93,38 @@ class EmbeddedVpnTunnelTest {
                     val resolved = InetAddress.getAllByName("vpn-test.phormi.invalid")
                     assertTrue("Synthetic name did not resolve through VPN DNS: ${resolved.toList()}",
                         resolved.any { it.hostAddress == "10.55.0.1" })
+                    if (attempt == 0) {
+                        val interrupted = AtomicBoolean(false)
+                        val recovered = AtomicBoolean(false)
+                        val listener = object : VpnStatus.StateListener {
+                            override fun updateState(state: String?, message: String?, resourceId: Int,
+                                level: ConnectionStatus?, intent: Intent?) {
+                                if (level == ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET ||
+                                    level == ConnectionStatus.LEVEL_CONNECTING_SERVER_REPLIED ||
+                                    level == ConnectionStatus.LEVEL_NONETWORK) interrupted.set(true)
+                                if (interrupted.get() && level == ConnectionStatus.LEVEL_CONNECTED) recovered.set(true)
+                            }
+                            override fun setConnectedVPN(uuid: String?) = Unit
+                        }
+                        VpnStatus.addStateListener(listener)
+                        try {
+                            val restart = URL("http://10.55.0.1:18082/restart").openConnection() as HttpURLConnection
+                            restart.connectTimeout = 5_000
+                            restart.readTimeout = 5_000
+                            try { assertEquals("Could not trigger test-server restart", 200, restart.responseCode) }
+                            finally { restart.disconnect() }
+                            val retryUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
+                            while (!recovered.get() && System.nanoTime() < retryUntil) Thread.sleep(250)
+                            assertTrue("Engine did not report interruption and automatic reconnection", recovered.get())
+                            val probe = URL("http://10.55.0.1:18080/").openConnection() as HttpURLConnection
+                            probe.connectTimeout = 5_000
+                            probe.readTimeout = 5_000
+                            try { assertEquals("Traffic did not recover after restart", 200, probe.responseCode) }
+                            finally { probe.disconnect() }
+                        } finally {
+                            VpnStatus.removeStateListener(listener)
+                        }
+                    }
                 } finally {
                     val stopped = CountDownLatch(1)
                     val stopOutcome = AtomicReference<OpenVpnController.Outcome>()
