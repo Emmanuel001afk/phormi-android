@@ -16,6 +16,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
@@ -74,6 +75,13 @@ class EmbeddedVpnTunnelTest {
                 val engineLog = de.blinkt.openvpn.core.VpnStatus.getlogbuffer().takeLast(12)
                     .joinToString(" | ") { it.getString(context) }.takeLast(2500)
                 assertTrue("No traffic through controlled VPN server. Status: ${PhormiVpnMonitor.verdict(context).statusText()} Log: $engineLog", successfulRequest)
+                val vpn = manager.activeNetwork ?: error("VPN network disappeared")
+                val properties = manager.getLinkProperties(vpn) ?: error("VPN link properties missing")
+                assertTrue("VPN DNS was not installed: ${properties.dnsServers}",
+                    properties.dnsServers.any { it.hostAddress == "10.55.0.1" })
+                val resolved = InetAddress.getAllByName("vpn-test.phormi.invalid")
+                assertTrue("Synthetic name did not resolve through VPN DNS: ${resolved.toList()}",
+                    resolved.any { it.hostAddress == "10.55.0.1" })
             } finally {
                 val stopped = CountDownLatch(1)
                 val stopOutcome = AtomicReference<OpenVpnController.Outcome>()
