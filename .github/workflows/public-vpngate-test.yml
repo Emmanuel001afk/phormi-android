@@ -1,6 +1,12 @@
 name: Public VPNGate compatibility (best effort)
 on:
   workflow_dispatch:
+  push:
+    branches: [arena/d97d579d-phormi-android]
+    paths:
+      - .github/workflows/public-vpngate-test.yml
+      - app/src/androidTest/java/com/uong/phormi/PublicVpnGateTest.kt
+      - tools/ci/select_vpngate_profiles.py
 permissions:
   contents: read
 jobs:
