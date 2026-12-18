@@ -35,7 +35,7 @@ class EmbeddedVpnTunnelTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences(PhormiVpnMonitor.PREFS, Context.MODE_PRIVATE)
         // A second complete start/stop checks that the embedded service can be reused.
-        repeat(2) {
+        repeat(2) { attempt ->
             prefs.edit().putString(PhormiVpnMonitor.KEY_LABEL, "CI test server")
                 .putString(PhormiVpnMonitor.KEY_PROFILE, Base64.getEncoder().encodeToString(config.toByteArray()))
                 .commit()
@@ -109,6 +109,36 @@ class EmbeddedVpnTunnelTest {
                         assertFalse("VPN remained active after disconnect", vpnActive)
                     }
                     instrumentation.runOnMainSync { PhormiVpnMonitor.clearSelection(context) }
+                }
+            }
+            if (attempt == 0) {
+                // Consent is already granted. Malformed options must fail before service launch.
+                val malformed = AtomicReference<OpenVpnController.Outcome>()
+                instrumentation.runOnMainSync {
+                    OpenVpnController(context).connect(null, "client\ndev tun\nremote") { malformed.set(it) }
+                }
+                assertTrue("Malformed profile was not refused", malformed.get() is OpenVpnController.Outcome.Refused)
+
+                // No server listens on this port: a request is not a connection and must cancel.
+                val unreachable = config.replace("remote 10.0.2.2 1194", "remote 10.0.2.2 1195")
+                prefs.edit().putString(PhormiVpnMonitor.KEY_PROFILE,
+                    Base64.getEncoder().encodeToString(unreachable.toByteArray())).commit()
+                ActivityScenario.launch(VpnActivity::class.java).use { scenario ->
+                    try {
+                        val outcome = AtomicReference<OpenVpnController.Outcome>()
+                        scenario.onActivity { PhormiVpnMonitor.connect(context, it) { result -> outcome.set(result) } }
+                        assertTrue("Failed to start unreachable-server attempt: ${outcome.get()}", outcome.get() is OpenVpnController.Outcome.Sent)
+                        Thread.sleep(4_000)
+                        val active = manager.activeNetwork
+                        assertFalse("Unreachable server was reported as a VPN", active != null &&
+                            manager.getNetworkCapabilities(active)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true)
+                        assertFalse("Unreachable server was reported as connected", PhormiVpnMonitor.verdict(context).connected)
+                    } finally {
+                        val stopped = CountDownLatch(1)
+                        instrumentation.runOnMainSync { PhormiVpnMonitor.disconnect(context) { stopped.countDown() } }
+                        assertTrue("Unreachable attempt did not cancel", stopped.await(10, TimeUnit.SECONDS))
+                        instrumentation.runOnMainSync { PhormiVpnMonitor.clearSelection(context) }
+                    }
                 }
             }
         }
