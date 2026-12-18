@@ -7,6 +7,9 @@ on:
       - .github/workflows/public-vpngate-test.yml
       - third_party/ics-openvpn
       - embedded-openvpn/build.gradle.kts
+      - app/src/main/java/com/uong/phormi/PhormiRepairApplication.kt
+      - app/src/main/java/com/uong/phormi/OpenVpnController.kt
+      - app/src/main/java/com/uong/phormi/EmbeddedVpnProfilePolicy.kt
       - app/src/androidTest/java/com/uong/phormi/PublicVpnGateTest.kt
       - tools/ci/select_vpngate_profiles.py
       - tools/ci/run_public_vpngate_test.sh
