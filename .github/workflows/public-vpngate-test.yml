@@ -47,6 +47,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             adb push /tmp/phormi-public-profiles.txt /data/local/tmp/phormi-public-profiles.txt
+            bash <<'BASH'
             set -o pipefail
             for attempt in 1 2 3; do
               set +e
@@ -58,6 +59,7 @@ jobs:
               echo "Maven rate-limited dependency downloads; retrying (attempt $attempt)."
               sleep 30
             done
+            BASH
       - name: Verify that the public test actually ran
         if: always()
         run: python3 tools/annotate_device_failures.py --strict
