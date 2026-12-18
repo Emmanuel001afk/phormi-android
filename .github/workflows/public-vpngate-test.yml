@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/public-vpngate-test.yml
       - third_party/ics-openvpn
+      - embedded-openvpn/build.gradle.kts
       - app/src/androidTest/java/com/uong/phormi/PublicVpnGateTest.kt
       - tools/ci/select_vpngate_profiles.py
       - tools/ci/run_public_vpngate_test.sh
