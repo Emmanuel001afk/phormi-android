@@ -866,7 +866,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             PhormiKeyboardClipboardStore.capturePrimaryClipboard(this)
             setInputView(render())
         }
-        add("Cursor", "Cursor controls", compactLabel = "↖") {
+        add("Cursor", "Cursor controls", weight = 1.35f, compactLabel = "↖") {
             cursorPointerMode = false; cursorSelecting = false; cursorByWord = false
             panel = Panel.CURSOR; setInputView(render())
         }
@@ -1418,7 +1418,14 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     private fun cursorRow(root: LinearLayout, items: List<Triple<String, String, () -> Unit>>, repeat: Set<String> = emptySet()) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         items.forEach { (label, description, action) ->
-            val key = pill(label, action).apply { contentDescription = description }
+            val key = pill(label, action).apply {
+                contentDescription = description
+                isSelected = when (description) {
+                    "Toggle text selection" -> cursorSelecting
+                    "Toggle word movement" -> cursorByWord
+                    else -> false
+                }
+            }
             if (description in repeat) installRepeat(key, action)
             row.addView(key, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
         }

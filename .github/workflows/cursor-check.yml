@@ -59,3 +59,16 @@ jobs:
             app/build/reports/tests/
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
+  previous-diagnostics:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/155702174962/logs" > /tmp/previous.log
+          grep -E 'PhormiCursorWorkspaceTest.kt:|AssertionError|PhormiCursorWorkspaceTest >' /tmp/previous.log | tail -20 | while IFS= read -r line; do
+            echo "::notice title=Previous test::$line"
+          done

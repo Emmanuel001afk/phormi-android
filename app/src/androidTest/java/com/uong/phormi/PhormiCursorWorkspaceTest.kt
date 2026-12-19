@@ -92,4 +92,62 @@ class PhormiCursorWorkspaceTest {
             }
         }
     }
+    @Test fun pointerClickActivatesARealWebPageButton() {
+        val loaded = java.util.concurrent.CountDownLatch(1)
+        val clicked = java.util.concurrent.CountDownLatch(1)
+        lateinit var pointer: PhormiBrowserPointer
+        lateinit var web: WebView
+        ActivityScenario.launch(KeyboardTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                web = WebView(activity).apply {
+                    settings.javaScriptEnabled = true
+                    webViewClient = object : android.webkit.WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) { loaded.countDown() }
+                    }
+                    webChromeClient = object : android.webkit.WebChromeClient() {
+                        override fun onReceivedTitle(view: WebView?, title: String?) {
+                            if (title == "pointer clicked") clicked.countDown()
+                        }
+                    }
+                }
+                activity.setContentView(FrameLayout(activity).apply { addView(web, FrameLayout.LayoutParams(-1, -1)) })
+                pointer = PhormiBrowserPointer { web }
+                web.loadDataWithBaseURL("https://example.test/", """<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0"><button style="width:100vw;height:100vh" onclick="document.title='pointer clicked'">Click</button></body></html>""", "text/html", "UTF-8", null)
+            }
+            assertTrue("page loaded", loaded.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            scenario.onActivity { assertTrue(pointer.show()); assertTrue(pointer.click()) }
+            assertTrue("touch reaches the web page", clicked.await(8, java.util.concurrent.TimeUnit.SECONDS))
+            scenario.onActivity { pointer.hide(); web.destroy() }
+        }
+    }
+
+    @Test fun pointerScrollMovesARealWebPage() {
+        val loaded = java.util.concurrent.CountDownLatch(1)
+        val checked = java.util.concurrent.CountDownLatch(1)
+        var scroll = 0
+        lateinit var pointer: PhormiBrowserPointer
+        lateinit var web: WebView
+        ActivityScenario.launch(KeyboardTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                web = WebView(activity).apply {
+                    webViewClient = object : android.webkit.WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) { loaded.countDown() }
+                    }
+                }
+                activity.setContentView(FrameLayout(activity).apply { addView(web, FrameLayout.LayoutParams(-1, -1)) })
+                pointer = PhormiBrowserPointer { web }
+                web.loadDataWithBaseURL("https://example.test/", "<html><meta name='viewport' content='width=device-width,initial-scale=1'><body style='height:4000px'>Scroll fixture</body></html>", "text/html", "UTF-8", null)
+            }
+            assertTrue(loaded.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            scenario.onActivity {
+                assertTrue(pointer.show())
+                assertTrue(pointer.scroll(250 * web.resources.displayMetrics.density))
+                web.postDelayed({ scroll = web.scrollY; checked.countDown() }, 1000)
+            }
+            assertTrue(checked.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("scroll should move the page", scroll > 0)
+            scenario.onActivity { pointer.hide(); web.destroy() }
+        }
+    }
+
 }
