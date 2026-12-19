@@ -1,0 +1,24 @@
+name: Diagnose AEM publication
+on:
+  push:
+    branches: [arena/d97d579d-phormi-android]
+    paths: [.github/workflows/aem-diagnostics.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Summarize publication failure without exposing log contents
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Emmanuel001afk/phormi-android/actions/jobs/155658396939/logs > /tmp/aem-job.log
+          python3 - <<'PY'
+          import re
+          text = open('/tmp/aem-job.log', errors='replace').read()
+          patterns = [r"AEM publish '[^']+' failed with HTTP [0-9]{3}", r'AEM Storage upload failed with HTTP [0-9]{3}', r"AEM publish '[^']+' request failed \(curl exit [0-9]+\)", r'curl: \([0-9]+\)']
+          hits = [m.group(0) for p in patterns for m in re.finditer(p, text)]
+          print('::notice title=AEM diagnostic::' + ('; '.join(hits[-6:]) if hits else 'No recognized error line found'))
+          PY
