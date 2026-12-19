@@ -45,17 +45,28 @@ class PhormiCursorWorkspaceTest {
             click("Cursor controls")
             assertTrue(device.wait(Until.hasObject(By.desc("Text cursor controls")), 3000))
             click("Move left")
-            scenario.onActivity { assertEquals(4, it.editor.selectionStart); assertEquals(4, it.editor.selectionEnd) }
+            scenario.onActivity { assertEquals("caret after left", 4, it.editor.selectionStart); assertEquals("caret end after left", 4, it.editor.selectionEnd) }
             click("Toggle text selection")
             click("Move left")
             scenario.onActivity {
-                assertEquals(3, minOf(it.editor.selectionStart, it.editor.selectionEnd))
-                assertEquals(4, maxOf(it.editor.selectionStart, it.editor.selectionEnd))
+                assertEquals("selection start", 3, minOf(it.editor.selectionStart, it.editor.selectionEnd))
+                assertEquals("selection end", 4, maxOf(it.editor.selectionStart, it.editor.selectionEnd))
             }
             click("Copy")
             scenario.onActivity { it.editor.setSelection(it.editor.length()) }
             click("Paste")
             scenario.onActivity { assertEquals("hello worldl", it.editor.text.toString()) }
+            click("Toggle text selection")
+            scenario.onActivity { it.editor.setText("hello world"); it.editor.setSelection(11) }
+            click("Toggle word movement")
+            click("Move left")
+            scenario.onActivity { assertEquals("word-left", 6, it.editor.selectionStart) }
+            click("Toggle text selection")
+            click("Move left")
+            scenario.onActivity {
+                assertEquals("word selection start", 0, minOf(it.editor.selectionStart, it.editor.selectionEnd))
+                assertEquals("word selection end", 6, maxOf(it.editor.selectionStart, it.editor.selectionEnd))
+            }
             click("Back to keyboard")
             assertTrue(device.wait(Until.hasObject(By.desc("Space")), 3000))
         }

@@ -1462,12 +1462,21 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         finishGlide(); finishHangul()
         val ic = currentInputConnection ?: return
         var meta = 0
-        if (cursorSelecting) meta = meta or KeyEvent.META_SHIFT_ON
+        if (cursorSelecting && code != KeyEvent.KEYCODE_FORWARD_DEL) meta = meta or KeyEvent.META_SHIFT_ON
         if (cursorByWord && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT ||
                 code == KeyEvent.KEYCODE_MOVE_HOME || code == KeyEvent.KEYCODE_MOVE_END)) meta = meta or KeyEvent.META_CTRL_ON
         val now = android.os.SystemClock.uptimeMillis()
-        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
-        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
+        // Some Android editors keep their own modifier state rather than inspecting the
+        // arrow's meta bits. Send real modifier transitions as a hardware keyboard would.
+        fun send(action: Int, key: Int, state: Int) {
+            ic.sendKeyEvent(KeyEvent(now, android.os.SystemClock.uptimeMillis(), action, key, 0, state))
+        }
+        if (meta and KeyEvent.META_SHIFT_ON != 0) send(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.META_SHIFT_ON)
+        if (meta and KeyEvent.META_CTRL_ON != 0) send(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_CTRL_LEFT, meta)
+        send(KeyEvent.ACTION_DOWN, code, meta)
+        send(KeyEvent.ACTION_UP, code, meta)
+        if (meta and KeyEvent.META_CTRL_ON != 0) send(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_CTRL_LEFT, meta and KeyEvent.META_CTRL_ON.inv())
+        if (meta and KeyEvent.META_SHIFT_ON != 0) send(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0)
     }
 
     private fun cursorEdit(action: Int) {
@@ -1498,6 +1507,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
                         true
                     }
                 }
+                MotionEvent.ACTION_POINTER_DOWN -> { distance = dp(100).toFloat(); true }
                 MotionEvent.ACTION_UP -> { if (!cursorDragging && distance < dp(8)) view.performClick(); true }
                 MotionEvent.ACTION_CANCEL -> true
                 else -> true
@@ -1518,7 +1528,10 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
                 if (PhormiBrowserPointerBridge.drag(editorInfo?.packageName, next)) { cursorDragging = next; setInputView(render()) } else unavailable()
             })))
         cursorRow(root, listOf(
-            Triple("Activate", "Activate page pointer", { if (!PhormiBrowserPointerBridge.show(editorInfo?.packageName)) unavailable() }),
+            Triple("Activate", "Activate page pointer", {
+                cursorDragging = false
+                if (PhormiBrowserPointerBridge.show(editorInfo?.packageName)) setInputView(render()) else unavailable()
+            }),
             Triple("Scroll ↑", "Scroll page up", { if (!PhormiBrowserPointerBridge.scroll(editorInfo?.packageName, -dp(180).toFloat())) unavailable() }),
             Triple("Scroll ↓", "Scroll page down", { if (!PhormiBrowserPointerBridge.scroll(editorInfo?.packageName, dp(180).toFloat())) unavailable() })))
     }

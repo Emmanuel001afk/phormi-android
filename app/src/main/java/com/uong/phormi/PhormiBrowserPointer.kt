@@ -136,20 +136,12 @@ class PhormiBrowserPointer(private val activePage: () -> WebView?) {
         return true
     }
 
-    /** Scroll using a bounded touch swipe, not JavaScript or global input injection. */
+    /** Scroll the active document, not another app, tab, or an untrusted injected script. */
     fun scroll(dy: Float): Boolean {
         val view = liveView() ?: return false
         if (pressed) return false
-        val bounds = visibleBounds(view) ?: return false
-        val savedX = x; val savedY = y
-        x = bounds.exactCenterX(); y = bounds.exactCenterY()
-        downAt = SystemClock.uptimeMillis(); send(view, MotionEvent.ACTION_DOWN)
-        if (target?.get() !== view || activePage() !== view || !view.isShown) {
-            send(view, MotionEvent.ACTION_CANCEL); return false
-        }
-        y = (y - dy).coerceIn(bounds.top.toFloat(), (bounds.bottom - 1).toFloat())
-        send(view, MotionEvent.ACTION_MOVE); send(view, MotionEvent.ACTION_UP)
-        x = savedX; y = savedY; updateIcon(view, bounds)
+        view.scrollBy(0, dy.toInt())
+        visibleBounds(view)?.let { updateIcon(view, it) }
         return true
     }
 
