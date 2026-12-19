@@ -76,7 +76,11 @@ class PhormiBrowserPointer(private val activePage: () -> WebView?) {
 
     private fun liveView(): WebView? {
         val view = target?.get() ?: return null
-        if (activePage() !== view || visibleBounds(view) == null) { hide(); return null }
+        val bounds = visibleBounds(view)
+        if (activePage() !== view || bounds == null) { hide(); return null }
+        // The IME, rotation, or browser chrome may have resized the visible page since the
+        // last movement. Never dispatch a click at a formerly visible, now obscured location.
+        updateIcon(view, bounds)
         return view
     }
 

@@ -75,7 +75,11 @@ class PhormiCursorWorkspaceTest {
     @Test fun pointerIsConfinedToActiveViewAndCancelsAnInterruptedDrag() {
         class RecordingView(context: Context) : WebView(context) {
             val events = mutableListOf<Int>()
-            override fun dispatchTouchEvent(event: MotionEvent): Boolean { events += event.actionMasked; return true }
+            var lastX = 0f
+            var lastY = 0f
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                events += event.actionMasked; lastX = event.x; lastY = event.y; return true
+            }
         }
         ActivityScenario.launch(KeyboardTestActivity::class.java).use { scenario ->
             lateinit var first: RecordingView
@@ -93,6 +97,11 @@ class PhormiCursorWorkspaceTest {
                 assertTrue(pointer.show())
                 assertTrue(pointer.click())
                 assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), first.events.takeLast(2))
+                assertTrue(pointer.move(10000f, 10000f))
+                first.layout(first.left, first.top, first.left + first.width / 2, first.top + first.height / 2)
+                assertTrue(pointer.click())
+                assertTrue("resized page clips pointer X", first.lastX < first.width)
+                assertTrue("resized page clips pointer Y", first.lastY < first.height)
                 assertTrue(pointer.beginDrag())
                 assertTrue(pointer.move(30f, 10f))
                 active = second
