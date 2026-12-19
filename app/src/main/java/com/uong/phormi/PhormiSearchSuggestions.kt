@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit
 class PhormiSearchSuggestions(
     private val activity: Activity,
     private val input: EditText,
-    anchor: View,
+    private val anchor: View,
     private val selected: (PhormiSuggestionPolicy.Item) -> Unit
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -165,12 +165,12 @@ class PhormiSearchSuggestions(
 
     private fun render(query: String, online: List<String>, provider: String?) {
         if (activity.isFinishing || activity.isDestroyed || !input.hasFocus() ||
-            !popup.anchorView.isAttachedToWindow || !popup.anchorView.isShown) return
+            !anchor.isAttachedToWindow || !anchor.isShown) return
         rows = PhormiSuggestionPolicy.combine(query, local, online, provider)
         disclosure = provider?.let { "Online suggestions: typing is sent to ${if (it == "YouTube") "Google (YouTube)" else it}" }
         adapter.notifyDataSetChanged()
         if (adapter.count == 0) { popup.dismiss(); return }
-        popup.width = (popup.anchorView.width).coerceAtLeast(dp(220))
+        popup.width = anchor.width.coerceAtLeast(dp(220))
         popup.show()
     }
 
