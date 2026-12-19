@@ -25,7 +25,7 @@ modifier keys they honor; password and other restricted editors enforce their ow
 Pointer mode is explicitly activated from the panel and is confined to the visible normal
 Phormi WebView while the keyboard is open. It draws an in-view pointer and dispatches touch
 interactions to that same page, with trackpad movement, click, long press, drag/drop, and
-scroll buttons. It does not inject input into other apps, Ghost windows, browser chrome,
+buttons that scroll the main document (not independently scrollable subframes). It does not inject input into other apps, Ghost windows, browser chrome,
 split-screen, locked/fullscreen views, or hidden/background tabs. It needs no system overlay
 or accessibility permissions. Touch emulation is not identical to a physical desktop mouse:
 websites may handle clicks, context menus, drag, scrolling, and hover differently. The pointer

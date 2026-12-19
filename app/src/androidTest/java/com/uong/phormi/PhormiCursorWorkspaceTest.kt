@@ -161,4 +161,40 @@ class PhormiCursorWorkspaceTest {
         }
     }
 
+    @Test fun keyboardPointerControlsTheVisibleBrowserPageOnly() {
+        val loaded = java.util.concurrent.CountDownLatch(1)
+        val clicked = java.util.concurrent.CountDownLatch(1)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val method = MainActivity::class.java.getDeclaredMethod("activeWebView").apply { isAccessible = true }
+                val web = method.invoke(activity) as WebView
+                activity.findViewById<android.view.View>(R.id.start_page_container).visibility = android.view.View.GONE
+                activity.findViewById<android.view.View>(R.id.url_toolbar).visibility = android.view.View.VISIBLE
+                web.visibility = android.view.View.VISIBLE
+                web.settings.javaScriptEnabled = true
+                web.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) { loaded.countDown() }
+                }
+                web.webChromeClient = object : android.webkit.WebChromeClient() {
+                    override fun onReceivedTitle(view: WebView?, title: String?) {
+                        if (title == "browser pointer clicked") clicked.countDown()
+                    }
+                }
+                web.loadDataWithBaseURL("https://example.test/", """<html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0"><button style="width:100vw;height:100vh" onclick="document.title='browser pointer clicked'">Click</button></body></html>""", "text/html", "UTF-8", null)
+            }
+            assertTrue(loaded.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            scenario.onActivity { activity ->
+                assertFalse("other apps cannot activate the browser pointer", PhormiBrowserPointerBridge.show("another.app"))
+                val bar = activity.findViewById<android.widget.EditText>(R.id.url_bar)
+                bar.requestFocus()
+                (activity.getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                    .showSoftInput(bar, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+            click("Cursor controls")
+            click("Page pointer controls")
+            click("Pointer click")
+            assertTrue("keyboard controls the browser page", clicked.await(8, java.util.concurrent.TimeUnit.SECONDS))
+        }
+    }
+
 }

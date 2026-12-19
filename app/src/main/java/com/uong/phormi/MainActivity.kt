@@ -4345,6 +4345,8 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                // Never carry a held pointer gesture across a navigation in the same WebView.
+                if (view === activeWebView()) hideKeyboardPagePointer()
                 val owner = tabs.firstOrNull { it.webView === view }
                 if (owner?.deferredUrl != null) return
                 val errorDocument = PhormiTabErrorPolicy.isErrorCallback(owner?.networkErrorUrl, url)

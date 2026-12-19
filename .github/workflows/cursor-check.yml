@@ -46,7 +46,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          script: bash -o pipefail -c "gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.PhormiCursorWorkspaceTest --no-daemon --stacktrace 2>&1 | tee /tmp/cursor-android.log"
+          script: bash -o pipefail -c "gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.PhormiCursorWorkspaceTest,com.uong.phormi.BrowserKeyboardSmokeTest,com.uong.phormi.ChromeKeyboardSmokeTest --no-daemon --stacktrace 2>&1 | tee /tmp/cursor-android.log"
       - name: Report interaction failures
         if: always()
         run: |
