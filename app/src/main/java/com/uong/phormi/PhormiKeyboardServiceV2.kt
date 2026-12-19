@@ -66,7 +66,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             return false
         }
     }
-    enum class Panel { KEYBOARD, EMOJI, CLIPBOARD, AI_EMOJI, TOOLS, MEDIA, SETTINGS, DRAW }
+    enum class Panel { KEYBOARD, CURSOR, EMOJI, CLIPBOARD, AI_EMOJI, TOOLS, MEDIA, SETTINGS, DRAW }
     private enum class KeyboardPage { LETTERS, NUMBERS, SYMBOLS }
     /** Size/position the IME window is asked for. Compared field-wise to skip redundant relayouts. */
     private data class WindowTarget(val width: Int, val height: Int, val gravity: Int, val x: Int, val y: Int, val floating: Boolean, val panel: IntArray) {
@@ -85,9 +85,10 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     private var symbolCategory = "Common"
     private var editorInfo: EditorInfo? = null
     private var clipboardListener: ClipboardManager.OnPrimaryClipChangedListener? = null
-    private var spaceDownX = 0f
-    private var spaceMoved = false
-    private var spaceSteps = 0
+    private var cursorSelecting = false
+    private var cursorByWord = false
+    private var cursorPointerMode = false
+    private var cursorDragging = false
     private val letterButtons = mutableListOf<Pair<TextView, String>>()
     // The built input view is reused across shows while nothing that shapes it has changed;
     // see render() / onStartInputView. Rebuilding on every show is what made the keyboard slow to appear.
@@ -205,7 +206,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
     private var navigationBarResourcePx: Int? = null
     /** Physical display height; rotation-sensitive, dropped in onConfigurationChanged. */
     private var physicalScreenHeightPxCache = 0
-    /** The docked navigation-zone band, turned into a cursor trackpad instead of dead space. */
+    /** The docked keyboard's system-navigation inset. */
     private var dockedStripView: android.widget.FrameLayout? = null
     /** Live window rect of the floating keyboard: [x, y, width, height] in px. */
     private var floatingRect = intArrayOf(0, 0, 0, 0)
@@ -230,6 +231,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         clipboardListener?.let { cm?.addPrimaryClipChangedListener(it) }
     }
     override fun onDestroy() {
+        PhormiBrowserPointerBridge.hide()
         finishGlide(); finishHangul()
         glideWorker.shutdownNow()
         wallpaperWorker.shutdownNow()
@@ -244,6 +246,10 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         if (instance === this) instance = null; super.onDestroy()
     }
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        if (!restarting) {
+            PhormiBrowserPointerBridge.hide()
+            cursorSelecting = false; cursorByWord = false; cursorPointerMode = false; cursorDragging = false
+        }
         finishGlide(); finishHangul()
         stopVoice(false)
         inputSession++
@@ -310,9 +316,10 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         }
     }
 
-    override fun onFinishInput() { finishGlide(); finishHangul(); inputSession++; stopVoice(false); accentPopup?.dismiss(); stopRepeat(); editorInfo = null; super.onFinishInput() }
-    override fun onUnbindInput() { finishGlide(); finishHangul(); inputSession++; stopVoice(false); accentPopup?.dismiss(); stopRepeat(); editorInfo = null; super.onUnbindInput() }
+    override fun onFinishInput() { PhormiBrowserPointerBridge.hide(); cursorDragging = false; finishGlide(); finishHangul(); inputSession++; stopVoice(false); accentPopup?.dismiss(); stopRepeat(); editorInfo = null; super.onFinishInput() }
+    override fun onUnbindInput() { PhormiBrowserPointerBridge.hide(); cursorDragging = false; finishGlide(); finishHangul(); inputSession++; stopVoice(false); accentPopup?.dismiss(); stopRepeat(); editorInfo = null; super.onUnbindInput() }
     override fun onFinishInputView(finishingInput: Boolean) {
+        PhormiBrowserPointerBridge.hide(); cursorDragging = false
         finishGlide(); finishHangul()
         stopVoice(false)
         accentPopup?.dismiss()
@@ -500,7 +507,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         }
     }
 
-    /** Re-height the navigation-zone trackpad strip and re-size the window to match. */
+    /** Re-height the navigation-zone inset and re-size the window to match. */
     private fun applyDockedInset(inset: Int) {
         val strip = dockedStripView ?: return
         strip.layoutParams.height = inset
@@ -509,35 +516,9 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         inputViewCache?.requestLayout()
     }
 
-    /**
-     * The docked window's navigation-zone band, as a cursor trackpad instead of dead space.
-     * Where the system bar overlays the band it stays the invisible reserve it always was;
-     * where the window sits above the bar (or the reserve over-measures), the visible band
-     * earns its keep: slide a finger on it to move the caret — sideways like the space bar,
-     * up and down line by line. The grip line marks it as a handle, not a gap.
-     */
-    private fun trackpadStrip(): FrameLayout = FrameLayout(this).apply {
-        contentDescription = "Cursor trackpad. Slide to move the cursor."
-        addView(View(this@PhormiKeyboardServiceV2).apply { background = rounded(themePill(), 2) },
-            FrameLayout.LayoutParams(dp(56), dp(4)).apply { gravity = Gravity.CENTER })
-        var lastX = 0f; var lastY = 0f; var accX = 0f; var accY = 0f
-        setOnTouchListener { _, event ->
-            val ic = currentInputConnection
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y; accX = 0f; accY = 0f }
-                MotionEvent.ACTION_MOVE -> if (ic != null) {
-                    accX += event.x - lastX; accY += event.y - lastY
-                    lastX = event.x; lastY = event.y
-                    val stepX = dp(12); val stepY = dp(28)
-                    while (accX >= stepX) { moveCursor(1); accX -= stepX }
-                    while (accX <= -stepX) { moveCursor(-1); accX += stepX }
-                    while (accY >= stepY) { sendKeyCode(ic, KeyEvent.KEYCODE_DPAD_DOWN); accY -= stepY }
-                    while (accY <= -stepY) { sendKeyCode(ic, KeyEvent.KEYCODE_DPAD_UP); accY += stepY }
-                }
-                else -> {}
-            }
-            true
-        }
+    /** Reserve the system navigation zone without hiding cursor controls in the typing keys. */
+    private fun navigationInsetStrip(): FrameLayout = FrameLayout(this).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     private fun screenWidthDp(): Int = (resources.displayMetrics.widthPixels.coerceAtLeast(dp(1)) / density()).toInt().coerceAtLeast(240)
@@ -884,6 +865,10 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             confirmClearClipboard = false
             PhormiKeyboardClipboardStore.capturePrimaryClipboard(this)
             setInputView(render())
+        }
+        add("Cursor", "Cursor controls", compactLabel = "↖") {
+            cursorPointerMode = false; cursorSelecting = false; cursorByWord = false
+            panel = Panel.CURSOR; setInputView(render())
         }
         add("Tools") { panel = Panel.TOOLS; setInputView(render()) }
         if (Build.VERSION.SDK_INT >= 28 && shouldOfferSwitchingToNextInputMethod()) {
@@ -1387,25 +1372,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             multiLine = isMultiLineEditor(),
             letterPage = currentPage == KeyboardPage.LETTERS
         )
-        val space = add("Space", cluster.spaceWeight) { commitSpace() }
-        space.contentDescription = "Space. Slide left or right to move the cursor."
-        space.setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { spaceDownX = event.x; spaceMoved = false; spaceSteps = 0; true }
-                MotionEvent.ACTION_MOVE -> {
-                    val steps = ((event.x - spaceDownX) / dp(12)).toInt()
-                    if (steps != spaceSteps) {
-                        spaceMoved = true
-                        repeat(abs(steps - spaceSteps).coerceAtMost(30)) { moveCursor(if (steps > spaceSteps) 1 else -1) }
-                        spaceSteps = steps
-                    }
-                    true
-                }
-                MotionEvent.ACTION_UP -> { if (!spaceMoved) view.performClick(); true }
-                MotionEvent.ACTION_CANCEL -> { spaceMoved = false; true }
-                else -> true
-            }
-        }
+        add("Space", cluster.spaceWeight) { commitSpace() }
         add(".") { commitTextToEditor("."); refreshAfterTextKey() }
         if (currentPage != KeyboardPage.LETTERS) add("⌫") { deleteBackward(); refreshAfterTextKey() }.also { installRepeat(it) { deleteBackward(); refreshAfterTextKey() } }
         cluster.keys.forEach { key ->
@@ -1420,6 +1387,135 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         }
         root.addView(bottom, LinearLayout.LayoutParams(-1, scaled(48)))
     }
+    /** Separate cursor workspace: editor commands work in any cooperating Android editor. */
+    private fun buildCursor(): View {
+        val root = root()
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun headerButton(label: String, description: String, action: () -> Unit) {
+            header.addView(pill(label, action).apply { contentDescription = description },
+                LinearLayout.LayoutParams(0, scaled(38), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+        headerButton("← Keyboard", "Back to keyboard") {
+            PhormiBrowserPointerBridge.hide(); cursorDragging = false
+            panel = Panel.KEYBOARD; setInputView(render())
+        }
+        headerButton(if (!cursorPointerMode) "✓ Text" else "Text", "Text cursor controls") {
+            PhormiBrowserPointerBridge.hide(); cursorDragging = false; cursorPointerMode = false
+            setInputView(render())
+        }
+        headerButton(if (cursorPointerMode) "✓ Pointer" else "Pointer", "Page pointer controls") {
+            cursorPointerMode = true; cursorSelecting = false; cursorByWord = false; cursorDragging = false
+            if (!PhormiBrowserPointerBridge.show(editorInfo?.packageName)) {
+                android.widget.Toast.makeText(this, "Page pointer is available on visible Phormi browser pages", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            setInputView(render())
+        }
+        root.addView(header, LinearLayout.LayoutParams(-1, scaled(40)))
+        if (cursorPointerMode) buildPagePointer(root) else buildTextCursor(root)
+        return root
+    }
+
+    private fun cursorRow(root: LinearLayout, items: List<Triple<String, String, () -> Unit>>, repeat: Set<String> = emptySet()) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        items.forEach { (label, description, action) ->
+            val key = pill(label, action).apply { contentDescription = description }
+            if (description in repeat) installRepeat(key, action)
+            row.addView(key, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        }
+        root.addView(row, LinearLayout.LayoutParams(-1, 0, 1f))
+    }
+
+    private fun buildTextCursor(root: LinearLayout) {
+        fun key(label: String, description: String, code: Int) = Triple(label, description, { cursorKey(code) })
+        val repeat = setOf("Move left", "Move right", "Move up", "Move down", "Delete forward")
+        cursorRow(root, listOf(
+            key("Home", "Line start", KeyEvent.KEYCODE_MOVE_HOME), key("↑", "Move up", KeyEvent.KEYCODE_DPAD_UP),
+            key("End", "Line end", KeyEvent.KEYCODE_MOVE_END)), repeat)
+        cursorRow(root, listOf(
+            key("←", "Move left", KeyEvent.KEYCODE_DPAD_LEFT), key("↓", "Move down", KeyEvent.KEYCODE_DPAD_DOWN),
+            key("→", "Move right", KeyEvent.KEYCODE_DPAD_RIGHT),
+            Triple(if (cursorByWord) "✓ Word" else "Word", "Toggle word movement", {
+                cursorByWord = !cursorByWord; setInputView(render())
+            })), repeat)
+        cursorRow(root, listOf(
+            Triple(if (cursorSelecting) "✓ Select" else "Select", "Toggle text selection", {
+                cursorSelecting = !cursorSelecting; setInputView(render())
+            }),
+            Triple("All", "Select all", { cursorEdit(android.R.id.selectAll) }),
+            Triple("Cut", "Cut", { cursorEdit(android.R.id.cut) }),
+            Triple("Copy", "Copy", { cursorEdit(android.R.id.copy) }),
+            Triple("Paste", "Paste", { cursorEdit(android.R.id.paste) })))
+        cursorRow(root, listOf(
+            Triple("Undo", "Undo", { cursorEdit(android.R.id.undo) }),
+            Triple("Redo", "Redo", { cursorEdit(android.R.id.redo) }),
+            key("Delete", "Delete forward", KeyEvent.KEYCODE_FORWARD_DEL)), repeat)
+    }
+
+    private fun cursorKey(code: Int) {
+        finishGlide(); finishHangul()
+        val ic = currentInputConnection ?: return
+        var meta = 0
+        if (cursorSelecting) meta = meta or KeyEvent.META_SHIFT_ON
+        if (cursorByWord && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT ||
+                code == KeyEvent.KEYCODE_MOVE_HOME || code == KeyEvent.KEYCODE_MOVE_END)) meta = meta or KeyEvent.META_CTRL_ON
+        val now = android.os.SystemClock.uptimeMillis()
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta))
+        ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0, meta))
+    }
+
+    private fun cursorEdit(action: Int) {
+        finishGlide(); finishHangul()
+        if (currentInputConnection?.performContextMenuAction(action) != true)
+            android.widget.Toast.makeText(this, "This editor did not accept that action", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun buildPagePointer(root: LinearLayout) {
+        fun unavailable() = android.widget.Toast.makeText(this, "Open a visible Phormi browser page and activate the pointer", android.widget.Toast.LENGTH_SHORT).show()
+        val pad = TextView(this).apply {
+            text = "Slide to move • tap to click"
+            textSize = 14f; gravity = Gravity.CENTER; setTextColor(themeText())
+            background = keyBackground(themePill(), dp(14))
+            contentDescription = "Page pointer trackpad. Slide to move, tap to click. Direction buttons are below."
+            isClickable = true
+            setOnClickListener { if (!PhormiBrowserPointerBridge.click(editorInfo?.packageName)) unavailable() }
+        }
+        var lastX = 0f; var lastY = 0f; var distance = 0f
+        pad.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y; distance = 0f; true }
+                MotionEvent.ACTION_MOVE -> {
+                    if (event.pointerCount != 1) { distance = dp(100).toFloat(); true } else {
+                        val dx = event.x - lastX; val dy = event.y - lastY
+                        distance += abs(dx) + abs(dy); lastX = event.x; lastY = event.y
+                        PhormiBrowserPointerBridge.move(editorInfo?.packageName, dx * 1.5f, dy * 1.5f)
+                        true
+                    }
+                }
+                MotionEvent.ACTION_UP -> { if (!cursorDragging && distance < dp(8)) view.performClick(); true }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> true
+            }
+        }
+        root.addView(pad, LinearLayout.LayoutParams(-1, 0, 2f).apply { setMargins(dp(2), dp(3), dp(2), dp(3)) })
+        fun direction(label: String, desc: String, dx: Int, dy: Int) = Triple(label, desc, {
+            if (!PhormiBrowserPointerBridge.move(editorInfo?.packageName, dx * density(), dy * density())) unavailable()
+        })
+        cursorRow(root, listOf(direction("←", "Pointer left", -24, 0), direction("↑", "Pointer up", 0, -24),
+            direction("↓", "Pointer down", 0, 24), direction("→", "Pointer right", 24, 0)),
+            setOf("Pointer left", "Pointer up", "Pointer down", "Pointer right"))
+        cursorRow(root, listOf(
+            Triple("Click", "Pointer click", { if (!PhormiBrowserPointerBridge.click(editorInfo?.packageName)) unavailable() }),
+            Triple("Long", "Pointer long press", { if (!PhormiBrowserPointerBridge.longClick(editorInfo?.packageName)) unavailable() }),
+            Triple(if (cursorDragging) "Drop" else "Drag", if (cursorDragging) "Drop pointer drag" else "Start pointer drag", {
+                val next = !cursorDragging
+                if (PhormiBrowserPointerBridge.drag(editorInfo?.packageName, next)) { cursorDragging = next; setInputView(render()) } else unavailable()
+            })))
+        cursorRow(root, listOf(
+            Triple("Activate", "Activate page pointer", { if (!PhormiBrowserPointerBridge.show(editorInfo?.packageName)) unavailable() }),
+            Triple("Scroll ↑", "Scroll page up", { if (!PhormiBrowserPointerBridge.scroll(editorInfo?.packageName, -dp(180).toFloat())) unavailable() }),
+            Triple("Scroll ↓", "Scroll page down", { if (!PhormiBrowserPointerBridge.scroll(editorInfo?.packageName, dp(180).toFloat())) unavailable() })))
+    }
+
     private fun buildEmoji(): View {
         val root = root()
         val nav = HorizontalScrollView(this).apply {
@@ -1705,6 +1801,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         val pending = getSharedPreferences(PREFS, MODE_PRIVATE).let { it.contains(KEY_PENDING_URI) || it.contains(KEY_PENDING_TEXT) }
         return buildString {
             append(panel.name).append('/').append(page.name).append('/')
+            append(cursorPointerMode).append(cursorSelecting).append(cursorByWord).append(cursorDragging).append('/')
             append(if (prefs.floating(this@PhormiKeyboardServiceV2)) 'F' else 'D').append('/')
             append(prefs.theme(this@PhormiKeyboardServiceV2)).append('/')
             append(prefs.widthScale(this@PhormiKeyboardServiceV2)).append('x')
@@ -1739,6 +1836,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         floatingOverlay = null
         liveFloating = null
         val view=when(panel){
+            Panel.CURSOR->buildCursor()
             Panel.EMOJI->buildEmoji()
             Panel.CLIPBOARD->buildClipboard()
             Panel.AI_EMOJI->buildAiEmoji()
@@ -1749,7 +1847,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             Panel.KEYBOARD->buildKeyboard()
         }
         if (!PhormiKeyboardPreferences.floating(this)) {
-            val strip = trackpadStrip()
+            val strip = navigationInsetStrip()
             dockedStripView = strip
             (view as? LinearLayout)?.addView(strip, LinearLayout.LayoutParams(-1, dockedInsetForWindowPx()))
         } else dockedStripView = null
@@ -1985,8 +2083,6 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             else { ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL)); ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL)) }
         }
     }
-    private fun sendKeyCode(ic: android.view.inputmethod.InputConnection, code: Int) { ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
-    private fun moveCursor(delta:Int){finishGlide();finishHangul();val ic=currentInputConnection?:return;sendKeyCode(ic, if(delta<0)KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT);refreshAfterTextKey()}
     private fun toggleShift() {
         when {
             capsLock -> { capsLock = false; shift = false; autoShift = false }

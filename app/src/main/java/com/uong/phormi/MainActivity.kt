@@ -323,9 +323,23 @@ class MainActivity : AppCompatActivity() {
     private var lastHttpErrorAt: Long = 0L
     private val rendererCrashTimes = mutableMapOf<Int, Long>()
 
+    private val keyboardPagePointer = PhormiBrowserPointer {
+        if (!browserAiForeground || !::startPageContainer.isInitialized ||
+            startPageContainer.visibility == View.VISIBLE || splitMode || customView != null ||
+            isInPictureInPictureMode || browserLockOverlay != null) null else activeWebView()
+    }
+    internal fun showKeyboardPagePointer() = keyboardPagePointer.show()
+    internal fun hideKeyboardPagePointer() = keyboardPagePointer.hide()
+    internal fun moveKeyboardPagePointer(dx: Float, dy: Float) = keyboardPagePointer.move(dx, dy)
+    internal fun clickKeyboardPagePointer() = keyboardPagePointer.click()
+    internal fun dragKeyboardPagePointer(start: Boolean) = if (start) keyboardPagePointer.beginDrag() else keyboardPagePointer.endDrag()
+    internal fun longClickKeyboardPagePointer() = keyboardPagePointer.longClick()
+    internal fun scrollKeyboardPagePointer(dy: Float) = keyboardPagePointer.scroll(dy)
+
     override fun onResume() {
         super.onResume()
         browserAiForeground = true
+        PhormiBrowserPointerBridge.attach(this)
         if (::prefs.isInitialized) {
             applyStartPageAppearance()
             applyBrowserChromeAppearance()
@@ -2454,6 +2468,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setSplitMode(enabled: Boolean) {
+        hideKeyboardPagePointer()
         if (enabled == splitMode) return
         if (enabled && tabs.size < 2) createNewTab(NEW_TAB_URL)
         if (enabled) {
@@ -2814,6 +2829,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun switchToTab(id: Int) {
+        hideKeyboardPagePointer()
         val candidate = tabs.find { it.id == id }
         if (candidate != null && candidate.id != activeTabId && isSiteLocked(candidate.currentUrl, candidate.id)) {
             requestSiteUnlock((candidate.currentUrl).orEmpty()) { switchToTabUnlocked(id) }
@@ -2904,6 +2920,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closeTab(id: Int) {
+        hideKeyboardPagePointer()
         tabs.firstOrNull { it.id == id }?.webView?.let { sitePermissions.cancel(it) }
         if (splitMode && (id == splitTopTabId || id == splitBottomTabId)) setSplitMode(false)
         val index = tabs.indexOfFirst { it.id == id }
@@ -3816,6 +3833,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showBrowserLockOverlay() {
+        hideKeyboardPagePointer()
         if (browserLockOverlay != null || isFinishing) return
         val root = findViewById<FrameLayout>(R.id.browser_lock_overlay_host) ?: return
         root.visibility = View.VISIBLE
@@ -3923,6 +3941,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        PhormiBrowserPointerBridge.detach(this)
         searchSuggestions.forEach { it.dismissAndCancel() }
         // A sheet left open behind another window would leak it on return.
         menuPopup?.dismiss()

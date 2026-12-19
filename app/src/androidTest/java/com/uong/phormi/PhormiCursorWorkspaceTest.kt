@@ -1,0 +1,95 @@
+package com.uong.phormi
+
+import android.content.Context
+import android.content.Intent
+import android.text.InputType
+import android.view.MotionEvent
+import android.webkit.WebView
+import android.widget.FrameLayout
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class PhormiCursorWorkspaceTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+
+    @Before fun enableKeyboard() {
+        context.getSharedPreferences("phormi_keyboard", Context.MODE_PRIVATE).edit().clear().commit()
+        device.executeShellCommand("ime enable com.uong.phormi/.PhormiKeyboardServiceV2")
+        device.executeShellCommand("ime set com.uong.phormi/.PhormiKeyboardServiceV2")
+    }
+
+    private fun click(description: String) {
+        val button = device.wait(Until.findObject(By.desc(description)), 8000)
+        assertNotNull("Missing $description", button)
+        button!!.click()
+        device.waitForIdle()
+    }
+
+    @Test fun cursorPanelNavigatesSelectsAndCopiesWithoutChangingTheTypingKeyboard() {
+        val intent = Intent(context, KeyboardTestActivity::class.java)
+            .putExtra("input_type", InputType.TYPE_CLASS_TEXT).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ActivityScenario.launch<KeyboardTestActivity>(intent).use { scenario ->
+            assertTrue(device.wait(Until.hasObject(By.desc("Cursor controls")), 8000))
+            scenario.onActivity { it.editor.setText("hello world"); it.editor.setSelection(5) }
+            click("Cursor controls")
+            assertTrue(device.wait(Until.hasObject(By.desc("Text cursor controls")), 3000))
+            click("Move left")
+            scenario.onActivity { assertEquals(4, it.editor.selectionStart); assertEquals(4, it.editor.selectionEnd) }
+            click("Toggle text selection")
+            click("Move left")
+            scenario.onActivity {
+                assertEquals(3, minOf(it.editor.selectionStart, it.editor.selectionEnd))
+                assertEquals(4, maxOf(it.editor.selectionStart, it.editor.selectionEnd))
+            }
+            click("Copy")
+            scenario.onActivity { it.editor.setSelection(it.editor.length()) }
+            click("Paste")
+            scenario.onActivity { assertEquals("hello worldl", it.editor.text.toString()) }
+            click("Back to keyboard")
+            assertTrue(device.wait(Until.hasObject(By.desc("Space")), 3000))
+        }
+    }
+
+    @Test fun pointerIsConfinedToActiveViewAndCancelsAnInterruptedDrag() {
+        class RecordingView(context: Context) : WebView(context) {
+            val events = mutableListOf<Int>()
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean { events += event.actionMasked; return true }
+        }
+        ActivityScenario.launch(KeyboardTestActivity::class.java).use { scenario ->
+            lateinit var first: RecordingView
+            lateinit var second: RecordingView
+            lateinit var pointer: PhormiBrowserPointer
+            var active: WebView? = null
+            scenario.onActivity { activity ->
+                first = RecordingView(activity); second = RecordingView(activity)
+                activity.setContentView(FrameLayout(activity).apply { addView(first, FrameLayout.LayoutParams(-1, -1)) })
+                active = first
+                pointer = PhormiBrowserPointer { active }
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                assertTrue(pointer.show())
+                assertTrue(pointer.click())
+                assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), first.events.takeLast(2))
+                assertTrue(pointer.beginDrag())
+                assertTrue(pointer.move(30f, 10f))
+                active = second
+                assertFalse(pointer.move(10f, 0f))
+                assertEquals(MotionEvent.ACTION_CANCEL, first.events.last())
+                assertTrue(second.events.isEmpty())
+                pointer.hide(); first.destroy(); second.destroy()
+            }
+        }
+    }
+}
