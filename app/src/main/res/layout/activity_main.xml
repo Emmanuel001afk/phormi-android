@@ -74,7 +74,7 @@
                 android:textColor="@color/phormi_secondary"
                 android:textSize="15sp" />
 
-            <AutoCompleteTextView
+            <EditText
                 android:id="@+id/url_bar"
                 android:layout_width="0dp"
                 android:layout_height="40dp"

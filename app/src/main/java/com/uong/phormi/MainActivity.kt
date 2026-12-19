@@ -122,6 +122,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var urlBar: EditText
     private lateinit var startPageContainer: View
     private lateinit var startPageSearch: EditText
+    private val searchSuggestions = mutableListOf<PhormiSearchSuggestions>()
     private lateinit var tabCountView: TextView
     private lateinit var splitContainer: FrameLayout
     private lateinit var splitTopHost: FrameLayout
@@ -793,7 +794,7 @@ class MainActivity : AppCompatActivity() {
         webViewContainer = findViewById(R.id.webview_container)
         tabStripContainer = findViewById<View>(R.id.tab_strip).findViewById(R.id.tab_strip_container)
         urlBar = findViewById(R.id.url_bar)
-        configureOmnibox()
+        urlBar.setSelectAllOnFocus(true)
         findViewById<View>(R.id.btn_site_info).setOnClickListener { showSiteInfo() }
         // The identity row says who the open page is: the environment it browses as and
         // the group it belongs to. Tapping either acts on this tab, because that is what
@@ -803,6 +804,7 @@ class MainActivity : AppCompatActivity() {
         refreshGroupLabels()
         startPageContainer = findViewById(R.id.start_page_container)
         startPageSearch = findViewById(R.id.start_page_search)
+        configureSearchSuggestions()
         tabCountView = findViewById(R.id.tab_count)
         splitContainer = findViewById(R.id.split_container)
         splitTopHost = findViewById(R.id.split_top_host)
@@ -2130,31 +2132,20 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    private data class AddressSuggestion(val title: String, val url: String) {
-        override fun toString() = "$title\n$url"
-    }
-    private fun configureOmnibox() {
-        val input = urlBar as? android.widget.AutoCompleteTextView ?: return
-        input.threshold = 1
-        input.setSelectAllOnFocus(true)
-        input.setOnFocusChangeListener { _, focused ->
-            if (focused) {
-                val saved = PhormiFavorites.getAll(this).map { AddressSuggestion(it.title, it.url) }
-                val recent = runCatching {
-                    val array = JSONArray(getSharedPreferences("phormi_history", MODE_PRIVATE).getString("items", "[]"))
-                    (array.length() - 1 downTo maxOf(0, array.length() - 100)).mapNotNull { index ->
-                        array.optJSONObject(index)?.let { AddressSuggestion(it.optString("title"), it.optString("url")) }
-                    }
-                }.getOrDefault(emptyList())
-                input.setAdapter(android.widget.ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, (saved + recent).distinctBy { it.url }))
+    private fun configureSearchSuggestions() {
+        fun attach(input: EditText, anchor: View) {
+            searchSuggestions += PhormiSearchSuggestions(this, input, anchor) { choice ->
+                searchSuggestions.forEach { it.dismissAndCancel() }
+                input.clearFocus()
+                urlBar.setText(choice.value)
+                navigateFromUrlBar(forceSearch = choice.kind == PhormiSuggestionPolicy.Kind.ONLINE ||
+                    choice.kind == PhormiSuggestionPolicy.Kind.SEARCH_HISTORY)
             }
         }
-        input.setOnItemClickListener { parent, _, position, _ ->
-            val suggestion = parent.getItemAtPosition(position) as? AddressSuggestion ?: return@setOnItemClickListener
-            input.setText(suggestion.url, false)
-            navigateFromUrlBar()
-        }
+        attach(urlBar, findViewById(R.id.url_bar))
+        attach(startPageSearch, findViewById(R.id.start_page_search_box))
     }
+
     private fun updatePageProgress(view: WebView?, progress: Int) {
         if (view !== activeWebView()) return
         findViewById<android.widget.ProgressBar>(R.id.page_progress)?.apply {
@@ -2317,10 +2308,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun navigateFromUrlBar() {
+    private fun navigateFromUrlBar(forceSearch: Boolean = false) {
+        searchSuggestions.forEach { it.dismissAndCancel() }
+        if (::startPageSearch.isInitialized) startPageSearch.clearFocus()
         val raw = urlBar.text?.toString()?.trim().orEmpty()
         if (raw.isEmpty()) return
-        val direct = PhormiNavigationInput.webUrl(raw)
+        val direct = if (forceSearch) null else PhormiNavigationInput.webUrl(raw)
         if (direct == null && (prefs.getString(KEY_SEARCH_PROVIDER, "Google") == PHORMI_SEARCH)) {
             runUnifiedSearch(raw)
             return
@@ -3930,6 +3923,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        searchSuggestions.forEach { it.dismissAndCancel() }
         // A sheet left open behind another window would leak it on return.
         menuPopup?.dismiss()
         menuPopup = null
@@ -3974,6 +3968,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        searchSuggestions.forEach { it.dismissAndCancel() }
         blobDownloads.toList().forEach { it.abort("Download interrupted") }
         blobDownloads.clear()
         budgetWork?.let(memoryHandler::removeCallbacks)
