@@ -46,12 +46,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          script: |
-            bash -o pipefail -c 'for attempt in 1 2 3; do
-              gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.PhormiCursorWorkspaceTest --no-daemon --stacktrace 2>&1 | tee /tmp/cursor-android.log && exit 0
-              if [ "$attempt" -eq 3 ] || ! grep -q "Received status code 429" /tmp/cursor-android.log; then exit 1; fi
-              sleep 45
-            done'
+          script: bash tools/run_cursor_ci.sh
       - name: Report interaction failures
         if: always()
         run: |
@@ -64,3 +59,16 @@ jobs:
             app/build/reports/tests/
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
+  previous-diagnostics:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/155714963216/logs" > /tmp/previous.log
+          grep -Ei 'syntax error|unexpected|cursor-android|bash:|error:|failed' /tmp/previous.log | tail -15 | while IFS= read -r line; do
+            echo "::notice title=Previous run::$line"
+          done
