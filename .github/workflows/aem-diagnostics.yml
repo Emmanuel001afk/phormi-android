@@ -20,7 +20,8 @@ jobs:
           set -e
           if [ "$result" -ne 0 ]; then
             code=$(grep -Eo 'HTTP [0-9]{3}' /tmp/aem-error.log | head -1 || true)
-            echo "::notice title=AEM diagnostic::Log retrieval failed: ${code:-network or CLI error}"
+            details=$(sed -E 's@https?://[^ ]+@[redacted-url]@g' /tmp/aem-error.log | tr '\n' ' ' | cut -c1-300)
+            echo "::notice title=AEM diagnostic::Log retrieval failed: ${code:-network or CLI error} $details"
             exit 0
           fi
           python3 - <<'PY'
