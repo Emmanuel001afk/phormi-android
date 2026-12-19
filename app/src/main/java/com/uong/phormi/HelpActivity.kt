@@ -57,6 +57,23 @@ class HelpActivity : AppCompatActivity() {
         section(body, "Keep Screen On", "Keep Screen On is a normal browser utility. When enabled, Phormi uses Android's window FLAG_KEEP_SCREEN_ON so the screen remains awake while you work in the browser. The preference is persisted and reapplied when Phormi resumes.")
         section(body, "Central Hub", "Central Hub communication remains a separate local coordination layer. Phormi exposes browser-state and viewport commands through its existing bridge without turning Central Hub into the browser itself.")
         section(body, "What Phormi does not fake", "Cross-device continuity requires a real authenticated transport and is not represented as a fake button. Full website Web Push requires a real background transport and is not substituted with ordinary Android notifications. Local AI through WebGPU is only possible when the installed WebView/device actually reports the required capabilities.")
+        section(body, "VPN and open-source notices", "Phormi includes ics-openvpn by Arne Schwabe and its third-party components. Their licenses and notices are included below. VPN Gate servers are run by volunteers; their availability and privacy practices vary.")
+        body.addView(TextView(this).apply {
+            text = "View OpenVPN licenses and notices"
+            textSize = 15f
+            setTextColor(PhormiUiColors.text(this@HelpActivity))
+            setPadding(0, 8.dp(), 0, 16.dp())
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                val html = runCatching { assets.open("full_licenses.html").bufferedReader().use { it.readText() } }
+                    .getOrDefault("OpenVPN license notices could not be loaded.")
+                androidx.appcompat.app.AlertDialog.Builder(this@HelpActivity)
+                    .setTitle("OpenVPN licenses and notices")
+                    .setMessage(android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_LEGACY))
+                    .setPositiveButton("Close", null).show()
+            }
+        })
         scroll.addView(body)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)

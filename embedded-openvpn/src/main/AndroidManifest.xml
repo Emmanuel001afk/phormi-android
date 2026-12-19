@@ -1,0 +1,19 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <application>
+        <service android:name="de.blinkt.openvpn.core.OpenVPNService"
+            android:exported="true" android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="specialUse">
+            <intent-filter><action android:name="android.net.VpnService" /></intent-filter>
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="vpn" />
+        </service>
+        <service android:name="de.blinkt.openvpn.core.OpenVPNStatusService" android:exported="false" />
+        <service android:name="de.blinkt.openvpn.core.keepVPNAlive"
+            android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <activity android:name="de.blinkt.openvpn.activities.DisconnectVPN" android:exported="false" android:theme="@style/blinkt.dialog" />
+        <activity android:name="de.blinkt.openvpn.LaunchVPN" android:exported="false" android:theme="@style/blinkt.dialog" />
+        <activity android:name="de.blinkt.openvpn.activities.NotImplemented" android:exported="false" />
+        <activity-alias android:name="${applicationId}.activities.LogWindow" android:targetActivity="de.blinkt.openvpn.activities.NotImplemented" android:exported="false" />
+        <activity-alias android:name="${applicationId}.activities.Req" android:targetActivity="de.blinkt.openvpn.activities.NotImplemented" android:exported="false" />
+    </application>
+</manifest>

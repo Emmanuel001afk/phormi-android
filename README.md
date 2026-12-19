@@ -8,6 +8,7 @@ structure and platform limitations are summarized in `docs/PLATFORM_ARCHITECTURE
 
 - JDK 17
 - Android SDK platform 36 and Android Build Tools compatible with AGP 8.9.1
+- Android NDK 29.0.14206865, CMake and SWIG (for the embedded OpenVPN engine)
 - An Android emulator or device for connected instrumentation tests
 - Network access for the Gradle wrapper and Maven/Google Android dependencies
 
@@ -21,6 +22,7 @@ by Git).
 From the repository root:
 
 ```bash
+git submodule update --init --recursive
 ./gradlew --version
 ./gradlew testDebugUnitTest
 ./gradlew assembleDebug
@@ -40,6 +42,14 @@ The source/resource audit scripts and the APK-signature verifier tests can be ru
 for audit in tools/audit_*.py; do python3 "$audit" || exit 1; done
 python3 tools/test_verify_apk_signature.py
 ```
+
+## Embedded OpenVPN
+
+This branch bundles the ics-openvpn engine from the pinned `third_party/ics-openvpn` submodule,
+including native dependencies. It does not require a separate VPN client app; Android VPN consent
+is still required. Users still need a VPN server, and public VPN Gate servers are operated by
+volunteers. Engine and component license notices are available in Phormi Help. See
+`docs/EMBEDDED_OPENVPN_PLAN.md` for integration status, testing and distribution obligations.
 
 ## Release and signing expectations
 

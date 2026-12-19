@@ -1,0 +1,135 @@
+name: Embedded OpenVPN integration
+on:
+  push:
+    branches: [arena/d97d579d-phormi-android]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      # The upstream app wrapper is not used; validate only Phormi's root wrapper.
+      - run: rm third_party/ics-openvpn/gradle/wrapper/gradle-wrapper.jar
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Install SWIG
+        run: sudo apt-get update && sudo apt-get install -y swig
+      - name: Build embedded engine and app
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            set +e
+            gradle :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee /tmp/embedded-build.log
+            result=${PIPESTATUS[0]}
+            set -e
+            if [ "$result" -eq 0 ]; then exit 0; fi
+            if [ "$attempt" -eq 3 ] || ! grep -q 'Received status code 429' /tmp/embedded-build.log; then exit "$result"; fi
+            echo "Maven rate-limited dependency downloads; retrying (attempt $attempt)."
+            sleep 30
+          done
+      - name: Verify native binaries in APK
+        run: |
+          for apk in app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/release/app-release-unsigned.apk; do
+            unzip -Z1 "$apk" > /tmp/apk-files.txt
+            for abi in arm64-v8a armeabi-v7a x86_64; do
+              for lib in libovpnexec.so libopenvpn.so libovpnutil.so; do
+                grep -Fx "lib/$abi/$lib" /tmp/apk-files.txt || exit 1
+              done
+            done
+            grep -Fx 'assets/full_licenses.html' /tmp/apk-files.txt
+            grep -Fx 'assets/LICENSE.txt' /tmp/apk-files.txt
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phormi-embedded-vpn-debug-apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+      - name: Annotate errors
+        if: failure()
+        run: |
+          grep -E '^e: |error: |^> Task .*FAILED|^FAILURE:|^\* What went wrong:|^Caused by:' /tmp/embedded-build.log | head -70 | while IFS= read -r line; do
+            echo "::error title=Embedded VPN build::$line"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: embedded-vpn-build-logs
+          path: /tmp/embedded-build.log
+  device-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: rm third_party/ics-openvpn/gradle/wrapper/gradle-wrapper.jar
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: sudo apt-get update && sudo apt-get install -y swig
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Start a disposable local OpenVPN server
+        run: |
+          sudo apt-get install -y openvpn
+          tools/ci/prepare_openvpn_test_server.sh
+      - name: Test embedded VPN on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 29
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb push /tmp/phormi-openvpn-test/client.ovpn /data/local/tmp/phormi-test-client.ovpn
+            set +e
+            gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.EmbeddedVpnEngineTest,com.uong.phormi.EmbeddedVpnTunnelTest > /tmp/phormi-device-tests.log 2>&1
+            cat /tmp/phormi-device-tests.log
+            adb logcat -d > /tmp/phormi-vpn-logcat.log
+            sudo cat /tmp/phormi-openvpn-test/openvpn.log > /tmp/phormi-openvpn-server.log
+            exit 0
+      - name: Show local test server diagnostics
+        if: always()
+        run: |
+          if [ -f /tmp/phormi-openvpn-server.log ]; then
+            tail -30 /tmp/phormi-openvpn-server.log | while IFS= read -r line; do
+              echo "::notice title=Test VPN server::$line"
+            done
+          fi
+      - name: Validate test results
+        if: always()
+        run: python3 tools/annotate_device_failures.py --strict
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: embedded-vpn-device-report
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            /tmp/phormi-device-tests.log
+            /tmp/phormi-vpn-logcat.log
+            /tmp/phormi-openvpn-server.log
+          if-no-files-found: ignore

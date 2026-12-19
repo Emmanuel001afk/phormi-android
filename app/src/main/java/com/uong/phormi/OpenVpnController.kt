@@ -1,404 +1,196 @@
 package com.uong.phormi
 
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.net.VpnService
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import de.blinkt.openvpn.api.IOpenVPNAPIService
-import de.blinkt.openvpn.api.IOpenVPNStatusCallback
+import de.blinkt.openvpn.core.ConfigParser
+import de.blinkt.openvpn.core.ConnectionStatus
+import de.blinkt.openvpn.core.IOpenVPNServiceInternal
+import de.blinkt.openvpn.core.OpenVPNService
+import de.blinkt.openvpn.core.ProfileManager
+import de.blinkt.openvpn.core.VPNLaunchHelper
+import de.blinkt.openvpn.core.VpnStatus
+import java.io.File
+import java.io.StringReader
 import java.lang.ref.WeakReference
 
-/**
- * Talks to the open-source OpenVPN for Android engine through its documented remote API.
- *
- * Phormi does not create a TUN, does not drain packets and does not own the tunnel: the engine
- * does. That makes this class a messenger, and a messenger may only report what it was told.
- * Every result here is therefore one of four things - a request was handed over, a prompt was
- * opened for the user to answer, nothing could be asked, or the engine refused - and none of
- * them means "connected". Whether a tunnel exists is decided by [PhormiVpnStatePolicy] from the
- * operating system and the engine's own status callback, not from this class's return values.
- *
- * The previous version returned `Pair<Boolean, String>` and the caller read `true` as a
- * connection. It also waited forever for a binder that never arrived, because a bind that
- * produces no interface - `onNullBinding`, `onBindingDied`, or a client that exports nothing
- * matching the action - never calls `onServiceConnected`.
- */
+/** Connects the locally packaged ics-openvpn engine. A submitted request is not a connection. */
 class OpenVpnController(private val context: Context) {
-
     companion object {
-        const val OPENVPN_PACKAGE = "de.blinkt.openvpn"
-        const val API_ACTION = "de.blinkt.openvpn.api.IOpenVPNAPIService"
-
-        /** Consent prompts the engine opens. Shared with the activity that receives the results. */
-        const val REQ_API_PERMISSION = 9321
+        const val REQ_API_PERMISSION = 9321 // Reserved for older activity results.
         const val REQ_VPN_CONSENT = 9322
-
-        /** How long a bind may take before Phormi says the engine did not answer. */
-        const val BIND_TIMEOUT_MS = 8_000L
-
-        /** Must match the `<queries>` entries in AndroidManifest.xml. */
-        val API_PACKAGES = listOf(
-            "de.blinkt.openvpn",
-            "net.openvpn.openvpn",
-            "com.openvpn.client"
-        )
-
-        const val NO_CLIENT =
-            "No supported OpenVPN client is installed. Install OpenVPN for Android " +
-                "(de.blinkt.openvpn) to use these profiles."
-        const val NO_API =
-            "An OpenVPN client is installed but does not expose the remote API Phormi drives. " +
-                "OpenVPN for Android (de.blinkt.openvpn) does."
-        const val BIND_TIMED_OUT = "The OpenVPN client did not answer."
-        const val BINDING_DIED = "The connection to the OpenVPN client dropped."
-        const val NULL_BINDING = "The OpenVPN client answered with no interface to call."
-        const val NO_ACTIVITY = "Phormi has no screen to show the OpenVPN prompt on. Open the VPN screen and try again."
-        const val NO_PROFILE = "No profile is waiting to be sent."
-        const val NOT_PERMITTED =
-            "OpenVPN has not allowed Phormi to control it. Approve the request in its own screen, then try again."
+        const val NO_CLIENT = "The embedded VPN engine is unavailable on this device."
+        private const val STOP_TIMEOUT_MS = 8_000L
     }
 
-    /** What asking the engine produced. None of these is a tunnel. */
     sealed interface Outcome {
-        /** The engine took the profile. The tunnel is not up until the operating system says so. */
-        data class Sent(override val message: String) : Outcome
-
-        /** A prompt was opened in the engine's app or by Android; the user still has to answer. */
-        data class ConsentNeeded(override val message: String) : Outcome
-
-        /** Nothing could be asked: no client, no API, no binder, no screen. */
-        data class Unreachable(override val message: String) : Outcome
-
-        /** The engine answered, and the answer was no. */
-        data class Refused(override val message: String) : Outcome
-
-        /** What happened, in words a person can act on. */
         val message: String
+        data class Sent(override val message: String) : Outcome
+        data class ConsentNeeded(override val message: String) : Outcome
+        data class Unreachable(override val message: String) : Outcome
+        data class Refused(override val message: String) : Outcome
     }
 
-    /** Where the engine's own reports go. Both calls arrive on the main thread. */
     interface Listener {
-        /** One `IOpenVPNStatusCallback.newStatus` push, unmapped; the policy does the mapping. */
         fun onEngineStatus(level: String?, state: String?, message: String?)
-
-        /** The binder went away, so nothing more can be heard until the next bind. */
         fun onEngineLost()
     }
 
-    private class Waiter(
-        val onReady: (IOpenVPNAPIService) -> Unit,
-        val onFailure: (Outcome) -> Unit
-    )
-
     private val main = Handler(Looper.getMainLooper())
-    private val waiters = mutableListOf<Waiter>()
-    private var api: IOpenVPNAPIService? = null
-    private var connection: ServiceConnection? = null
-    private var boundPackage: String? = null
-    private var pendingConfig: String? = null
     private var activityRef: WeakReference<Activity> = WeakReference(null)
-    private var timeoutTask: Runnable? = null
-    private var statusCallback: IOpenVPNStatusCallback? = null
-
+    private var pendingConfig: String? = null
+    private var listening = false
     var listener: Listener? = null
 
-    /** True while a binder is held, so callers can tell "asked" from "heard". */
-    val isBound: Boolean get() = api != null
-
-    /**
-     * True while a bind is in flight or lingering after the service went away. Android reconnects
-     * a lingering binding on its own, so a caller must not spend its own retry budget on it.
-     */
-    val isBinding: Boolean get() = connection != null
-
-    /** Which client Phormi is talking to, for the diagnostics row. */
-    val boundClient: String? get() = boundPackage
-
-    fun installedClients(): List<String> = API_PACKAGES.filter { pkg ->
-        runCatching { context.packageManager.getPackageInfo(pkg, 0) }.isSuccess
+    private val statusListener = object : VpnStatus.StateListener {
+        override fun updateState(state: String?, message: String?, resourceId: Int, level: ConnectionStatus?, intent: Intent?) {
+            main.post { listener?.onEngineStatus(level?.name, state, message) }
+        }
+        override fun setConnectedVPN(uuid: String?) = Unit
     }
 
-    fun isInstalled(): Boolean = installedClients().isNotEmpty()
+    val isBound: Boolean get() = listening
+    val isBinding: Boolean get() = false
+    val boundClient: String? get() = if (listening) "Phormi embedded OpenVPN" else null
 
-    /**
-     * Hand a profile to the engine.
-     *
-     * The engine's `startVPN` parses the inline config, then either starts the tunnel or - when
-     * Android's VPN consent or a password is still needed - launches its own `LaunchVPN` screen
-     * and returns. A normal return is therefore not a connection, only a handover, which is why
-     * the result is [Outcome.Sent] and not "connected".
-     */
-    fun connect(activity: Activity?, config: String, onOutcome: (Outcome) -> Unit) {
-        if (config.isBlank()) {
-            onOutcome(Outcome.Refused("The selected profile is empty."))
-            return
-        }
-        pendingConfig = config
-        activity?.let { activityRef = WeakReference(it) }
-        val candidates = installedClients()
-        if (candidates.isEmpty()) {
-            onOutcome(Outcome.Unreachable(NO_CLIENT))
-            return
-        }
-        enqueue(candidates, { service -> prepareThenStart(service, onOutcome) }, onOutcome)
+    fun installedClients(): List<String> = if (isInstalled()) listOf("Phormi embedded OpenVPN") else emptyList()
+    fun isInstalled(): Boolean {
+        val directory = File(context.applicationInfo.nativeLibraryDir)
+        return listOf("libovpnexec.so", "libopenvpn.so", "libovpnutil.so").all { File(directory, it).isFile }
     }
 
-    /**
-     * Continue after the user answered a consent prompt.
-     *
-     * Which prompt it was does not matter: both exist to let the next `startVPN` through.
-     */
-    fun continueAfterConsent(onOutcome: (Outcome) -> Unit) {
-        val service = api
-        if (service == null) {
-            onOutcome(
-                Outcome.Unreachable(
-                    "The connection to the OpenVPN client was lost while you were answering its prompt."
-                )
-            )
-            return
-        }
-        prepareThenStart(service, onOutcome)
-    }
-
-    /**
-     * Ask the engine to stop its tunnel.
-     *
-     * This binds first when nothing is bound. The old version called `api?.disconnect()` on a
-     * null binder, changed nothing at all, and let the screen report "Disconnected" - which is
-     * how a live tunnel came to be reported as stopped.
-     */
-    fun disconnect(onOutcome: (Outcome) -> Unit) {
-        val service = api
-        if (service != null) {
-            stopWith(service, onOutcome)
-            return
-        }
-        val candidates = installedClients()
-        if (candidates.isEmpty()) {
-            onOutcome(
-                Outcome.Unreachable(
-                    "There is no OpenVPN client to stop. If a tunnel is up, another app owns it."
-                )
-            )
-            return
-        }
-        enqueue(candidates, { bound -> stopWith(bound, onOutcome) }, onOutcome)
-    }
-
-    /**
-     * Bind without asking for anything, so the engine's status can be heard.
-     *
-     * Used while a tunnel is up or a screen is open. Reports through [listener], not a callback.
-     */
     fun bindForStatus() {
-        if (api != null || connection != null) return
-        val candidates = installedClients()
-        if (candidates.isEmpty()) return
-        enqueue(candidates, { service -> registerStatus(service) }, { /* nothing to report */ })
-    }
-
-    private fun stopWith(service: IOpenVPNAPIService, onOutcome: (Outcome) -> Unit) {
+        if (listening || !isInstalled()) return
         try {
-            service.disconnect()
-            onOutcome(
-                Outcome.Sent("Asked the OpenVPN client to stop its tunnel.")
-            )
-        } catch (e: Exception) {
-            onOutcome(Outcome.Refused(describeFailure(e, "The OpenVPN client would not stop the tunnel")))
+            VpnStatus.addStateListener(statusListener)
+            listening = true
+        } catch (_: LinkageError) {
+            listener?.onEngineLost()
         }
-    }
-
-    private fun prepareThenStart(service: IOpenVPNAPIService, onOutcome: (Outcome) -> Unit) {
-        val config = pendingConfig
-        if (config.isNullOrBlank()) {
-            onOutcome(Outcome.Unreachable(NO_PROFILE))
-            return
-        }
-        val activity = activityRef.get()
-        try {
-            // The engine keeps its own list of apps allowed to drive it; this is that approval.
-            val apiPermission = service.prepare(context.packageName)
-            if (apiPermission != null) {
-                if (activity == null) {
-                    onOutcome(Outcome.Unreachable(NO_ACTIVITY))
-                    return
-                }
-                activity.startActivityForResult(apiPermission, REQ_API_PERMISSION)
-                onOutcome(Outcome.ConsentNeeded("OpenVPN is asking you to allow Phormi to control it."))
-                return
-            }
-            // Android's VPN consent belongs to the engine, but asking for it here means one
-            // prompt instead of two, and Phormi knows which prompt is on screen.
-            val vpnConsent = service.prepareVPNService()
-            if (vpnConsent != null) {
-                if (activity == null) {
-                    onOutcome(Outcome.Unreachable(NO_ACTIVITY))
-                    return
-                }
-                activity.startActivityForResult(vpnConsent, REQ_VPN_CONSENT)
-                onOutcome(Outcome.ConsentNeeded("Android is asking you to allow the VPN connection."))
-                return
-            }
-            service.startVPN(config)
-            onOutcome(
-                Outcome.Sent(
-                    "The profile is with the OpenVPN client. Nothing is protected until a tunnel is up."
-                )
-            )
-        } catch (e: Exception) {
-            onOutcome(Outcome.Refused(describeFailure(e, "The OpenVPN client would not take the profile")))
-        }
-    }
-
-    private fun describeFailure(error: Exception, fallback: String): String {
-        val message = error.message?.takeIf { it.isNotBlank() }
-        return when {
-            error is SecurityException || message?.contains("not allowed", ignoreCase = true) == true -> NOT_PERMITTED
-            message != null -> "$fallback: $message"
-            else -> "$fallback: ${error.javaClass.simpleName}."
-        }
-    }
-
-    private fun enqueue(
-        candidates: List<String>,
-        onReady: (IOpenVPNAPIService) -> Unit,
-        onFailure: (Outcome) -> Unit
-    ) {
-        api?.let { existing ->
-            onReady(existing)
-            return
-        }
-        waiters.add(Waiter(onReady, onFailure))
-        if (connection != null) return // A bind is already in flight; the waiters share it.
-
-        val engineConnection = EngineConnection()
-        var bound = false
-        for (pkg in candidates) {
-            val intent = Intent(API_ACTION).setPackage(pkg)
-            val asked = runCatching { context.bindService(intent, engineConnection, Context.BIND_AUTO_CREATE) }
-                .getOrDefault(false)
-            if (asked) {
-                connection = engineConnection
-                boundPackage = pkg
-                bound = true
-                break
-            }
-        }
-        if (!bound) {
-            failAll(Outcome.Unreachable(NO_API))
-            return
-        }
-        val task = Runnable {
-            timeoutTask = null
-            failAll(Outcome.Unreachable("$BIND_TIMED_OUT (${boundPackage ?: "unknown client"})"))
-            unbind()
-        }
-        timeoutTask = task
-        main.postDelayed(task, BIND_TIMEOUT_MS)
-    }
-
-    private fun cancelTimeout() {
-        timeoutTask?.let { main.removeCallbacks(it) }
-        timeoutTask = null
-    }
-
-    private fun failAll(outcome: Outcome) {
-        val waiting = waiters.toList()
-        waiters.clear()
-        waiting.forEach { waiter ->
-            runCatching { waiter.onFailure(outcome) }
-        }
-    }
-
-    private fun registerStatus(service: IOpenVPNAPIService) {
-        if (statusCallback != null) return
-        val callback = object : IOpenVPNStatusCallback.Stub() {
-            override fun newStatus(uuid: String?, state: String?, message: String?, level: String?) {
-                // Binder thread: the policy and the views are main-thread only.
-                main.post { listener?.onEngineStatus(level, state, message) }
-            }
-        }
-        // Best effort. A freshly started engine has no state to replay yet and can throw while
-        // trying, so a failed registration must not fail the request that caused the bind; the
-        // next bind tries again.
-        val registered = runCatching {
-            service.registerStatusCallback(callback)
-        }.isSuccess
-        if (registered) statusCallback = callback
     }
 
     fun unbind() {
-        cancelTimeout()
-        val service = api
-        val callback = statusCallback
-        statusCallback = null
-        if (service != null && callback != null) {
-            runCatching { service.unregisterStatusCallback(callback) }
-        }
-        connection?.let { existing -> runCatching { context.unbindService(existing) } }
-        connection = null
-        api = null
-        boundPackage = null
-        waiters.clear()
+        if (!listening) return
+        VpnStatus.removeStateListener(statusListener)
+        listening = false
     }
 
-    /** Forget the screen that was used for consent prompts, so it cannot be held after destroy. */
     fun releaseActivity(activity: Activity) {
         if (activityRef.get() === activity) activityRef = WeakReference(null)
     }
 
-    private inner class EngineConnection : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-            cancelTimeout()
-            val bound = runCatching { IOpenVPNAPIService.Stub.asInterface(service) }.getOrNull()
-            if (bound == null) {
-                failAll(Outcome.Unreachable(NULL_BINDING))
+    fun connect(activity: Activity?, config: String, onOutcome: (Outcome) -> Unit) {
+        if (!isInstalled()) { onOutcome(Outcome.Unreachable(NO_CLIENT)); return }
+        if (config.isBlank()) { onOutcome(Outcome.Refused("The selected profile is empty.")); return }
+        activity?.let { activityRef = WeakReference(it) }
+        pendingConfig = config
+        prepareAndStart(onOutcome)
+    }
+
+    fun continueAfterConsent(onOutcome: (Outcome) -> Unit) {
+        if (pendingConfig == null) {
+            val saved = context.getSharedPreferences(PhormiVpnMonitor.PREFS, Context.MODE_PRIVATE)
+                .getString(PhormiVpnMonitor.KEY_PROFILE, null)
+            pendingConfig = PhormiVpnSourcePolicy.profileOrNull(saved)
+        }
+        prepareAndStart(onOutcome)
+    }
+
+    private fun prepareAndStart(onOutcome: (Outcome) -> Unit) {
+        val config = pendingConfig ?: run { onOutcome(Outcome.Refused("No VPN profile is waiting.")); return }
+        val rejection = EmbeddedVpnProfilePolicy.rejection(config)
+        if (rejection != null) { onOutcome(Outcome.Refused(rejection)); return }
+        try {
+            val consent = VpnService.prepare(context)
+            if (consent != null) {
+                val activity = activityRef.get()
+                if (activity == null || activity.isFinishing || activity.isDestroyed) {
+                    onOutcome(Outcome.Unreachable("Open the VPN screen to approve Android's VPN request."))
+                    return
+                }
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(consent, REQ_VPN_CONSENT)
+                onOutcome(Outcome.ConsentNeeded("Approve Android's VPN request to continue."))
                 return
             }
-            api = bound
-            registerStatus(bound)
-            val waiting = waiters.toList()
-            waiters.clear()
-            for (waiter in waiting) {
-                runCatching { waiter.onReady(bound) }.onFailure { error ->
-                    runCatching {
-                        waiter.onFailure(
-                            Outcome.Refused(
-                                describeFailure(
-                                    error as? Exception ?: Exception(error),
-                                    "The OpenVPN client could not be asked"
-                                )
-                            )
-                        )
-                    }
+            val parser = ConfigParser()
+            parser.parseConfig(StringReader(config))
+            val profile = parser.convertProfile()
+            profile.mName = "Phormi VPN"
+            val check = profile.checkProfile(context)
+            if (check != de.blinkt.openvpn.R.string.no_error_found) {
+                onOutcome(Outcome.Refused(context.getString(check)))
+                return
+            }
+            if (profile.needUserPWInput(null, null) != 0) {
+                onOutcome(Outcome.Refused("This server needs credentials Phormi cannot supply. Choose another server."))
+                return
+            }
+            createEngineChannels()
+            bindForStatus()
+            ProfileManager.setTemporaryProfile(context, profile)
+            VPNLaunchHelper.startOpenVpn(profile, context, "Started in Phormi", true)
+            pendingConfig = null
+            onOutcome(Outcome.Sent("Starting Phormi's VPN. The connection is not confirmed yet."))
+        } catch (e: Exception) {
+            onOutcome(Outcome.Refused("Could not start the VPN: ${e.message ?: e.javaClass.simpleName}"))
+        } catch (_: LinkageError) {
+            onOutcome(Outcome.Unreachable("The embedded VPN engine could not load on this device."))
+        }
+    }
+
+    private fun createEngineChannels() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        listOf(
+            NotificationChannel(OpenVPNService.NOTIFICATION_CHANNEL_BG_ID, "VPN background", NotificationManager.IMPORTANCE_MIN),
+            NotificationChannel(OpenVPNService.NOTIFICATION_CHANNEL_NEWSTATUS_ID, "VPN connection", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(OpenVPNService.NOTIFICATION_CHANNEL_USERREQ_ID, "VPN requests", NotificationManager.IMPORTANCE_HIGH)
+        ).forEach(manager::createNotificationChannel)
+    }
+
+    fun disconnect(onOutcome: (Outcome) -> Unit) {
+        pendingConfig = null
+        var finished = false
+        var bound = false
+        lateinit var connection: ServiceConnection
+        lateinit var timeout: Runnable
+        fun finish(outcome: Outcome) {
+            if (finished) return
+            finished = true
+            main.removeCallbacks(timeout)
+            if (bound) runCatching { context.unbindService(connection) }
+            onOutcome(outcome)
+        }
+        connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                try {
+                    val service = IOpenVPNServiceInternal.Stub.asInterface(binder)
+                    if (service != null && service.stopVPN(false))
+                        finish(Outcome.Sent("Asked Phormi's VPN to disconnect."))
+                    else finish(Outcome.Unreachable("Phormi's VPN was not running."))
+                } catch (e: Exception) {
+                    finish(Outcome.Refused("Could not stop Phormi's VPN: ${e.message ?: "unknown error"}"))
                 }
             }
+            override fun onServiceDisconnected(name: ComponentName?) = finish(Outcome.Unreachable("The VPN service disconnected."))
+            override fun onNullBinding(name: ComponentName?) = finish(Outcome.Unreachable("The VPN service did not provide a connection."))
+            override fun onBindingDied(name: ComponentName?) = finish(Outcome.Unreachable("The VPN service stopped responding."))
         }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
-            api = null
-            statusCallback = null
-            listener?.onEngineLost()
-        }
-
-        override fun onBindingDied(name: ComponentName?) {
-            api = null
-            statusCallback = null
-            // Fail first: unbind() drops the waiters, and a request left waiting is the hang
-            // this class exists to prevent.
-            failAll(Outcome.Unreachable(BINDING_DIED))
-            unbind()
-            listener?.onEngineLost()
-        }
-
-        override fun onNullBinding(name: ComponentName?) {
-            failAll(Outcome.Unreachable("$NULL_BINDING (${boundPackage ?: "unknown client"})"))
-            unbind()
+        timeout = Runnable { finish(Outcome.Unreachable("The VPN service did not respond.")) }
+        try {
+            bound = context.bindService(Intent(context, OpenVPNService::class.java).setAction(OpenVPNService.START_SERVICE), connection, Context.BIND_AUTO_CREATE)
+            if (!bound) finish(Outcome.Unreachable("Could not reach Phormi's VPN service."))
+            else main.postDelayed(timeout, STOP_TIMEOUT_MS)
+        } catch (e: Exception) {
+            finish(Outcome.Refused("Could not reach Phormi's VPN service: ${e.message ?: "unknown error"}"))
         }
     }
 }

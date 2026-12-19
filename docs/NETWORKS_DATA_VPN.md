@@ -73,85 +73,23 @@ proxies, rewrites or uploads browsing data.
 
 ## VPN
 
-### What Phormi owns, and what it does not
+Phormi includes the ics-openvpn engine and runs its own Android `VpnService`. Android asks the
+user for VPN permission; no separate VPN application is needed. The source is pinned in
+`third_party/ics-openvpn` with its native dependencies. Engine and third-party licenses are in
+Help → OpenVPN licenses and notices. The server still needs to be available: VPN Gate exits are
+operated by volunteers and their privacy practices vary.
 
-- **A VPN needs a TUN interface and the Android `VpnService` role.** That belongs to an app, not
-  to a WebView. Phormi could own it, but that would be "Phormi the VPN app", not the browser. It
-  does not: no local TUN, no packet draining, no second tunnel. An earlier build did, and blocked
-  the whole phone whenever a VPN was enabled.
-- **OpenVPN is free and open source, but it still needs a server.** The client is free; a tunnel
-  always terminates somewhere - a VPN Gate volunteer in this case, or your own server.
-- Phormi drives the documented `de.blinkt.openvpn` remote API (`OpenVpnController`), which is
-  implemented by **OpenVPN for Android**. Two other clients are declared in `<queries>` and tried
-  in order - `net.openvpn.openvpn` and `com.openvpn.client` - but neither publishes that API, so
-  in practice a working setup means OpenVPN for Android is installed. The screen says so up front
-  rather than after a server has been picked.
-- `PhormiVpnEngineValidator` answers whether an embedded native engine ships in this APK. It does
-  not: the diagnostics sheet reports "No embedded OpenVPN native engine is packaged in this APK."
+The engine reports its status and `PhormiVpnMonitor` watches Android's `TRANSPORT_VPN` networks.
+A request is not a connection and an unanswered request expires after 90 seconds. On Android 12+
+the owner UID is checked; another app's VPN is not claimed as Phormi's. When Android doesn't
+identify an owner, the tunnel is explicitly **not confirmed** as Phormi's. A VPN transport alone
+does not establish complete DNS, IPv6 or leak protection. Starting this VPN can replace another
+VPN because Android permits only one active VPN per user profile.
 
-### What "connected" means
-
-A request is not a connection, so nothing is persisted as one. `PhormiVpnMonitor` runs for as long
-as the process does - started from `PhormiRepairApplication`, not from the VPN screen - and derives
-the state from two independent sources:
-
-| Source | What it proves |
-| --- | --- |
-| `ConnectivityManager` default-network callback, testing `NetworkCapabilities.TRANSPORT_VPN` | Whether this device's traffic is actually inside a tunnel. It cannot lie about routing, and it works even if the engine is killed. |
-| `IOpenVPNStatusCallback` on the engine's remote API | What the attempt is doing: starting, dialling, waiting for a prompt on the engine's own screen, connected, paused, refused, unreachable, stopped. |
-
-`PhormiVpnStatePolicy.verdict()` turns those two into one statement, strongest evidence first:
-
-1. **A VPN transport carries the default network** → connected. If the engine also reports
-   `CONNECTED`, it is Phormi's tunnel; otherwise the tunnel is reported as **not confirmed** -
-   "A VPN tunnel is up · not confirmed as Phormi's" - because traffic really is being routed and
-   Phormi will not claim credit it cannot verify.
-2. **No supported client installed** → said before any server is picked.
-3. **The engine refused, or could not reach the server** → reported as two different failures.
-4. **A request is open and inside its budget** → "Connecting", with "Nothing is protected until
-   the tunnel is up". A request expires after **90 seconds**: a prompt the user walked away from
-   inside the engine's app never returns a result, so the screen stops claiming progress instead
-   of spinning forever.
-5. **An attempt the engine visibly started and then stopped** → "The attempt was stopped". The
-   engine's first status push replays its history, so a stop only counts as news once real
-   movement has been seen; otherwise a fresh bind would look like a cancelled attempt.
-6. **The engine claims `CONNECTED` while the OS sees no tunnel** → called out as a contradiction,
-   never repeated as a connection.
-7. Otherwise → off. A per-app VPN that is not carrying the device's traffic is mentioned, and is
-   not reported as a tunnel.
-
-There is no stored connection boolean any more - an older build kept one, and the monitor removes
-the leftover key on start. An open request is a timestamp that expires, so the failure mode a
-stored flag caused is gone: Connect disabled forever behind a button that still looked enabled, an
-unswipeable "Connected" notification with no tunnel, and a reconnect shortcut that refused to run
-because it believed the flag.
-
-Buttons follow the verdict, and both button drawables now have a real `state_enabled="false"`
-state - an inert control has to look inert before it is tapped. While an attempt is open the
-second button reads **Cancel attempt**, because that is what it does.
-
-### The shade entry
-
-`PhormiVpnNotification.update(context, verdict)` publishes what the policy decided. A verdict that
-asks for no notification removes whatever is there, so there is no path that posts and cancels in
-the same call - which is what the old `show(connected = false)` did, making the "connecting" entry
-invisible and leaving the false "Connected" one as the only survivor. An ongoing entry exists only
-for a tunnel the operating system can see, and nothing is posted at all when `POST_NOTIFICATIONS`
-has not been granted; the screen says so instead.
-
-### Disconnecting
-
-`OpenVpnController.disconnect()` binds first when nothing is bound. It used to call
-`api?.disconnect()` on a null binder - reaching nothing at all - while the screen printed
-"Disconnected". The word is now printed only once the OS agrees that no tunnel is carrying traffic.
-
-### Reconnecting
-
-**Features → Reconnect** (`menu_vpn_quick`, `VpnActivity.EXTRA_AUTO_CONNECT`) runs when a profile
-is saved, a client is installed, no tunnel is up and no attempt is open. Otherwise the menu row
-says why before it is tapped (`reconnectHint`) and the screen repeats it in full
-(`reconnectBlockedReason`). A stuck attempt no longer disables it: an expired request is over, so
-retrying is allowed.
+Downloaded profiles are filtered before passing them to the upstream parser; unsupported script,
+plugin and local-file directives are rejected. Some profiles need credentials or options the
+embedded UI does not support and will be refused. The Android VPN permission can be denied or
+revoked. No kill switch is claimed.
 
 ### The server list
 
@@ -168,11 +106,9 @@ retrying is allowed.
 
 ### Diagnostics
 
-**VPN diagnostics** on the VPN screen prints the verdict, then every input that produced it -
-device tunnel, engine report, whether a request is open and for how long, whether the engine
-showed movement, which client Phormi is bound to, which are installed, whether notifications are
-allowed - and then the embedded-engine check. A claim on that screen can be checked against the
-thing that produced it.
+The VPN diagnostics show the operating system's tunnel evidence, engine state, request age,
+notification permission and detected native engine files. Detecting libraries alone does not prove
+a connection.
 
 ## Validation
 

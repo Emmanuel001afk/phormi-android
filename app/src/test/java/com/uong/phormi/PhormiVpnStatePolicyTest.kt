@@ -209,7 +209,7 @@ class PhormiVpnStatePolicyTest {
         assertFalse(prompt.connected)
         assertTrue(
             "the prompt lives on the engine's own screen",
-            prompt.headline.contains("OpenVPN")
+            prompt.headline.contains("VPN permission")
         )
     }
 
@@ -338,7 +338,7 @@ class PhormiVpnStatePolicyTest {
         assertEquals(policy.NO_ENGINE, verdict.headline)
         assertFalse(verdict.connected)
         assertTrue("a tap must still be able to explain what is missing", verdict.connectEnabled)
-        assertTrue(verdict.detail!!.contains("de.blinkt.openvpn"))
+        assertTrue(verdict.detail!!.contains("engine files"))
         assertNull("nothing to put in the shade", verdict.notice)
         assertFalse(
             "reconnecting has nothing to run it on",
@@ -484,7 +484,7 @@ class PhormiVpnStatePolicyTest {
             policy.menuLabel(policy.verdict(facts(requestPending = true, requestAgeMs = 1_000L), label))
         )
         assertEquals(
-            "Waiting for OpenVPN",
+            "Waiting for VPN permission",
             policy.menuLabel(
                 policy.verdict(
                     facts(requestPending = true, engine = PhormiVpnStatePolicy.Engine.AWAITING_INPUT),
@@ -493,7 +493,7 @@ class PhormiVpnStatePolicyTest {
             )
         )
         assertEquals(
-            "Needs an OpenVPN client",
+            "VPN engine unavailable",
             policy.menuLabel(policy.verdict(facts(engineInstalled = false), label))
         )
         assertEquals(
@@ -515,7 +515,7 @@ class PhormiVpnStatePolicyTest {
         assertEquals("no server saved", policy.reconnectHint(null, facts()))
         assertEquals("no server saved", policy.reconnectHint("  ", facts()))
         assertEquals(
-            "no OpenVPN client",
+            "VPN engine unavailable",
             policy.reconnectHint(label, facts(engineInstalled = false))
         )
         assertEquals(
@@ -609,8 +609,8 @@ class PhormiVpnStatePolicyTest {
         assertTrue("the engine's own words are quoted", text.contains("Connection reset by peer"))
         assertTrue(text.contains("Open request: yes, waiting 12 seconds"))
         assertTrue(text.contains("Engine showed movement: yes"))
-        assertTrue(text.contains("Client Phormi is talking to: de.blinkt.openvpn"))
-        assertTrue(text.contains("Supported clients installed: de.blinkt.openvpn"))
+        assertTrue(text.contains("Active engine: de.blinkt.openvpn"))
+        assertTrue(text.contains("VPN engines available: de.blinkt.openvpn"))
         assertTrue(
             "a refused notification permission is visible in the diagnostics",
             text.contains("Shade notifications: not allowed for Phormi")
@@ -626,8 +626,8 @@ class PhormiVpnStatePolicyTest {
         assertTrue(nothing.contains("Device tunnel: none"))
         assertTrue(nothing.contains("Engine report: nothing heard from it"))
         assertTrue(nothing.contains("Open request: no"))
-        assertTrue(nothing.contains("Client Phormi is talking to: none bound"))
-        assertTrue(nothing.contains("Supported clients installed: none"))
+        assertTrue(nothing.contains("Active engine: none bound"))
+        assertTrue(nothing.contains("VPN engines available: none"))
         assertTrue(nothing.contains("Shade notifications: allowed"))
     }
 
@@ -641,5 +641,21 @@ class PhormiVpnStatePolicyTest {
         assertEquals("3 minutes", policy.ageWords(180_000L))
         assertEquals("2 hours", policy.ageWords(7_200_000L))
         assertEquals("a negative age is not a thing", "0 seconds", policy.ageWords(-5_000L))
+    }
+    @Test fun `another application VPN is not claimed or disconnected as Phormi VPN`() {
+        val result = policy.verdict(facts(tunnel = PhormiVpnStatePolicy.Tunnel.OTHER), label)
+        assertEquals(PhormiVpnStatePolicy.Kind.OFF, result.kind)
+        assertFalse(result.connected)
+        assertFalse(result.disconnectEnabled)
+        assertTrue(result.connectEnabled)
+        assertTrue(result.statusText().contains("another VPN", ignoreCase = true))
+    }
+
+    @Test fun `a VPN with unknown owner is never confirmed as Phormi VPN`() {
+        val result = policy.verdict(facts(tunnel = PhormiVpnStatePolicy.Tunnel.UNVERIFIED,
+            engine = PhormiVpnStatePolicy.Engine.CONNECTED), label)
+        assertEquals(PhormiVpnStatePolicy.Kind.TUNNEL_UNCONFIRMED, result.kind)
+        assertFalse(result.connected)
+        assertTrue(result.statusText().contains("ownership not confirmed"))
     }
 }

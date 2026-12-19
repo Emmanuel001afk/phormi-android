@@ -3,9 +3,8 @@ package com.uong.phormi
 /**
  * Pure decisions about what Phormi is allowed to claim about a VPN.
  *
- * Phormi does not own a tunnel. It hands an OpenVPN profile to the open-source OpenVPN for
- * Android engine, and that engine owns the `VpnService` role and the TUN interface. "Did it
- * connect" is therefore a question Phormi can only answer from evidence:
+ * Phormi runs its embedded OpenVPN engine as an Android VPN service. "Did it connect" is a
+ * question Phormi can only answer from evidence:
  *
  * - the operating system, which knows whether a VPN transport is carrying this device's
  *   traffic ([Tunnel]); and
@@ -30,7 +29,7 @@ object PhormiVpnStatePolicy {
     const val REQUEST_TIMEOUT_MS = 90_000L
 
     /** What the screen says when no supported engine is installed. */
-    const val NO_ENGINE = "No OpenVPN client is installed"
+    const val NO_ENGINE = "Embedded VPN engine unavailable"
 
     /** Why an expired request is not a failure of the server. */
     const val UNANSWERED = "Phormi asked the OpenVPN engine to connect and no tunnel appeared."
@@ -48,6 +47,12 @@ object PhormiVpnStatePolicy {
 
         /** The default network is a VPN, so this device's traffic goes through the tunnel. */
         ACTIVE,
+
+        /** Another application owns the default VPN. */
+        OTHER,
+
+        /** Android did not provide the default VPN owner. */
+        UNVERIFIED,
 
         /** A VPN network exists but is not the default, so it carries only the apps it was given. */
         BACKGROUND
@@ -289,14 +294,25 @@ object PhormiVpnStatePolicy {
                 notice = notice(facts, title, if (confirmed) "$server · traffic is routed through the tunnel" else detail, ongoing = true)
             )
         }
+        if (facts.tunnel == Tunnel.UNVERIFIED) {
+            return Verdict(
+                kind = Kind.TUNNEL_UNCONFIRMED,
+                headline = "A VPN is active · ownership not confirmed",
+                detail = "Android did not identify the VPN owner. Phormi cannot confirm which app owns this tunnel.",
+                connected = false,
+                connectEnabled = true,
+                disconnectEnabled = facts.engine == Engine.CONNECTED || facts.requestPending,
+                disconnectLabel = DISCONNECT,
+                notice = null
+            )
+        }
         if (!facts.engineInstalled) {
             // Nothing can be claimed without an engine to run a profile, and Connect stays
             // tappable so a tap can say what is missing rather than leaving a dead button.
             return Verdict(
                 kind = Kind.NO_ENGINE,
                 headline = NO_ENGINE,
-                detail = "Phormi does not carry its own tunnel: it hands these profiles to " +
-                    "OpenVPN for Android (de.blinkt.openvpn). Install it and the list will work.",
+                detail = "This build does not contain the required VPN engine files for this device.",
                 connected = false,
                 connectEnabled = true,
                 disconnectEnabled = false,
@@ -353,14 +369,14 @@ object PhormiVpnStatePolicy {
             if (facts.engine == Engine.AWAITING_INPUT) {
                 return Verdict(
                     kind = Kind.AWAITING_INPUT,
-                    headline = "Waiting for you in OpenVPN",
-                    detail = "The engine needs an answer on its own screen before it can dial $server. " +
+                    headline = "Waiting for VPN permission",
+                    detail = "The VPN engine needs an answer before it can dial $server. " +
                         "Nothing is protected until the tunnel is up.",
                     connected = false,
                     connectEnabled = false,
                     disconnectEnabled = true,
                     disconnectLabel = CANCEL,
-                    notice = notice(facts, "Phormi VPN · waiting for you", "Answer the prompt in OpenVPN", ongoing = false)
+                    notice = notice(facts, "Phormi VPN · waiting for you", "Answer the VPN permission prompt", ongoing = false)
                 )
             }
             if (facts.engine == Engine.STOPPED && facts.engineProgressSeen) {
@@ -403,6 +419,9 @@ object PhormiVpnStatePolicy {
                 label.isNullOrBlank() -> append("Pick a server, then tap Connect. Nothing is routed through a tunnel.")
                 else -> append("$server is saved. Nothing is routed through a tunnel.")
             }
+            if (facts.tunnel == Tunnel.OTHER) {
+                append(" Another app owns the active VPN; starting Phormi VPN will replace it.")
+            }
             if (facts.tunnel == Tunnel.BACKGROUND) {
                 if (isNotEmpty()) append(" ")
                 append(BACKGROUND_TUNNEL)
@@ -410,7 +429,8 @@ object PhormiVpnStatePolicy {
         }.trim()
         return Verdict(
             kind = Kind.OFF,
-            headline = if (facts.userAskedToStop) "Disconnected · no tunnel is up" else "Off · no tunnel is up",
+            headline = if (facts.tunnel == Tunnel.OTHER) "Phormi VPN off · another VPN is active"
+                else if (facts.userAskedToStop) "Disconnected · no tunnel is up" else "Off · no tunnel is up",
             detail = offDetail,
             connected = false,
             connectEnabled = true,
@@ -449,7 +469,9 @@ object PhormiVpnStatePolicy {
     /** One word-ish answer about the device's VPN networks, for the diagnostics sheet. */
     fun tunnelWords(tunnel: Tunnel): String = when (tunnel) {
         Tunnel.NONE -> "none - no VPN network on this device"
-        Tunnel.ACTIVE -> "active - a VPN is carrying this device's traffic"
+        Tunnel.ACTIVE -> "active - Android identifies Phormi as the VPN owner"
+        Tunnel.OTHER -> "active - owned by another app"
+        Tunnel.UNVERIFIED -> "active - Android did not identify the VPN owner"
         Tunnel.BACKGROUND -> "background - a VPN network exists but is not carrying this device's traffic"
     }
 
@@ -490,8 +512,8 @@ object PhormiVpnStatePolicy {
                 if (facts.requestPending) "yes, waiting ${ageWords(facts.requestAgeMs)}" else "no"
         ).append('\n')
         append("Engine showed movement: ").append(if (facts.engineProgressSeen) "yes" else "no").append('\n')
-        append("Client Phormi is talking to: ").append(boundClient ?: "none bound").append('\n')
-        append("Supported clients installed: ")
+        append("Active engine: ").append(boundClient ?: "none bound").append('\n')
+        append("VPN engines available: ")
             .append(if (installedClients.isEmpty()) "none" else installedClients.joinToString())
             .append('\n')
         append("Shade notifications: ")
@@ -538,8 +560,8 @@ object PhormiVpnStatePolicy {
         Kind.CONNECTED -> "Connected"
         Kind.TUNNEL_UNCONFIRMED -> "Tunnel up · unconfirmed"
         Kind.CONNECTING -> "Connecting"
-        Kind.AWAITING_INPUT -> "Waiting for OpenVPN"
-        Kind.NO_ENGINE -> "Needs an OpenVPN client"
+        Kind.AWAITING_INPUT -> "Waiting for VPN permission"
+        Kind.NO_ENGINE -> "VPN engine unavailable"
         Kind.STOPPED, Kind.UNANSWERED, Kind.REFUSED, Kind.UNREACHABLE, Kind.CONTRADICTED -> "Not connected"
         Kind.OFF -> "Off"
     }
@@ -552,7 +574,7 @@ object PhormiVpnStatePolicy {
      */
     fun reconnectHint(label: String?, facts: Facts): String = when {
         label.isNullOrBlank() -> "no server saved"
-        !facts.engineInstalled -> "no OpenVPN client"
+        !facts.engineInstalled -> "VPN engine unavailable"
         facts.tunnel == Tunnel.ACTIVE -> "a tunnel is already up"
         facts.requestPending && !requestExpired(facts) -> "an attempt is in flight"
         else -> "last server"
@@ -568,8 +590,7 @@ object PhormiVpnStatePolicy {
     fun reconnectBlockedReason(label: String?, facts: Facts): String? = when {
         label.isNullOrBlank() -> "No server is saved yet. Open the VPN screen and pick one first."
         !facts.engineInstalled ->
-            "$NO_ENGINE, so there is nothing to reconnect with. Install OpenVPN for Android " +
-                "(de.blinkt.openvpn) first."
+            "$NO_ENGINE, so there is nothing to reconnect with in this build."
         facts.tunnel == Tunnel.ACTIVE ->
             "A VPN tunnel is already carrying this device's traffic."
         facts.requestPending && !requestExpired(facts) ->

@@ -5,7 +5,7 @@ import android.os.Debug
 import java.io.File
 
 /**
- * Runtime-only validation for a future embedded OpenVPN native engine.
+ * Runtime-only inspection of the embedded OpenVPN engine files.
  *
  * This class deliberately does not create a VPN, open a TUN, or connect to a server.
  * It answers whether the currently installed Phormi APK contains a candidate native
@@ -20,7 +20,6 @@ object PhormiVpnEngineValidator {
         val baselinePssKb: Int,
         val thresholdKb: Int,
         val withinMemoryLimit: Boolean,
-        val externalOpenVpnInstalled: Boolean,
         val paidServiceRequired: Boolean = false,
         val note: String
     )
@@ -39,20 +38,14 @@ object PhormiVpnEngineValidator {
         }
 
         val pssKb = currentPssKb()
-        val external = try {
-            context.packageManager.getPackageInfo("de.blinkt.openvpn", 0)
-            true
-        } catch (_: Exception) {
-            false
-        }
+
 
         return Result(
-            embeddedEnginePresent = candidates.isNotEmpty(),
+            embeddedEnginePresent = listOf("libovpnexec.so", "libopenvpn.so", "libovpnutil.so").all { it in candidates },
             nativeLibraries = candidates,
             baselinePssKb = pssKb,
             thresholdKb = MAX_ALLOWED_PSS_KB,
             withinMemoryLimit = pssKb <= MAX_ALLOWED_PSS_KB,
-            externalOpenVpnInstalled = external,
             note = if (candidates.isEmpty()) {
                 "No embedded OpenVPN native engine is packaged in this APK."
             } else {
@@ -92,14 +85,12 @@ object PhormiVpnEngineValidator {
         val limitMb = result.thresholdKb / 1024
         val engine = if (result.embeddedEnginePresent) "present" else "not packaged"
         val memory = if (result.withinMemoryLimit) "within" else "OVER"
-        val external = if (result.externalOpenVpnInstalled) "installed" else "not installed"
         return buildString {
             append("Embedded engine: $engine\n")
             if (result.nativeLibraries.isNotEmpty()) {
                 append("Candidates: ${result.nativeLibraries.joinToString()}\n")
             }
             append("Current app PSS: ${"%.1f".format(memoryMb)} MB / ${limitMb} MB limit ($memory)\n")
-            append("External OpenVPN app: $external\n")
             append("Paid service requirement: ${if (result.paidServiceRequired) "yes" else "none declared"}\n")
             append(result.note)
         }

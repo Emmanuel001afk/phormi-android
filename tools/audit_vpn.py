@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """Source guardrails for the VPN surface: reported state must come from evidence.
 
-Phormi does not own a tunnel. It hands an OpenVPN profile to the open-source OpenVPN for
-Android engine, and that engine owns the VpnService role. So the only honest answers available
-are the operating system's view of VPN networks and the engine's own status callback - and a
-build that stops asking either of them is a build that starts guessing.
+Phormi packages an OpenVPN engine and derives status from Android and the engine, never a stored
+connection flag. This audit also checks consent, profile filtering, and the native engine wiring.
 """
 from pathlib import Path
 import re
@@ -84,8 +82,14 @@ if "TRANSPORT_VPN" not in monitor:
     errors.append("a tunnel must be recognised by its VPN transport, not by a stored claim")
 if "hasTransport" not in monitor:
     errors.append("the VPN transport must actually be tested on the network capabilities")
-if "registerStatusCallback" not in controller:
-    errors.append("the engine's own status callback must be registered; it is the only report it gives")
+if "VpnStatus.addStateListener" not in controller:
+    errors.append("the embedded engine's status listener must be registered")
+if "VpnService.prepare(context)" not in controller:
+    errors.append("Android VPN consent must be requested")
+if "EmbeddedVpnProfilePolicy.rejection" not in controller:
+    errors.append("downloaded profiles must pass the embedded profile safety filter")
+if "VPNLaunchHelper.startOpenVpn" not in controller:
+    errors.append("the embedded engine must be started")
 if "PhormiVpnMonitor.start(this)" not in application:
     errors.append("the monitor must start with the process, not with the VPN screen")
 ghost_block = application.find("if (!ghostProcess) {")
@@ -98,15 +102,15 @@ if ghost_block < 0 or application.find("PhormiVpnMonitor.start(this)") < ghost_b
 for token in ("override fun onNullBinding", "override fun onBindingDied"):
     if token not in code(controller):
         errors.append(f"the engine bind must handle {token.removeprefix('override fun ')}")
-if "BIND_TIMEOUT_MS" not in code(controller) or "postDelayed" not in code(controller):
+if "STOP_TIMEOUT_MS" not in code(controller) or "postDelayed" not in code(controller):
     errors.append("a bind that never delivers a binder must time out")
 if "onResult: (Boolean, String) -> Unit" in code(controller):
     errors.append("a request result must not be a boolean; nothing about a request proves a tunnel")
 for outcome in ("Sent", "ConsentNeeded", "Unreachable", "Refused"):
     if f"data class {outcome}(" not in controller:
         errors.append(f"the controller must report {outcome} as its own outcome")
-if "fun disconnect(onOutcome:" not in controller or "enqueue(candidates" not in controller:
-    errors.append("disconnect must reach the engine, binding first when nothing is bound")
+if "fun disconnect(onOutcome:" not in controller or "service.stopVPN(false)" not in controller:
+    errors.append("disconnect must bind to and stop the embedded engine")
 
 # --- the shade entry follows the verdict, and cannot post and cancel itself --------------------
 if re.search(r"fun \w+\([^)]*connected: Boolean", code(notification)):
@@ -191,20 +195,21 @@ for name in ("bg_primary_button.xml", "bg_secondary_button.xml"):
 if not (RES / "drawable/bg_vpn_item.xml").is_file():
     errors.append("missing drawable: bg_vpn_item.xml")
 
-# --- the declared clients and the queried packages are the same list ----------------------------
-manifest = ET.parse(MANIFEST)
-queried = {
-    e.get(ns + "name")
-    for e in manifest.iter("package")
-}
-declared = set(re.findall(r'"([a-z][a-z0-9_.]+\.[a-z0-9_.]+)"', controller.split("API_PACKAGES")[1][:400]))
-if not declared:
-    errors.append("could not read OpenVpnController.API_PACKAGES")
-elif not declared <= queried:
-    errors.append(f"AndroidManifest <queries> is missing {sorted(declared - queried)}")
+# --- bundled service, native source and per-profile safeguards ---------------------------------
+engine_manifest = ET.parse(ROOT / "embedded-openvpn/src/main/AndroidManifest.xml")
+services = list(engine_manifest.iter("service"))
+vpn = next((e for e in services if e.get(ns + "name") == "de.blinkt.openvpn.core.OpenVPNService"), None)
+if vpn is None or vpn.get(ns + "permission") != "android.permission.BIND_VPN_SERVICE":
+    errors.append("the embedded VPN service must require BIND_VPN_SERVICE")
+if "ownerUid" not in monitor or "UNVERIFIED" not in policy or "OTHER" not in policy:
+    errors.append("VPN ownership must not be inferred from a different app's tunnel")
+if "de.blinkt.openvpn" in {e.get(ns + "name") for e in ET.parse(MANIFEST).iter("package")}:
+    errors.append("an external OpenVPN app must not be required")
+if not (ROOT / "embedded-openvpn/build.gradle.kts").is_file():
+    errors.append("missing embedded engine module")
 
 # --- and the documentation says what the code does ----------------------------------------------
-for claim in ("TRANSPORT_VPN", "not confirmed", "expires", "OpenVPN for Android"):
+for claim in ("TRANSPORT_VPN", "not confirmed", "expires", "ics-openvpn"):
     if claim not in doc:
         errors.append(f"docs/NETWORKS_DATA_VPN.md must explain {claim}")
 if "supports all three declared client packages" in doc:
