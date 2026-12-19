@@ -14,7 +14,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Emmanuel001afk/phormi-android/actions/jobs/155658396939/logs > /tmp/aem-job.log
+          set +e
+          gh api repos/Emmanuel001afk/phormi-android/actions/jobs/155658396939/logs > /tmp/aem-job.log 2>/tmp/aem-error.log
+          result=$?
+          set -e
+          if [ "$result" -ne 0 ]; then
+            code=$(grep -Eo 'HTTP [0-9]{3}' /tmp/aem-error.log | head -1 || true)
+            echo "::notice title=AEM diagnostic::Log retrieval failed: ${code:-network or CLI error}"
+            exit 0
+          fi
           python3 - <<'PY'
           import re
           text = open('/tmp/aem-job.log', errors='replace').read()
