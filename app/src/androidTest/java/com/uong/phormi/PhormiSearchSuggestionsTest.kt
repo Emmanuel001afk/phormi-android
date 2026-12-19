@@ -50,8 +50,13 @@ class PhormiSearchSuggestionsTest {
             }
             assertTrue("stale suggestions disappear", device.wait(Until.gone(By.text("Unique Hummingbird History")), 3000))
             scenario.onActivity { activity ->
+                activity.findViewById<EditText>(R.id.start_page_search).setText("hummingbird")
+            }
+            device.wait(Until.findObject(By.text("Unique Hummingbird History")), 8000)!!.click()
+            assertTrue("address bar appears after opening history", device.wait(Until.hasObject(By.res(context.packageName, "url_bar")), 8000))
+            scenario.onActivity { activity ->
                 val bar = activity.findViewById<EditText>(R.id.url_bar)
-                bar.requestFocus()
+                assertTrue(bar.requestFocus())
                 bar.setText("lark")
             }
             val favorite = device.wait(Until.findObject(By.text("Unique Lark Favorite")), 8000)

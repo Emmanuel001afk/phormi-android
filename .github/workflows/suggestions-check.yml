@@ -6,7 +6,6 @@ permissions:
   contents: read
 jobs:
   test:
-    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -47,7 +46,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          script: gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.PhormiSearchSuggestionsTest --no-daemon --stacktrace
+          script: bash -o pipefail -c "gradle :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.uong.phormi.PhormiSearchSuggestionsTest --no-daemon --stacktrace 2>&1 | tee /tmp/suggestions-android.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -59,6 +58,7 @@ jobs:
       - name: Report interaction failures
         if: always()
         run: |
+          grep -E ' FAILED|failure\(s\)|AssertionError|Exception:|^e: ' /tmp/suggestions-android.log | head -30 | while IFS= read -r line; do echo "::error title=Interaction test::$line"; done || true
           python3 - <<'PY'
           import pathlib, xml.etree.ElementTree as ET
           for path in pathlib.Path('app/build/outputs/androidTest-results').rglob('*.xml'):
@@ -67,22 +67,4 @@ jobs:
                       for problem in case.findall(tag):
                           text = (problem.get('message', '') + ' ' + (problem.text or '')[:2000]).replace('\n', '%0A')
                           print(f"::error title={case.get('name')}::{text}")
-          PY
-  previous-diagnostics:
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - name: Inspect previous test logs
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/155692327386/logs" > /tmp/previous.log 2>/tmp/previous.err || { echo "::warning::$(cat /tmp/previous.err)"; exit 0; }
-          python3 - <<'PY'
-          import re
-          lines = open('/tmp/previous.log', errors='replace').readlines()
-          matches = [re.sub(r'\x1b\[[0-9;]*m', '', s).strip() for s in lines if re.search(r'FAILED|FAILURE|Exception|error:|ProcessException|No space|PhormiSearchSuggestionsTest|tests completed|Error:|emulator|KVM|unable|fatal|cannot', s, re.I)]
-          for line in matches[-30:]:
-              print('::notice title=Previous run::' + line.replace('%','%25'))
           PY
