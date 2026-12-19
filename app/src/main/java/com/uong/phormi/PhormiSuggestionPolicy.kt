@@ -59,7 +59,7 @@ object PhormiSuggestionPolicy {
             if (!item.title.contains(q, ignoreCase = true) && !item.value.contains(q, ignoreCase = true)) continue
             if (!seen.add("url:" + item.value.lowercase(Locale.ROOT))) continue
             rows += item
-            if (rows.size >= if (provider == null) MAX_RESULTS else MAX_RESULTS / 2) break
+            if (rows.size >= (if (online.isEmpty()) MAX_RESULTS else MAX_RESULTS / 2)) break
         }
         for (phrase in online) {
             val value = phrase.trim()

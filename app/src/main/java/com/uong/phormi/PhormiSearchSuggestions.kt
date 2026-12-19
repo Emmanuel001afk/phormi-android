@@ -108,7 +108,7 @@ class PhormiSearchSuggestions(
         val favorites = PhormiFavorites.getAll(activity).map {
             PhormiSuggestionPolicy.Item(it.title, "Favorite · ${it.url}", it.url, PhormiSuggestionPolicy.Kind.FAVORITE)
         }
-        val history = HistoryActivity.recent(activity, 250).map {
+        val history = HistoryActivity.recent(activity, 300).map {
             val search = PhormiSearchHistory.queryFromUrl(it.url)
             PhormiSuggestionPolicy.Item(search ?: it.title, if (search != null) "Search history" else "History · ${it.url}",
                 search ?: it.url, if (search != null) PhormiSuggestionPolicy.Kind.SEARCH_HISTORY else PhormiSuggestionPolicy.Kind.HISTORY)
@@ -164,7 +164,8 @@ class PhormiSearchSuggestions(
     }
 
     private fun render(query: String, online: List<String>, provider: String?) {
-        if (activity.isFinishing || activity.isDestroyed || !input.hasFocus()) return
+        if (activity.isFinishing || activity.isDestroyed || !input.hasFocus() ||
+            !popup.anchorView.isAttachedToWindow || !popup.anchorView.isShown) return
         rows = PhormiSuggestionPolicy.combine(query, local, online, provider)
         disclosure = provider?.let { "Online suggestions: typing is sent to ${if (it == "YouTube") "Google (YouTube)" else it}" }
         adapter.notifyDataSetChanged()

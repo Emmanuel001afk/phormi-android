@@ -56,7 +56,7 @@ class PhormiSearchSuggestionsTest {
             }
             val favorite = device.wait(Until.findObject(By.text("Unique Lark Favorite")), 8000)
             assertNotNull("address bar favorite suggestion", favorite)
-            favorite.click()
+            favorite!!.click()
             scenario.onActivity { activity ->
                 assertTrue(activity.findViewById<EditText>(R.id.url_bar).text.toString().contains("lark-fixture.invalid"))
             }
