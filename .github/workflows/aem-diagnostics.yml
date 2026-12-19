@@ -15,7 +15,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set +e
-          gh api repos/Emmanuel001afk/phormi-android/actions/jobs/155658396939/logs > /tmp/aem-job.log 2>/tmp/aem-error.log
+          gh api --allow-escape-sequences repos/Emmanuel001afk/phormi-android/actions/jobs/155658396939/logs > /tmp/aem-job.log 2>/tmp/aem-error.log
           result=$?
           set -e
           if [ "$result" -ne 0 ]; then
