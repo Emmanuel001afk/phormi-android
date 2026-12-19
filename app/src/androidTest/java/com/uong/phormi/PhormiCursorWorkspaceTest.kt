@@ -197,4 +197,19 @@ class PhormiCursorWorkspaceTest {
         }
     }
 
+    @Test fun cursorControlsRemainReachableOnNarrowFloatingKeyboard() {
+        PhormiKeyboardPreferences.setFloating(context, true)
+        PhormiKeyboardPreferences.setWidthScale(context, 0.55f)
+        ActivityScenario.launch(KeyboardTestActivity::class.java).use { scenario ->
+            scenario.onActivity { it.editor.setText("abc"); it.editor.setSelection(2) }
+            click("Cursor controls")
+            click("Move left")
+            scenario.onActivity { assertEquals(1, it.editor.selectionStart) }
+            for (label in listOf("Toggle text selection", "Select all", "Cut", "Copy", "Paste", "Back to keyboard")) {
+                assertTrue("$label remains reachable", device.wait(Until.hasObject(By.desc(label)), 3000))
+            }
+            click("Back to keyboard")
+        }
+    }
+
 }

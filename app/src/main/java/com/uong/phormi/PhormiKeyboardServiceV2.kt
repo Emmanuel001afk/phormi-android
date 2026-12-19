@@ -1395,7 +1395,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
             header.addView(pill(label, action).apply { contentDescription = description },
                 LinearLayout.LayoutParams(0, scaled(38), 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
-        headerButton("← Keyboard", "Back to keyboard") {
+        headerButton("← Keys", "Back to keyboard") {
             PhormiBrowserPointerBridge.hide(); cursorDragging = false
             panel = Panel.KEYBOARD; setInputView(render())
         }
@@ -1420,6 +1420,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         items.forEach { (label, description, action) ->
             val key = pill(label, action).apply {
                 contentDescription = description
+                if (items.size >= 5) { textSize = 11f; setPadding(dp(2), 0, dp(2), 0) }
                 isSelected = when (description) {
                     "Toggle text selection" -> cursorSelecting
                     "Toggle word movement" -> cursorByWord
