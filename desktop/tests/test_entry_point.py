@@ -16,6 +16,7 @@ import atexit
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -243,6 +244,13 @@ class EntryPointTest(unittest.TestCase):
                 self.assertEqual(1, code)
                 self.assertIn(expected, self.printed())
                 self.assertIn("Nothing was erased and normal browsing is unchanged.", self.printed())
+
+    def test_renderer_override_cannot_claim_private_isolation_on_a_weak_renderer(self) -> None:
+        with patch.object(entry.PyWebViewBackend, "renderer", return_value="mshtml"):
+            code = entry.main(["--ghost", "--renderer", "edgechromium", "--base-dir", self.base])
+        self.assertEqual(1, code)
+        self.assertIn("could not verify", self.printed())
+        self.assertFalse(Path(self.base, "app_webview").exists())
 
     def test_a_private_window_on_a_webview_without_private_storage_is_refused_before_it_opens(self) -> None:
         code = entry.main(["--ghost", "--renderer", "mshtml", "--base-dir", self.base])
