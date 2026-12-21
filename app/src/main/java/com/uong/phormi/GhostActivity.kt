@@ -184,11 +184,14 @@ class GhostActivity : Activity() {
         )
         val savedProfile = savedInstanceState?.getString(KEY_PROFILE)?.takeIf { it.isNotBlank() }
         if (isolation == PhormiGhostPolicy.ISOLATION_PROFILE) {
-            runCatching {
-                // A Ghost profile is session-only, so one still on disk belongs to a session that
-                // ended - including one the system killed before it could clean up after itself.
+            val staleCleaned = runCatching {
+                // Profiles that remain after a crash need a further cleanup attempt. A fresh
+                // random profile still prevents a new session inheriting their data.
                 PhormiGhostPolicy.staleProfiles(ProfileStore.getInstance().getAllProfileNames(), savedProfile)
-                    .forEach { ProfileStore.getInstance().deleteProfile(it) }
+                    .map { ProfileStore.getInstance().deleteProfile(it) }.all { it }
+            }.getOrDefault(false)
+            if (!staleCleaned) {
+                Toast.makeText(this, "Some previous Ghost data could not be removed.", Toast.LENGTH_LONG).show()
             }
             ghostProfileName = savedProfile
                 ?: PhormiGhostPolicy.newProfileName(java.util.UUID.randomUUID().toString())
@@ -851,7 +854,11 @@ class GhostActivity : Activity() {
     private fun forgetSession() {
         val name = ghostProfileName
         ghostProfileName = null
-        if (name != null) runCatching { ProfileStore.getInstance().deleteProfile(name) }
+        if (name != null && !runCatching { ProfileStore.getInstance().deleteProfile(name) }.getOrDefault(false)) {
+            Toast.makeText(applicationContext,
+                "Ghost data could not be removed yet. Phormi will retry next time Ghost opens.",
+                Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun closeFullscreen() {
