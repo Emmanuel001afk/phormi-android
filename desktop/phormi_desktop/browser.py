@@ -261,6 +261,7 @@ class Browser:
             quick_access=self.settings.quick_access,
             environment=self.environment_label,
             private=self.session.ghost,
+            search_engine=self.search_engine,
         )
 
     def _create_tab(self, url: str, environment: str, activate: bool) -> Tab:
@@ -550,7 +551,10 @@ class Browser:
         if problem:
             return Outcome(False, problem)
         self.settings.search_engine = engine
-        return self._save_settings(f"Searches go to {self.search_engine}.")
+        saved = self._save_settings(f"Searches go to {self.search_engine}.")
+        if saved.ok:
+            self._refresh_start_pages()
+        return saved
 
     def _settings_refusal(self) -> Optional[str]:
         """Why a private window changes no settings.
@@ -655,9 +659,13 @@ class Browser:
             if tab.handle is None:
                 continue
             if start_page_module.is_start_page(tab.url):
-                # A page loaded as markup has no address worth reporting, and reading one back
-                # would rename the tab after the webview's idea of "about:blank".
-                continue
+                # The local page has no web address. Once a link or home search navigates to a
+                # real website, start tracking that page rather than leaving the tab on "New tab".
+                url = self.backend.current_url(tab.handle)
+                if not policy.incoming_url(url):
+                    continue
+                tab.url = url
+                tab.title = ""
             title = self.backend.title_of(tab.handle)
             if title:
                 tab.title = title

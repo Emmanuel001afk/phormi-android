@@ -52,6 +52,7 @@ class _Managed:
         self.pending: list[Callable[[], None]] = []
         self.ready = threading.Event()
         self.closed = False
+        self.html_loading = False
 
     def act(self, operation: Callable[[], None]) -> None:
         if self.ready.is_set():
@@ -131,9 +132,11 @@ class PyWebViewBackend:
             background_color="#FFFDF7",
         )
         managed = _Managed(window)
+        managed.html_loading = html is not None and js_api is None
         with self._lock:
             self._managed[id(window)] = managed
         window.events.shown += managed.flush
+        window.events.loaded += lambda: setattr(managed, "html_loading", False)
         window.events.closed += lambda: self._mark_closed(window)
         return managed
 
@@ -161,7 +164,11 @@ class PyWebViewBackend:
         """
         managed = self._managed_for(handle)
         if managed:
-            managed.act(lambda: managed.window.load_html(markup))
+            def apply() -> None:
+                managed.html_loading = True
+                managed.window.load_html(markup)
+
+            managed.act(apply)
 
     def minimize(self, handle: Any) -> None:
         managed = self._managed_for(handle)
@@ -180,7 +187,7 @@ class PyWebViewBackend:
 
     def current_url(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)
-        if not managed or not managed.ready.is_set():
+        if not managed or not managed.ready.is_set() or managed.html_loading:
             return None
         try:
             return managed.window.get_current_url()

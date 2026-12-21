@@ -34,8 +34,10 @@ drawn as a control that might.
 
 ## Layout
 
-The OS webview gives one view per window and no way to draw a tab strip around somebody else's
-page, so the browser is two windows:
+The shipping pywebview adapter creates separate native windows for its toolbar and page.
+This is why they can appear separated or behave as different windows; it is not an Android-like
+single-window shell. Native WinForms/WebView2 integration may make a unified shell possible, but
+it requires Windows lifecycle, focus, security and resizing work and has not been implemented:
 
 | Window | What it is | Height |
 | --- | --- | --- |
@@ -220,11 +222,11 @@ Windows' installed applications, and uninstalls without touching your data. What
 signed: SmartScreen warns on any unsigned `.exe` from the internet, and signing needs a certificate
 this repository does not have. The published files are the installer, the `.exe` and a zip.
 
-**Not a defect, a difference.** The start page has no search box of its own. The phone needs one
-because the phone has no permanent address bar; the desktop bar is always on screen above the page.
-A second box here could only be a plain HTML form, which would send a typed `example.com` to a
-search engine instead of through `policy.resolve_navigation` — and that rule is the reason the two
-platforms answer the same question the same way. So the page says where the address bar is.
+**Home search.** The home page now has an address/search field like the phone. It uses an
+unprivileged JavaScript port of the same navigation heuristic and provider table as the toolbar;
+its decisions are checked against the Python policy and Android-derived vectors. The home page
+and websites still have no access to the toolbar's privileged Python bridge. Selecting a different
+search engine refreshes open home pages. This does not fix the separate native-window layout above.
 
 ## `desktop/windows` — the C# prototype
 

@@ -14,22 +14,19 @@ window that will one day hold ``https://someone.elses.site`` must never be given
 that can call ``api.delete_selected_environment`` is not a browser. The start page is therefore plain
 markup: Quick Access tiles are ordinary links, which is all a start page needs them to be.
 
-**A control that cannot work is not drawn.** The phone's start page has its own search box because
-the phone has no permanent address bar; the desktop bar is always on screen above this page and
-holds the real omnibox, so a second box here would either duplicate it or — worse — resolve a typed
-``example.com`` as a *search* through a plain HTML form instead of through
-:func:`phormi_desktop.policy.resolve_navigation`, which is the one rule the phone and the desktop
-share and the reason the two answer the same question the same way. So the box is not drawn, and the
-page says where the address bar is. The same applies to Tabs, Saved, Files, Ask, News and the AI
-button: not built yet, so not drawn, and listed as missing rather than left to be clicked and fail.
+**The home search is unprivileged.** Its small JavaScript navigation heuristic mirrors the
+shared Python/Android policy and uses the selected search provider. It never receives the browser
+bridge. Tests compare its decisions with the Python policy to prevent silent drift.
+
 """
 
 from __future__ import annotations
 
 import html
+import json
 from typing import Sequence
 
-from . import chrome
+from . import chrome, policy
 
 #: What a tab holds when it is showing this page rather than a website. Not a URL, and deliberately
 #: not a scheme a webview would try to fetch: it is a marker the browser recognises before it asks
@@ -74,10 +71,11 @@ __CSS__
     </div>
   </header>
 
-  <p id="where-the-bar-is">
-    The address bar is the strip above this page, and it is always there. Type an address or a
-    search into it and press Enter.
-  </p>
+  <form id="home-search" role="search">
+    <label for="search-input" class="sr-only">Search or enter a web address</label>
+    <input id="search-input" type="text" placeholder="Search or enter a web address" autocomplete="off">
+    <button type="submit">Search</button>
+  </form>
 
   <section>
     <h2>Quick access</h2>
@@ -94,6 +92,7 @@ __CSS__
 
   <footer>__ENVIRONMENT__</footer>
 </main>
+<script>__SEARCH_SCRIPT__</script>
 </body>
 </html>
 """
@@ -113,11 +112,15 @@ header { display: flex; align-items: center; gap: 12px; }
 }
 h1 { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.1; }
 #subtitle { margin: 6px 0 0; font-size: 13px; color: var(--secondary); }
-#where-the-bar-is {
-  margin: 24px 0 0; padding: 14px 16px; background: var(--surface);
-  border: 1px solid var(--border); border-radius: 12px;
-  font-size: 14px; color: var(--secondary);
-}
+#home-search { display: flex; gap: 8px; margin-top: 24px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 24px; }
+#home-search:focus-within { border-color: var(--accent); }
+#home-search input { flex: 1; min-width: 0; padding: 10px 14px; border: 0;
+  outline: none; background: transparent; color: var(--text); font: inherit; }
+#home-search button { border: 0; border-radius: 18px; padding: 8px 18px;
+  background: var(--accent); color: var(--on-accent); font: inherit; cursor: pointer; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0, 0, 0, 0); white-space: nowrap; }
 section { margin-top: 32px; }
 h2 { margin: 0 0 12px; font-size: 13px; font-weight: 700; letter-spacing: .02em; }
 #tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
@@ -167,8 +170,50 @@ def _tile(url: str) -> str:
             f'{html.escape(label)}</span></a>')
 
 
+# No browser bridge is present in this page. The policy port is exercised against the Python
+# implementation in tests; its provider template comes from the very same policy table.
+_SEARCH_SCRIPT = r"""
+function phormiDestination(input, template) {
+  const white = c => /[\u0009-\u000D\u001C-\u001F\p{Zs}\p{Zl}\p{Zp}]/u.test(c) &&
+    !/[\u00A0\u2007\u202F]/u.test(c);
+  let chars = Array.from(input);
+  while (chars.length && white(chars[0])) chars.shift();
+  while (chars.length && white(chars[chars.length - 1])) chars.pop();
+  const raw = chars.join('');
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  if (lower.startsWith('http://') || lower.startsWith('https://')) return raw;
+  if (!raw.includes('://')) {
+    const tld = raw.split('.').pop().split('/')[0].split(':')[0];
+    const host = raw.split('/')[0].split(':')[0].split('?')[0];
+    const parts = host.split('.');
+    if (!chars.some(white) && raw.includes('.') && Array.from(tld).length >= 2 &&
+        /^\p{L}+$/u.test(tld) && parts.length >= 2 &&
+        parts.every(part => /^[\p{L}\p{Nd}-]+$/u.test(part))) return 'https://' + raw;
+  }
+  // Java's URL encoder keeps * but escapes ~, !, apostrophe and parentheses.
+  const query = encodeURIComponent(raw).replace(/[!'()~]/g,
+      c => '%' + c.charCodeAt(0).toString(16).toUpperCase()).replace(/%20/g, '+');
+  return template.replace('{query}', query);
+}
+const form = document.getElementById('home-search');
+form.addEventListener('submit', function(event) {
+  event.preventDefault();
+  const destination = phormiDestination(document.getElementById('search-input').value, __TEMPLATE__);
+  if (destination) window.location.assign(destination);
+});
+"""
+
+
+def search_script(engine: str) -> str:
+    template = next((url for name, url in policy.SEARCH_PROVIDERS + policy.BROWSE_ONLY_PROVIDERS
+                     if name == engine), policy.FALLBACK_SEARCH + "{query}")
+    # JSON alone does not escape a closing script tag in HTML.
+    return _SEARCH_SCRIPT.replace("__TEMPLATE__", json.dumps(template).replace("<", "\\u003c"))
+
+
 def start_page_html(quick_access: Sequence[str] = (), environment: str = "",
-                    private: bool = False) -> str:
+                    private: bool = False, search_engine: str = policy.DEFAULT_SEARCH_PROVIDER) -> str:
     """The start page as one self-contained document, in the brand's own palette.
 
     ``quick_access`` is the user's own list, read from the settings file the bar writes; it is not a
@@ -196,6 +241,7 @@ def start_page_html(quick_access: Sequence[str] = (), environment: str = "",
         .replace("__TILES__", tiles)
         .replace("__MISSING__", html.escape(", ".join(NOT_HERE_YET)))
         .replace("__ENVIRONMENT__", html.escape(footer))
+        .replace("__SEARCH_SCRIPT__", search_script(search_engine))
     )
 
 
