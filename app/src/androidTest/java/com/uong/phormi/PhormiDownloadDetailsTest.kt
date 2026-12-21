@@ -74,8 +74,9 @@ class PhormiDownloadDetailsTest {
 
     /** A throttled real HTTP transfer makes it possible to tap while bytes are still arriving. */
     @Test fun detailsKeepRealDownloadRunningAndExposeFullFilename() {
-        val name = "A_very_long_video_series_name_that_does_not_fit_the_download_row_" +
-            "season_04_episode_37_the_rest_of_the_filename_${System.nanoTime()}.mp4"
+        // The episode appears after the old 180-character persistence cutoff.
+        val name = "A_very_long_video_series_name_that_does_not_fit_the_download_row_".repeat(4) +
+            "season_04_episode_37_${System.nanoTime()}.mp4"
         val running = AtomicBoolean(true)
         val server = ServerSocket(0)
         val worker = thread(isDaemon = true, name = "download-details-fixture") {
@@ -103,20 +104,30 @@ class PhormiDownloadDetailsTest {
                         "http://127.0.0.1:${server.localPort}/video.mp4",
                         "attachment; filename=\"$name\"", "video/mp4", "Phormi test")
                     assertTrue("The local video should be queued", outcome is PhormiDownloadQueuePolicy.Outcome.Queued)
-                    id = PhormiDownloadEngine.items(activity).first { it.title == name }.id
+                    id = PhormiDownloadEngine.items(activity).first { it.suggestedFileName == name }.id
                 }
                 val downloadId = requireNotNull(id)
+                val snapshot = org.json.JSONArray(context.getSharedPreferences("phormi_downloads_v2", Context.MODE_PRIVATE)
+                    .getString("items", "[]"))
+                val savedRecord = (0 until snapshot.length()).map { snapshot.getJSONObject(it) }
+                    .first { it.getString("id") == downloadId }
+                assertEquals("Full suggested name must survive process restart", name,
+                    savedRecord.getString("suggestedFileName"))
                 await("Transfer never started") {
                     val item = PhormiDownloadEngine.record(context, downloadId)
                     item?.state == PhormiDownloadEngine.State.RUNNING && item.downloaded > 0
                 }
+                val savedName = PhormiDownloadEngine.record(context, downloadId)!!.title
+                assertTrue("Save name should respect the existing limit", savedName.length <= 180)
+                assertFalse("Fixture must exercise the old cutoff", savedName.contains("episode_37"))
                 assertTrue("Long filename did not appear in the list",
-                    device.wait(Until.hasObject(By.text(name)), 10000))
-                device.findObject(By.text(name)).click()
+                    device.wait(Until.hasObject(By.text(savedName)), 10000))
+                device.findObject(By.text(savedName)).click()
                 val filename = device.wait(Until.findObject(By.res(packageName, "download_details_name")), 5000)
                 assertNotNull("Details should open when the row is tapped", filename)
                 assertEquals(name, filename.text)
                 assertTrue("Episode must be readable in full", filename.text.contains("episode_37"))
+                assertEquals(savedName, device.findObject(By.res(packageName, "download_details_save_name")).text)
                 val before = PhormiDownloadEngine.record(context, downloadId)!!.downloaded
                 await("Tapping details stopped the transfer") {
                     val item = PhormiDownloadEngine.record(context, downloadId)

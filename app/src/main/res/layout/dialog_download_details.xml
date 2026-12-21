@@ -14,6 +14,7 @@
         android:paddingBottom="16dp">
 
         <TextView
+            android:id="@+id/download_details_name_label"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Filename"
@@ -28,6 +29,26 @@
             android:textColor="@color/phormi_text"
             android:textIsSelectable="true"
             android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/download_details_save_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Requested save name (may be changed by Android)"
+            android:textColor="@color/phormi_secondary"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/download_details_save_name"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textColor="@color/phormi_text"
+            android:textIsSelectable="true"
+            android:textSize="14sp"
+            android:visibility="gone" />
 
         <TextView
             android:layout_width="match_parent"

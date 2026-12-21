@@ -34,7 +34,8 @@ class DownloadsActivity : AppCompatActivity() {
         val mimeType: String?,
         val error: String? = null,
         val legacy: Boolean = false,
-        val createdAt: Long = 0L
+        val createdAt: Long = 0L,
+        val suggestedFileName: String = title
     )
 
     private val rows = mutableListOf<Row>()
@@ -45,6 +46,9 @@ class DownloadsActivity : AppCompatActivity() {
     private var detailsId: String? = null
     private var detailsName: TextView? = null
     private var detailsStatus: TextView? = null
+    private var detailsNameLabel: TextView? = null
+    private var detailsSaveLabel: TextView? = null
+    private var detailsSaveName: TextView? = null
     private val handler = Handler(Looper.getMainLooper())
     private val poll = object : Runnable {
         override fun run() {
@@ -144,7 +148,7 @@ class DownloadsActivity : AppCompatActivity() {
                 PhormiDownloadEngine.State.FAILED -> "Failed · ${item.error ?: "Download failed"}"
                 PhormiDownloadEngine.State.CANCELLED -> "Cancelled · Ready to delete"
             }
-            rows += Row(item.id, item.title, status ?: "", progress, item.downloaded, item.total, item.state.name, item.localUri, item.mimeType, item.error, false, item.createdAt)
+            rows += Row(item.id, item.title, status ?: "", progress, item.downloaded, item.total, item.state.name, item.localUri, item.mimeType, item.error, false, item.createdAt, item.suggestedFileName)
         }
 
         // Preserve already-completed downloads created by the older DownloadManager path,
@@ -205,11 +209,14 @@ class DownloadsActivity : AppCompatActivity() {
         val content = layoutInflater.inflate(R.layout.dialog_download_details, null)
         val name = content.findViewById<TextView>(R.id.download_details_name)
         val status = content.findViewById<TextView>(R.id.download_details_status)
-        name.text = row.title
+        name.text = row.suggestedFileName
         status.text = row.status
         detailsId = row.id
         detailsName = name
         detailsStatus = status
+        detailsNameLabel = content.findViewById(R.id.download_details_name_label)
+        detailsSaveLabel = content.findViewById(R.id.download_details_save_label)
+        detailsSaveName = content.findViewById(R.id.download_details_save_name)
         val dialog = AlertDialog.Builder(this)
             .setTitle("Download details")
             .setView(content)
@@ -223,6 +230,9 @@ class DownloadsActivity : AppCompatActivity() {
                 detailsId = null
                 detailsName = null
                 detailsStatus = null
+                detailsNameLabel = null
+                detailsSaveLabel = null
+                detailsSaveName = null
             }
         }
         dialog.show()
@@ -243,7 +253,14 @@ class DownloadsActivity : AppCompatActivity() {
             return
         }
         // Avoid resetting a text selection every time progress is polled.
-        detailsName?.let { if (it.text.toString() != current.title) it.text = current.title }
+        detailsName?.let { if (it.text.toString() != current.suggestedFileName) it.text = current.suggestedFileName }
+        val shortened = current.suggestedFileName != current.title
+        detailsNameLabel?.text = if (shortened) "Full suggested filename" else "Filename"
+        detailsSaveLabel?.visibility = if (shortened) View.VISIBLE else View.GONE
+        detailsSaveName?.apply {
+            visibility = if (shortened) View.VISIBLE else View.GONE
+            if (text.toString() != current.title) text = current.title
+        }
         detailsStatus?.text = current.status
     }
 

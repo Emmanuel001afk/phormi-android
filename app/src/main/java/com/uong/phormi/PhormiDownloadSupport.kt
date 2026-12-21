@@ -12,7 +12,9 @@ object PhormiDownloadSupport {
         val fileName: String,
         val mimeType: String,
         val headers: Map<String, String>,
-        val category: String
+        val category: String,
+        /** Server-suggested name, retained separately from the filesystem-length save name. */
+        val suggestedFileName: String
     )
 
     fun resolve(
@@ -29,7 +31,8 @@ object PhormiDownloadSupport {
         val initialMime = serverMime ?: urlMime ?: "application/octet-stream"
         val explicitName = contentDispositionFileName(contentDisposition)
         val suggested = explicitName ?: URLUtil.guessFileName(cleanUrl, contentDisposition, initialMime)
-        val fileName = sanitizeFileName(improveGenericName(suggested, cleanUrl, initialMime, explicitName != null))
+        val suggestedFileName = sanitizeSuggestedName(improveGenericName(suggested, cleanUrl, initialMime, explicitName != null))
+        val fileName = suggestedFileName.take(180).ifBlank { "phormi_download" }
         val filenameMime = guessMime(fileName)
         val resolvedMime = if (serverMime.equals("application/octet-stream", true) && filenameMime != null) filenameMime
             else initialMime
@@ -37,7 +40,7 @@ object PhormiDownloadSupport {
         if (!userAgent.isNullOrBlank()) headers["User-Agent"] = userAgent
         if (!referer.isNullOrBlank()) headers["Referer"] = referer
         if (!cookies.isNullOrBlank()) headers["Cookie"] = cookies
-        return RequestInfo(cleanUrl, fileName, resolvedMime, headers, category(fileName, resolvedMime))
+        return RequestInfo(cleanUrl, fileName, resolvedMime, headers, category(fileName, resolvedMime), suggestedFileName)
     }
 
     /** Handles both filename="..." and RFC 5987 filename*=UTF-8''... forms. */
@@ -83,9 +86,11 @@ object PhormiDownloadSupport {
         return result
     }
 
-    private fun sanitizeFileName(name: String): String {
+    private fun sanitizeSuggestedName(name: String): String {
         val cleaned = name.replace(Regex("[\\\\/:*?\"<>|\\r\\n]+"), "_").trim()
-        return cleaned.take(180).ifBlank { "phormi_download" }
+        // Bound untrusted response metadata, but keep substantially more than the save-name
+        // limit so long series/episode names remain readable in Download details.
+        return cleaned.take(4096).ifBlank { "phormi_download" }
     }
 
     fun category(fileName: String, mime: String): String {
