@@ -264,9 +264,13 @@ if not create:
     errors.append("GhostActivity must have an onCreate")
 else:
     gate = create.find("PhormiGhostPolicy.unavailableReason(")
-    built = create.find("buildUi()")
-    if gate < 0 or built < 0 or gate > built:
-        errors.append("GhostActivity must decide it can be private before it builds any UI")
+    loading = create.find("showStartup()")
+    if gate < 0 or loading < 0 or gate > loading:
+        errors.append("GhostActivity must validate the private process before displaying the startup screen")
+    if "WebViewCompat.startUpWebView(" not in create:
+        errors.append("GhostActivity must use asynchronous WebView startup before creating tabs")
+    if "WebViewFeature.isFeatureSupported(" in create or "ProfileStore.getInstance()" in create:
+        errors.append("GhostActivity must not synchronously initialize the WebView provider in onCreate")
 
 # Nothing shared is erased to keep a private session private.
 for forbidden in ("clearCache(", "removeAllCookies(", "WebStorage.getInstance().deleteAllData",
@@ -316,7 +320,7 @@ else:
     if "PhormiGhostPolicy.DATA_SUFFIX" not in forget:
         errors.append("forgetPrivateStorage must name the directory through the policy's own suffix")
 # A fresh session may not inherit the last one's storage; a restored one may not lose it.
-startup = block(ghost_code, "override fun onCreate(savedInstanceState: Bundle?)")
+startup = block(ghost_code, "private fun finishStartup()")
 if startup:
     if "PhormiGhostPolicy.isolation(" not in startup:
         errors.append("GhostActivity must decide how it is isolated before it opens a tab")
@@ -422,7 +426,7 @@ saved = block(ghost_code, "override fun onSaveInstanceState(outState: Bundle)")
 for key in ("KEY_URLS", "KEY_ACTIVE", "KEY_PROFILE", "KEY_SELECTION", "KEY_SELECTED"):
     if key not in saved:
         errors.append(f"GhostActivity must save {key} across a configuration change")
-    if key not in create:
+    if key not in startup:
         errors.append(
             f"GhostActivity must restore the {key} it saved: a rotation used to drop the "
             "tab selection the user was making"

@@ -24,6 +24,11 @@ import android.widget.Toast
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.WebViewOutcomeReceiver
+import androidx.webkit.WebViewStartUpConfig
+import androidx.webkit.WebViewStartUpResult
+import androidx.webkit.WebViewStartupException
+import java.util.concurrent.Executors
 
 /**
  * Separate private-browsing task with session-only tabs.
@@ -57,6 +62,8 @@ class GhostActivity : Activity() {
     private lateinit var selectAllButton: TextView
     private lateinit var closeSelectedButton: TextView
     private var ghostProfileName: String? = null
+    private var pendingRestore: Bundle? = null
+    private var startupComplete = false
 
     /**
      * How this session is kept apart from normal browsing, and therefore how it is forgotten.
@@ -131,6 +138,56 @@ class GhostActivity : Activity() {
             refuse(unavailable)
             return
         }
+        // Draw a cancellable surface before touching WebView. Native/provider initialization
+        // is asynchronous where supported rather than blocking Activity.onCreate.
+        pendingRestore = savedInstanceState?.takeUnless { it.getBoolean(KEY_STARTUP_FRESH, false) }?.let(::Bundle)
+        showStartup()
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        val activity = java.lang.ref.WeakReference(this)
+        val config = WebViewStartUpConfig.Builder(startupExecutor).build()
+        runCatching {
+            WebViewCompat.startUpWebView(applicationContext, config,
+                object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
+                    override fun onResult(result: WebViewStartUpResult) {
+                        val owner = activity.get() ?: return
+                        if (owner.isFinishing || owner.isDestroyed) return
+                        android.util.Log.i("PhormiGhostStartup", "WebView startup completed in ${android.os.SystemClock.elapsedRealtime() - startedAt} ms")
+                        owner.finishStartup()
+                    }
+                    override fun onError(error: WebViewStartupException) {
+                        val owner = activity.get() ?: return
+                        if (!owner.isFinishing && !owner.isDestroyed) owner.refuse(
+                            "Ghost mode could not start the system WebView. Update Android System WebView and try again. Normal browsing data was not changed.")
+                    }
+                })
+        }.onFailure {
+            refuse("Ghost mode could not start the system WebView. Update Android System WebView and try again. Normal browsing data was not changed.")
+        }
+    }
+
+    private fun showStartup() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24)); setBackgroundColor(windowBgColor)
+        }
+        root.addView(android.widget.ProgressBar(this), LinearLayout.LayoutParams(dp(48), dp(48)))
+        root.addView(TextView(this).apply {
+            text = "Opening Ghost mode…"; textSize = 18f; gravity = Gravity.CENTER
+            setTextColor(textColor); setPadding(0, dp(16), 0, dp(8))
+        }, LinearLayout.LayoutParams(-1, -2))
+        root.addView(TextView(this).apply {
+            text = "Setting up the private browser. This may take a moment on first use."
+            textSize = 13f; gravity = Gravity.CENTER; setTextColor(mutedTextColor)
+        }, LinearLayout.LayoutParams(-1, -2))
+        root.addView(android.widget.Button(this).apply {
+            text = "Cancel"; isAllCaps = false; setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
+        setContentView(root)
+    }
+
+    private fun finishStartup() {
+        if (isFinishing || isDestroyed || startupComplete) return
+        val savedInstanceState = pendingRestore
         isolation = PhormiGhostPolicy.isolation(
             WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
         )
@@ -144,7 +201,6 @@ class GhostActivity : Activity() {
             }
             ghostProfileName = savedProfile
                 ?: PhormiGhostPolicy.newProfileName(java.util.UUID.randomUUID().toString())
-            runCatching { ProfileStore.getInstance().getOrCreateProfile(ghostProfileName!!) }
         } else if (savedInstanceState == null && !forgetPrivateStorage()) {
             // A session that is continuing keeps its storage: erasing it mid-session would log
             // the user out of the private window they are still in, and in this mode there is
@@ -169,6 +225,8 @@ class GhostActivity : Activity() {
             savedUrls.forEach { createTab(it.ifBlank { BLANK }) }
             tabs.getOrNull(savedActive.coerceIn(0, tabs.lastIndex))?.let { switchTo(it.id) }
         }
+        startupComplete = true
+        pendingRestore = null
     }
 
     /** Say why Ghost will not open, and open nothing. */
@@ -786,6 +844,12 @@ class GhostActivity : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        if (!startupComplete) {
+            if (pendingRestore == null) outState.putBoolean(KEY_STARTUP_FRESH, true)
+            else pendingRestore?.let(outState::putAll)
+            super.onSaveInstanceState(outState)
+            return
+        }
         outState.putStringArrayList(KEY_URLS, ArrayList(tabs.map { it.address.ifBlank { BLANK } }))
         outState.putInt(KEY_ACTIVE, tabs.indexOfFirst { it.id == activeId }.coerceAtLeast(0))
         outState.putBoolean(KEY_SELECTION, selectionMode)
@@ -870,6 +934,10 @@ class GhostActivity : Activity() {
     }
 
     private companion object {
+        val startupExecutor = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "phormi-ghost-webview-startup").apply { isDaemon = true }
+        }
+        const val KEY_STARTUP_FRESH = "ghost_startup_fresh"
         const val KEY_PROFILE = "ghost_profile"
         const val KEY_URLS = "ghost_urls"
         const val KEY_ACTIVE = "ghost_active"
