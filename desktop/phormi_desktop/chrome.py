@@ -34,21 +34,11 @@ import json
 #: The brand palette, taken from ``app/src/main/res/values/colors.xml`` so the desktop bar is the
 #: same app as the phone one rather than a re-imagining of it.
 PALETTE = {
-    "background": "#FAF5E9",
-    "surface": "#FFFDF7",
-    "surface_soft": "#FFF4D8",
-    "text": "#192653",
-    "secondary": "#5B6178",
-    "accent": "#3659E3",
-    "accent_soft": "#E6EBFF",
-    "on_accent": "#FFF4D8",
-    "coral": "#FF9678",
-    "on_coral": "#192653",
-    "border": "#E4D9C3",
-    "disabled": "#C3CBE8",
-    "danger": "#C0392B",
-    "warning": "#B7791F",
-    "success": "#1B7F4D",
+    "background": "#F3F3F3", "surface": "#FFFFFF", "surface_soft": "#F5F5F5",
+    "text": "#1B1B1B", "secondary": "#616161", "accent": "#0067C0",
+    "accent_soft": "#E6F2FC", "on_accent": "#FFFFFF", "coral": "#E8E8E8",
+    "on_coral": "#1B1B1B", "border": "#D1D1D1", "disabled": "#A0A0A0",
+    "danger": "#C42B1C", "warning": "#8A5700", "success": "#107C10",
 }
 
 #: The name of the global the page reads its first paint from.
@@ -184,6 +174,26 @@ button.win {
 button.win:hover { background: var(--surface-soft); color: var(--text); }
 button.win#quit:hover { background: var(--danger); color: #FFFFFF; }
 body.ghost button.win:hover { background: #24346F; color: var(--on-accent); }
+
+/* Windows desktop chrome: the actual resize/title controls belong to the WinForms frame. */
+#bar { display: block; height: 92px; padding: 0; overflow: hidden; background: var(--background); }
+#tab-row, #navigation-row { display: flex; align-items: center; gap: 4px; padding: 4px 10px; }
+#tab-row { height: 42px; border-bottom: 1px solid var(--border); }
+#navigation-row { height: 50px; background: var(--surface); overflow-x: auto; }
+#tabs { max-width: none; flex: 1 1 auto; align-self: stretch; align-items: end; }
+.tab { min-width: 110px; max-width: 220px; border-radius: 5px 5px 0 0; background: #E9E9E9; }
+.tab.active { background: var(--surface); border-color: var(--border); border-bottom-color: var(--surface); }
+#badge { padding: 4px 8px; border-radius: 4px; font-weight: 400; background: transparent; }
+button.ctl, select.ctl { min-height: 32px; border-radius: 4px; font-weight: 400; }
+#navigation-row button.ctl { padding: 0 9px; }
+#address { min-height: 34px; border-radius: 4px; background: #F7F7F7; }
+body.native-frame #window-controls { display: none; }
+#panel { box-shadow: 0 4px 10px #0002; }
+body.ghost #bar { background: #252A38; }
+body.ghost #tab-row { background: #252A38; }
+body.ghost #navigation-row { background: #343B4D; }
+body.ghost #badge { color: #FFF; background: transparent; }
+body.ghost #address { background: #454D60; border-color: #68718A; color: #FFF; }
 """
 
 _JS = r"""
@@ -206,6 +216,9 @@ var askBusy = false;
 var askIdentity = '';
 var tabPreviews = {};
 var overviewFilter = 'all';
+var vpnView = false;
+var vpnResult = null;
+var vpnBusy = false;
 
 function resizePanel(opened) {
   if (!api()) { return; }
@@ -677,9 +690,55 @@ function loadTabPreviews() {
   }).catch(function () { /* A page that cannot be captured keeps its title placeholder. */ });
 }
 
+function loadVpn() {
+  if (!api() || vpnBusy) { return; }
+  vpnBusy = true; renderPanel();
+  api().vpn_profiles().then(function (result) {
+    vpnResult = result; vpnBusy = false; if (panelOpen && vpnView) { renderPanel(); }
+  }).catch(function () {
+    vpnResult = {ok: false, message: 'Could not read Windows VPN profiles.', profiles: []};
+    vpnBusy = false; if (panelOpen && vpnView) { renderPanel(); }
+  });
+}
+function vpnAction(profile, connect) {
+  if (vpnBusy || !api()) { return; }
+  vpnBusy = true; renderPanel();
+  api().vpn_request(profile.name, profile.shared, connect).then(function (result) {
+    vpnBusy = false; say(result.message, result.ok); loadVpn();
+  }).catch(function () { vpnBusy = false; say('Windows VPN request failed.', false); renderPanel(); });
+}
+function renderVpn(panel) {
+  panel.appendChild(text('h2', 'Windows VPN'));
+  panel.appendChild(text('p', 'Windows manages VPN profiles, sign-in and network routing. Configure a compatible VPN in Windows settings; Android OpenVPN profiles are not imported.', 'lede'));
+  var tools = document.createElement('div'); tools.className = 'acts';
+  tools.appendChild(button('Windows VPN settings', function () {
+    api().vpn_settings().then(function (result) { say(result.message, result.ok); })
+      .catch(function () { say('Could not open Windows VPN settings.', false); });
+  }));
+  tools.appendChild(button(vpnBusy ? 'Checking…' : 'Refresh status', loadVpn));
+  panel.appendChild(tools);
+  panel.appendChild(text('p', vpnBusy ? 'Checking Windows VPN profiles…' :
+    (vpnResult ? vpnResult.message : 'Select Refresh status to check Windows profiles.'), 'lede'));
+  ((vpnResult && vpnResult.profiles) || []).forEach(function (profile) {
+    var row = document.createElement('div'); row.className = 'row';
+    var info = document.createElement('div'); info.className = 'grow';
+    info.appendChild(text('strong', profile.name));
+    info.appendChild(text('small', (profile.server || 'No server') + ' · ' + profile.type +
+      ' · ' + (profile.shared ? 'All users' : 'Current user') + ' · ' + profile.status));
+    row.appendChild(info);
+    var acts = document.createElement('div'); acts.className = 'acts';
+    var connected = profile.status.toLowerCase() === 'connected';
+    var control = button(connected ? 'Disconnect' : 'Connect', function () { vpnAction(profile, !connected); });
+    control.disabled = vpnBusy || (!connected && profile.status.toLowerCase() !== 'disconnected');
+    acts.appendChild(control); row.appendChild(acts); panel.appendChild(row);
+  });
+  panel.appendChild(text('p', 'Opening a dialog is not a connection confirmation. Refresh to check the status reported by Windows. VPN routing and leak protection depend on your Windows configuration and provider.', 'facts'));
+}
+
 function renderPanel() {
   var panel = el('panel');
   clear(panel);
+  if (vpnView) { renderVpn(panel); return; }
   panel.appendChild(text('h2', 'Tabs'));
   var filter = document.createElement('select');
   filter.id = 'tab-filter';
@@ -930,6 +989,7 @@ function updateSuggestions() {
 
 function paint() {
   document.body.classList.toggle('ghost', !!state.ghost);
+  document.body.classList.toggle('native-frame', !!state.nativeFrame);
   var badge = el('badge');
   badge.textContent = (state.badge || '') + ' ' + state.environment;
   renderTabs();
@@ -975,7 +1035,14 @@ function boot() {
   }
   el('new').addEventListener('click', function () { call('new_tab'); });
   el('ghost').addEventListener('click', function () { call('ghost_window'); });
-  el('environments').addEventListener('click', function () { togglePanel(); });
+  el('environments').addEventListener('click', function () {
+    if (vpnView) { vpnView = false; if (!panelOpen) { togglePanel(true); } renderPanel(); }
+    else { togglePanel(); }
+  });
+  el('vpn').addEventListener('click', function () {
+    if (panelOpen && vpnView) { togglePanel(false); return; }
+    vpnView = true; if (!panelOpen) { togglePanel(true); } renderPanel(); loadVpn();
+  });
   el('go').addEventListener('click', go);
   el('home').addEventListener('click', function () { call('home_page'); });
   ['back', 'forward', 'reload'].forEach(function(action) {
@@ -1049,9 +1116,12 @@ __CSS__
 </head>
 <body>
 <div id="bar">
-  <div id="badge">&#9678; Default</div>
+ <div id="tab-row">
   <div id="tabs"></div>
-  <button id="new" class="ctl" title="New tab (Ctrl+T)">+ Tab</button>
+  <button id="new" class="ctl" title="New tab (Ctrl+T)">+</button>
+  <div id="badge">Default</div>
+ </div>
+ <div id="navigation-row">
   <button id="back" class="ctl" title="Back">&#8592;</button>
   <button id="forward" class="ctl" title="Forward">&#8594;</button>
   <button id="reload" class="ctl" title="Reload">&#8635;</button>
@@ -1062,12 +1132,14 @@ __CSS__
   <button id="find" class="ctl" title="Find in page">Find</button>
   <button id="keep" class="ctl" title="Keep this page on the start page">&#9734;</button>
   <button id="ghost" class="ctl" title="Private window (Ctrl+Shift+N)">Ghost</button>
-  <button id="environments" class="ctl" title="Tabs, settings and environments">Menu</button>
+  <button id="vpn" class="ctl" title="Windows VPN">VPN</button>
+  <button id="environments" class="ctl" title="Tabs, settings and environments">&#8943;</button>
   <span id="window-controls">
     <button id="minimize" class="win" title="Minimise">&#8211;</button>
     <button id="maximize" class="win" title="Maximise">&#9633;</button>
     <button id="quit" class="win" title="Close Phormi">&#10005;</button>
   </span>
+ </div>
 </div>
 <div id="message"></div>
 <div id="suggestions" role="listbox"></div>

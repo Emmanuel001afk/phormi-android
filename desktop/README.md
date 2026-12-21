@@ -1,6 +1,6 @@
 # Phormi for desktop
 
-The desktop replica of the Android browser, rendering through the operating system's own webview —
+The Windows desktop browser, rendering through the operating system's own webview —
 **WebView2** on Windows, WebKitGTK on Linux, WKWebView on macOS — reached through **pywebview**,
 which asks the platform for a webview instead of shipping one. That is the same arrangement the
 phone has with Android WebView, and it is the reason this build is small: no browser engine is
@@ -64,7 +64,8 @@ its full license is in `third_party/pywebview-LICENSE.txt` and is bundled with t
 | `notify.py` | How a sentence reaches the user when a windowed `.exe` has no console — and how it knows when nobody is there to read one. |
 | `backend_pywebview.py` | The only module that imports `webview`. |
 | `launcher.py` | The entry point **of the `.exe` only**. A packager runs the script it is given with no parent package, so the package's own `__main__.py` cannot be that script: its relative imports would fail inside the bundle while working everywhere else. This imports the package by name and catches a failure to import it at all. |
-| `start_page.py` | The page a new tab opens onto: the phone's `activity_start_page.xml` as local markup — logo, "Phormi", "A little more room to explore.", Quick Access. Loaded as HTML, never fetched, and given no bridge, because a window that will later hold somebody else's website must not be able to reach Python from it. |
+| `start_page.py` | The desktop new-tab page and local home search. Loaded as HTML, never fetched, and given no bridge, because the page window later holds websites. |
+| `windows_vpn.py` | Reads Windows VPN profiles and opens Windows-managed VPN controls; never stores VPN passwords. |
 | `__main__.py` | The entry point of `python -m phormi_desktop`: resolve the webview, decide whether the process may start, create windows, run, then forget a private directory. |
 
 Everything that decides anything is importable without a display, which is why the suite runs on a
@@ -225,8 +226,7 @@ WebView2 operations; a download cannot be resumed after the browser process exit
 mobile-device emulation are not implemented. Groups do not yet provide all Android group filters
 and gesture interactions. Quick Access uses
 pages the user saves, rather than ranking browsing history. Android's custom keyboard, mobile
-fullscreen rotation and embedded Android VPN service do not run in this Windows build; there is
-no Windows VPN here. Third-party service availability and live provider compatibility are not
+fullscreen rotation and embedded Android VPN service do not run in this Windows build. Third-party service availability and live provider compatibility are not
 established by the offline or mocked integration tests.
 
 **Platform and profile limits.** This pywebview adapter uses one profile per process. Named
@@ -243,7 +243,16 @@ Windows' installed applications, and uninstalls without touching your data. What
 signed: SmartScreen warns on any unsigned `.exe` from the internet, and signing needs a certificate
 this repository does not have. The published files are the installer, the `.exe` and a zip.
 
-**Home search.** The home page now has an address/search field like the phone. It uses an
+**Windows VPN.** The VPN button lists profiles reported by Windows and offers connect/disconnect
+through Windows' own RAS dialog, plus a shortcut to Windows VPN settings for adding and editing
+profiles. Profile credentials and routing remain under Windows' control. Windows must have a
+compatible VPN profile configured; this does not import Android/OpenVPN profiles, provide a VPN
+server, implement a kill switch, or guarantee leak protection. Refresh shows Windows-reported
+status; opening a dialog alone does not confirm a connection. Shared profiles are listed where
+Windows permits access; ambiguous names are managed via Settings. Automated tests do not establish
+compatibility with every provider or prove a live VPN connection.
+
+**Home search.** The local new-tab page has an address/search field. It uses an
 unprivileged JavaScript port of the same navigation heuristic and provider table as the toolbar;
 its decisions are checked against the Python policy and Android-derived vectors. The home page
 and websites still have no access to the toolbar's privileged Python bridge. Selecting a different

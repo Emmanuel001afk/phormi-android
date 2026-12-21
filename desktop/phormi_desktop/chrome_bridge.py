@@ -16,6 +16,9 @@ class ChromeBridge:
     def __init__(self, browser: Browser) -> None:
         self._browser = browser
 
+    def vpn_profiles(self): return self._browser.vpn_profiles()
+    def vpn_settings(self): return self._browser.vpn_settings()
+    def vpn_request(self, name: str, shared: bool, connect: bool): return self._browser.vpn_request(name, shared, connect)
     def state(self): return self._browser.state()
     def tab_overview(self): return self._browser.tab_overview()
     def create_group(self, name: str): return self._browser.create_group(name)

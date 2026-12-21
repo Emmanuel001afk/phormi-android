@@ -257,6 +257,39 @@ def main() -> int:
                 finally:
                     ask.request_reply = original_ask
                 print('DIAGNOSTIC Ask bridge, text rendering and isolation checked', flush=True)
+                # Exercise the real trusted-toolbar bridge and Windows-shaped VPN panel using a
+                # deterministic fake: CI has no configured VPN or permission to connect one.
+                from phormi_desktop import windows_vpn
+                original_vpn = windows_vpn.WindowsVpn
+                class FakeVpn:
+                    status = 'Disconnected'
+                    def profiles(self):
+                        return windows_vpn.Result(True, 'Status is reported by Windows.', (
+                            windows_vpn.Profile('<Office>', 'vpn.example', 'Ikev2', self.status, False),), True)
+                    def request(self, name, shared, connect):
+                        assert (name, shared, connect) == ('<Office>', False, True)
+                        FakeVpn.status = 'Connected'
+                        return windows_vpn.Result(True, 'Requested through Windows. This is not a confirmed connection.')
+                    def open_settings(self):
+                        return windows_vpn.Result(True, 'Opened Windows VPN settings.')
+                try:
+                    windows_vpn.WindowsVpn = FakeVpn
+                    toolbar.evaluate_js("document.getElementById('vpn').click(); true")
+                    end = time.monotonic() + 10
+                    while not toolbar.evaluate_js("document.getElementById('panel').textContent.includes('<Office>')") and time.monotonic() < end:
+                        time.sleep(0.1)
+                    assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('<Office>')"), 'VPN list not displayed'
+                    assert toolbar.evaluate_js("document.querySelector('#panel office') === null"), 'VPN profile was interpreted as HTML'
+                    toolbar.evaluate_js("Array.from(document.querySelectorAll('#panel button')).find(b => b.textContent === 'Connect').click(); true")
+                    end = time.monotonic() + 10
+                    while not toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Connected')") and time.monotonic() < end:
+                        time.sleep(0.1)
+                    assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Connected')"), 'VPN status not refreshed'
+                    assert 'undefined' == first.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.vpn_request)")
+                    toolbar.evaluate_js("document.getElementById('vpn').click(); true")
+                finally:
+                    windows_vpn.WindowsVpn = original_vpn
+                print('DIAGNOSTIC Windows VPN toolbar bridge and isolation checked (fake provider)', flush=True)
                 app.panel(True)
                 def check_panel() -> None:
                     assert shell.panel and shell.chrome.Height > first.window.native.Top

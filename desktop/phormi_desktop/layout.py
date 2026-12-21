@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 #: The bar's height in device-independent pixels: tall enough for a 44px touch target and the
 #: address field, short enough that the page keeps the screen.
-CHROME_HEIGHT = 56
+CHROME_HEIGHT = 92
 
 #: Nothing is placed off-screen, and a window smaller than this is unusable.
 MINIMUM_CONTENT_HEIGHT = 120

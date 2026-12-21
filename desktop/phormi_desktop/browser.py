@@ -802,6 +802,23 @@ class Browser:
             if url:
                 tab.url = url
 
+    def vpn_profiles(self) -> dict:
+        from .windows_vpn import WindowsVpn
+        result = WindowsVpn().profiles()
+        return {"ok": result.ok, "message": result.message, "profiles": [
+            {"name": p.name, "server": p.server, "type": p.vpn_type,
+             "status": p.status, "shared": p.shared} for p in result.profiles]}
+
+    def vpn_settings(self) -> dict:
+        from .windows_vpn import WindowsVpn
+        result = WindowsVpn().open_settings()
+        return {"ok": result.ok, "message": result.message}
+
+    def vpn_request(self, name: str, shared: bool, connect: bool) -> dict:
+        from .windows_vpn import WindowsVpn
+        result = WindowsVpn().request(name, shared, connect)
+        return {"ok": result.ok, "message": result.message}
+
     def state(self) -> dict:
         """Everything the chrome bar draws, as plain data."""
         self.sync_from_backend()
@@ -811,6 +828,7 @@ class Browser:
             self.history.record(current_url)
         self._last_history_url = current_url
         return {
+            "nativeFrame": __import__('sys').platform == 'win32',
             "history": self.history.list() if self.history else [],
             "downloads": self.downloads.list(),
             "environment": self.environment_label,

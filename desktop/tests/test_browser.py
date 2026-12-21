@@ -374,7 +374,7 @@ class StartPageTest(unittest.TestCase):
         page = backend.page_windows()[0]
         self.assertIsNone(page.url, "the start page must not be fetched from anywhere")
         self.assertIsNotNone(page.html)
-        self.assertIn("A little more room to explore.", page.html)
+        self.assertIn("Your desktop browser", page.html)
         self.assertIn("Quick access", page.html)
         self.assertFalse(browser.START_PAGE.startswith("http"))
 
@@ -811,7 +811,7 @@ class StateTest(unittest.TestCase):
         app.start()
         bridge = backend.chrome_window().js_api
         names = {name for name in dir(bridge) if not name.startswith("_")}
-        self.assertEqual({"state", "tab_overview", "create_group", "edit_group", "assign_group", "group_action", "toggle_reader", "translate_page", "set_online_suggestions", "online_suggestions", "latest_news", "cached_news", "like_news_category", "ask_question", "reset_ask", "download_state", "download_action", "choose_site_mode", "panel", "delete_plan", "new_tab", "select_tab",
+        self.assertEqual({"vpn_profiles", "vpn_settings", "vpn_request", "state", "tab_overview", "create_group", "edit_group", "assign_group", "group_action", "toggle_reader", "translate_page", "set_online_suggestions", "online_suggestions", "latest_news", "cached_news", "like_news_category", "ask_question", "reset_ask", "download_state", "download_action", "choose_site_mode", "panel", "delete_plan", "new_tab", "select_tab",
                           "close_selected_tab", "go", "ghost_window", "environment_window",
                           "standing_environment", "search_engine_choice", "delete_selected_environment",
                           "remove_saved_page", "clear_history", "find_in_page", "page_navigation",
