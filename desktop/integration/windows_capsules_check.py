@@ -72,8 +72,9 @@ def main() -> int:
                 # Open a completed downloaded JSON file through the actual toolbar bridge.
                 toolbar.evaluate_js("document.querySelector('[data-section=downloads]').click(); true")
                 end = time.monotonic() + 10
-                while not toolbar.evaluate_js("!!document.querySelector('#download-list [data-download-id]')") and time.monotonic() < end:
+                while not toolbar.evaluate_js("!!Array.from(document.querySelectorAll('#download-list button')).find(b => b.textContent === 'Preview')") and time.monotonic() < end:
                     time.sleep(0.1)
+                assert toolbar.evaluate_js("!!Array.from(document.querySelectorAll('#download-list button')).find(b => b.textContent === 'Preview')"), 'completed download did not reach toolbar'
                 toolbar.evaluate_js("Array.from(document.querySelectorAll('#download-list button')).find(b => b.textContent === 'Preview').click(); true")
                 end = time.monotonic() + 15
                 while not toolbar.evaluate_js("!!document.querySelector('#download-preview .file-text')") and time.monotonic() < end:
