@@ -123,6 +123,10 @@ class PyWebViewBackend:
     def create_window(self, *, title: str, url: Optional[str] = None, html: Optional[str] = None,
                       js_api: Any = None, rect: layout.Rect, frameless: bool = False,
                       on_top: bool = False, resizable: bool = True) -> Any:
+        # The entry point resolves the renderer after constructing this backend.
+        if self._shell is None and sys.platform == "win32" and self.session.renderer == "edgechromium":
+            from .windows_shell import WindowsShell
+            self._shell = WindowsShell()
         window = self.webview.create_window(
             title=title,
             url=url,

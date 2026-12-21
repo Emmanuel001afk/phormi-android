@@ -40,8 +40,12 @@ def main() -> int:
                 assert shell.ready.wait(30), 'shell did not become ready'
                 assert shell.error is None, f'shell failed: {shell.error!r}'
                 first = app.tabs[0].handle
+                if not first.window.events.loaded.wait(30):
+                    def diagnostic() -> None:
+                        print(f'::error::WebView2 loaded timeout: core={first.window.native.webview.CoreWebView2!r}, chrome_core={shell.chrome.CoreWebView2!r}, page_parent={first.window.native.Parent!r}', flush=True)
+                    shell._invoke(diagnostic)
+                    raise AssertionError('first page did not load')
                 assert first.ready.wait(30), 'first page did not become ready'
-                assert first.window.events.loaded.wait(30), 'first page did not load'
                 def inspect() -> None:
                     assert not shell.form.TopMost
                     assert first.window.native.Parent == shell.form

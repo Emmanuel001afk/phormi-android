@@ -67,6 +67,10 @@ class WindowsShell:
     def attach_page(self, window: Any) -> None:
         if not self.ready.wait(20) or self.error:
             raise RuntimeError("The Windows browser shell could not start") from self.error
+        # WebView2's controller must be initialized before its host form is reparented;
+        # reparenting during EnsureCoreWebView2Async can prevent navigation from completing.
+        if not window.events.loaded.wait(30):
+            raise RuntimeError("WebView2 did not finish loading the page before embedding")
         from System.Windows.Forms import FormBorderStyle, DockStyle  # type: ignore
         page = window.native
 
