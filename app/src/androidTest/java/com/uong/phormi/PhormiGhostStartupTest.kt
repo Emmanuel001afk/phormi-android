@@ -38,9 +38,14 @@ class PhormiGhostStartupTest {
         assertFalse(device.hasObject(By.textContains("isn't responding")))
         if (device.hasObject(By.text("Ghost mode unavailable"))) {
             assertTrue(device.hasObject(By.textContains("private profile support")))
-            device.findObject(By.text("Close")).click()
+            val close = device.wait(Until.findObject(By.res("android:id/button1")), 5000)
+            assertNotNull("The refusal dialog must have a close button", close)
+            close.click()
+            assertTrue(device.wait(Until.gone(By.text("Ghost mode unavailable")), 10000))
         } else {
-            device.findObject(By.desc("Close Ghost mode")).click()
+            val close = device.wait(Until.findObject(By.desc("Close Ghost mode")), 5000)
+            assertNotNull("The Ghost toolbar must have a close button", close)
+            close.click()
             assertTrue(device.wait(Until.gone(By.desc("Close Ghost mode")), 10000))
         }
     }
