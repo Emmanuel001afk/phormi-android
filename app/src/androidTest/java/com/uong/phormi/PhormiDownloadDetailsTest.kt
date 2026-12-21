@@ -61,8 +61,12 @@ class PhormiDownloadDetailsTest {
                 device.findObject(By.text(java.util.regex.Pattern.compile("(?i)keep"))).click()
                 assertTrue("Keep must not delete the file", file.exists())
                 assertNotNull(PhormiDownloadEngine.record(context, id))
-                device.findObject(By.desc("Delete download")).click()
-                device.findObject(By.text(java.util.regex.Pattern.compile("(?i)delete"))).click()
+                val deleteAgain = device.wait(Until.findObject(By.desc("Delete download")), 5000)
+                assertNotNull("Delete button should return after closing the confirmation", deleteAgain)
+                deleteAgain.click()
+                val confirmDelete = device.wait(Until.findObject(By.res("android:id/button1")), 5000)
+                assertNotNull(confirmDelete)
+                confirmDelete.click()
                 await("Confirmed delete should remove the record") { PhormiDownloadEngine.record(context, id) == null }
                 assertFalse("Confirmed delete should remove the file", file.exists())
             }
@@ -161,8 +165,12 @@ class PhormiDownloadDetailsTest {
                 assertEquals(PhormiDownloadEngine.State.RUNNING, PhormiDownloadEngine.record(context, downloadId)!!.state)
                 device.findObject(By.text(java.util.regex.Pattern.compile("(?i)keep"))).click()
                 assertEquals(PhormiDownloadEngine.State.RUNNING, PhormiDownloadEngine.record(context, downloadId)!!.state)
-                device.findObject(By.desc("Cancel download")).click()
-                device.findObject(By.text(java.util.regex.Pattern.compile("(?i)cancel download"))).click()
+                val cancelAgain = device.wait(Until.findObject(By.desc("Cancel download")), 5000)
+                assertNotNull("Cancel button should return after closing the confirmation", cancelAgain)
+                cancelAgain.click()
+                val confirmCancel = device.wait(Until.findObject(By.res("android:id/button1")), 5000)
+                assertNotNull(confirmCancel)
+                confirmCancel.click()
                 await("Explicitly confirmed cancellation should still work") {
                     PhormiDownloadEngine.record(context, downloadId)?.state == PhormiDownloadEngine.State.CANCELLED
                 }
