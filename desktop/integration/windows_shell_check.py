@@ -6,6 +6,7 @@ process. Assertions run on a worker thread; native control inspection is marshal
 from __future__ import annotations
 
 import os
+import faulthandler
 import sys
 import tempfile
 import threading
@@ -18,6 +19,8 @@ from phormi_desktop.backend_pywebview import PyWebViewBackend
 
 
 def main() -> int:
+    faulthandler.dump_traceback_later(45)
+    print("DIAGNOSTIC beginning shell test", flush=True)
     def deadline():
         print('::error::Windows shell integration exceeded its internal deadline', flush=True)
         os._exit(1)
@@ -45,13 +48,16 @@ def main() -> int:
             try:
                 assert shell.ready.wait(30), 'shell did not become ready'
                 assert shell.error is None, f'shell failed: {shell.error!r}'
+                print('DIAGNOSTIC shell ready', flush=True)
                 first = app.tabs[0].handle
                 if not first.window.events.loaded.wait(30):
                     def diagnostic() -> None:
                         print(f'::error::WebView2 loaded timeout: core={first.window.native.webview.CoreWebView2!r}, chrome_core={shell.chrome.CoreWebView2!r}, page_parent={first.window.native.Parent!r}', flush=True)
                     shell._invoke(diagnostic)
                     raise AssertionError('first page did not load')
+                print('DIAGNOSTIC first loaded', flush=True)
                 assert first.ready.wait(30), 'first page did not become ready'
+                print('DIAGNOSTIC first attached', flush=True)
                 def inspect() -> None:
                     assert not shell.form.TopMost
                     assert first.window.native.Parent == shell.form
@@ -63,6 +69,7 @@ def main() -> int:
                     shell.form.Width = max(600, shell.form.Width - 100)
                     assert first.window.native.Width != before, 'page did not resize with shell'
                 shell._invoke(inspect)
+                print('DIAGNOSTIC native inspection complete', flush=True)
                 assert 'undefined' == first.window.evaluate_js(
                     "typeof (window.pywebview && window.pywebview.api && window.pywebview.api.delete_selected_environment)"
                 ), 'untrusted page has privileged bridge'

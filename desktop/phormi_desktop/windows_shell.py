@@ -32,6 +32,7 @@ class WindowsShell:
             fn()
 
     def attach_chrome(self, window: Any) -> None:
+        print('DIAGNOSTIC attaching chrome', flush=True)
         try:
             from System.Drawing import Size  # type: ignore
             from System.Windows.Forms import FormBorderStyle, FormStartPosition, Screen  # type: ignore
@@ -58,6 +59,7 @@ class WindowsShell:
                 self._layout()
 
             self._invoke(apply)
+            print('DIAGNOSTIC chrome attached', flush=True)
         except Exception as exc:
             self.error = exc
             raise
@@ -65,6 +67,7 @@ class WindowsShell:
             self.ready.set()
 
     def attach_page(self, window: Any) -> None:
+        print('DIAGNOSTIC attaching page', flush=True)
         if not self.ready.wait(20) or self.error:
             raise RuntimeError("The Windows browser shell could not start") from self.error
         # WebView2's controller must be initialized before its host form is reparented;
@@ -87,6 +90,7 @@ class WindowsShell:
             page.Show()
             self.chrome.BringToFront()
         self._invoke(apply)
+        print('DIAGNOSTIC page attached', flush=True)
 
     def _layout(self) -> None:
         width = self.form.ClientSize.Width

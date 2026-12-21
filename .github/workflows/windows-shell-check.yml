@@ -25,4 +25,4 @@ jobs:
         env:
           PHORMI_NO_DIALOG: '1'
           PYTHONIOENCODING: utf-8
-        run: python desktop/integration/windows_shell_check.py
+        run: python desktop/integration/bounded_check.py

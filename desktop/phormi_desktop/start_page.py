@@ -43,7 +43,7 @@ SUBTITLE = "A little more room to explore."
 #: buttons. Kept here so the page and ``desktop/README.md`` cannot drift apart silently.
 NOT_HERE_YET = (
     "Saved pages",
-    "Downloads",
+    "Downloads manager",
     "Ask",
     "News",
     "Tab groups",
@@ -231,7 +231,7 @@ def start_page_html(quick_access: Sequence[str] = (), environment: str = "",
     where = ["Private window" if private else environment] if (private or environment) else []
     footer = (
         "This window is private. It forgets its directory when it closes and never stores a tab "
-        "list." if private else (where[0] if where else "")
+        "list. Downloaded files you choose to save remain on your computer." if private else (where[0] if where else "")
     )
     return (
         _MARKUP.replace("__PALETTE__", _palette_block())

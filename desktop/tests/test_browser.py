@@ -158,6 +158,16 @@ class StartUpTest(unittest.TestCase):
         self.assertEqual(1, len(second.tabs))
         self.assertEqual("https://example.com/kept", second.tabs[0].url)
 
+    def test_a_restored_session_keeps_its_selected_tab(self) -> None:
+        base = scratch("phormi-restore-active-")
+        _, app, _ = make(base=base, urls=("https://one.example", "https://two.example"))
+        app.start()
+        app.activate(app.tabs[1].tab_id)
+        app.persist()
+        _, restored, _ = make(base=base)
+        restored.start()
+        self.assertEqual("https://two.example", restored.active_tab().url)
+
     def test_a_target_handed_to_the_command_line_is_resolved_like_a_typed_one(self) -> None:
         """Another program's command line is not more trusted than the address bar."""
         backend, app, _ = make(urls=("javascript:alert(1)", "file:///etc/passwd", "best laptop"))
@@ -235,6 +245,14 @@ class ArrangementTest(unittest.TestCase):
         self.assertEqual(1, len(app.tabs))
         self.assertEqual(browser.START_PAGE, app.tabs[0].url)
         self.assertEqual(1, len(backend.page_windows()))
+
+    def test_closing_a_background_tab_keeps_the_active_page(self) -> None:
+        backend, app, _ = make(urls=("https://one.example", "https://two.example", "https://three.example"))
+        app.start()
+        active = app.tabs[2].tab_id
+        app.activate(active)
+        app.close_tab(app.tabs[0].tab_id)
+        self.assertEqual(active, app.active_tab().tab_id)
 
     def test_navigation_controls_target_the_active_page_only(self) -> None:
         backend, app, _ = make(urls=("https://one.example", "https://two.example"))

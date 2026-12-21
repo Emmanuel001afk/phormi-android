@@ -338,6 +338,10 @@ class PyWebViewBackend:
         (``webview/__init__.py:239-240``).
         """
         private_mode, storage_path = session_module.webview_storage(self.session)
+        if self.session.renderer == "edgechromium":
+            # pywebview's WebView2 adapter opens a Windows Save As dialog and cancels when
+            # declined. Downloads persist even in a private window, like other browsers.
+            self.webview.settings["ALLOW_DOWNLOADS"] = True
         self.webview.start(private_mode=private_mode, storage_path=storage_path, debug=self.debug)
 
     def quit(self) -> None:

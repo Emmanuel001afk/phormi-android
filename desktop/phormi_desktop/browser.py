@@ -398,6 +398,7 @@ class Browser:
         index = next((i for i, tab in enumerate(self.tabs) if tab.tab_id == tab_id), -1)
         if index < 0:
             return Outcome(False, "That tab is not open.")
+        previous_active = self.active
         tab = self.tabs.pop(index)
         if tab.handle is not None:
             self.backend.destroy(tab.handle)
@@ -405,7 +406,10 @@ class Browser:
         if not remaining and reopen:
             self._create_tab(self.start_url, self.environment_label, activate=True)
             remaining = len(self.tabs)
-        self.active = policy.next_active_index(index, remaining)
+        if index != previous_active and previous_active >= 0 and self.tabs:
+            self.active = min(previous_active - (1 if index < previous_active else 0), len(self.tabs) - 1)
+        else:
+            self.active = policy.next_active_index(index, remaining)
         if self.active >= 0:
             self.backend.focus(self.tabs[self.active].handle)
         self.arrange()
