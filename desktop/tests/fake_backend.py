@@ -55,6 +55,8 @@ class FakeBackend:
         self.page_scroll_result = True
         self.copied_text = None
         self.external_urls = []
+        self.split = (None, None)
+        self.split_supported = True
 
     # --- backend protocol -------------------------------------------------------------
     def set_site_mode_resolver(self, resolver) -> None:
@@ -157,6 +159,12 @@ class FakeBackend:
 
     def focus(self, handle: Any) -> None:
         handle.focused += 1
+
+    def supports_split(self) -> bool:
+        return self.split_supported
+
+    def set_split(self, left: Any, right: Any) -> None:
+        self.split = (left, right)
 
     def hide(self, handle: Any) -> None:
         handle.visible = False

@@ -317,6 +317,32 @@ def main() -> int:
                 print('DIAGNOSTIC second attached', flush=True)
                 assert second.window.events.loaded.wait(30), 'second WebView2 did not load'
                 assert second.window.evaluate_js('document.title') == 'Phormi', 'second page is not usable'
+                # Choose the first tab in the real toolbar and inspect both native child forms.
+                toolbar.evaluate_js("togglePanel(true); refresh(); true")
+                end = time.monotonic() + 10
+                while not toolbar.evaluate_js("!!Array.from(document.querySelectorAll('#tab-overview button')).find(b => b.textContent === 'Split with this')") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("!!Array.from(document.querySelectorAll('#tab-overview button')).find(b => b.textContent === 'Split with this')"), 'split action missing'
+                toolbar.evaluate_js("Array.from(document.querySelectorAll('#tab-overview button')).find(b => b.textContent === 'Split with this').click(); true")
+                end = time.monotonic() + 10
+                while app.split_tab_id != app.tabs[0].tab_id and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert app.split_tab_id == app.tabs[0].tab_id, 'split bridge failed'
+                def check_split() -> None:
+                    a, b = second.window.native, first.window.native
+                    assert a.Visible and b.Visible, 'both split pages must be visible'
+                    assert a.Left == 0 and a.Right == b.Left and b.Right == shell.form.ClientSize.Width, 'split bounds do not cover window'
+                    old_width = a.Width
+                    shell.form.Width = max(650, shell.form.Width - 70)
+                    assert a.Width != old_width and a.Right == b.Left and b.Right == shell.form.ClientSize.Width, 'split did not resize'
+                shell._invoke(check_split)
+                assert 'undefined' == first.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.split_with_tab)"), 'website received split bridge'
+                assert app.activate(app.tabs[0].tab_id).ok
+                shell._invoke(lambda: (_ for _ in ()).throw(AssertionError('split swap failed')) if first.window.native.Left != 0 else None)
+                assert app.end_split()['ok']
+                shell._invoke(lambda: (_ for _ in ()).throw(AssertionError('split did not restore full width')) if first.window.native.Width != shell.form.ClientSize.Width or second.window.native.Visible else None)
+                assert app.activate(app.tabs[1].tab_id).ok
+                print('::notice::Windows split view, resize, swap and bridge isolation passed', flush=True)
                 assert 'undefined' == second.window.evaluate_js(
                     "typeof (window.pywebview && window.pywebview.api && window.pywebview.api.delete_selected_environment)"
                 ), 'second untrusted page has privileged bridge'

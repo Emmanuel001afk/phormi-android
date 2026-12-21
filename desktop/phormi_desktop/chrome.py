@@ -203,6 +203,7 @@ body.ghost button.win:hover { background: #24346F; color: var(--on-accent); }
 #tabs { max-width: none; flex: 1 1 auto; align-self: stretch; align-items: end; }
 .tab { min-width: 110px; max-width: 220px; border-radius: 5px 5px 0 0; background: #E9E9E9; }
 .tab.active { background: var(--surface); border-color: var(--border); border-bottom-color: var(--surface); }
+.tab.split { border-bottom: 2px solid var(--accent); }
 #badge { padding: 4px 8px; border-radius: 4px; font-weight: 400; background: transparent; }
 button.ctl, select.ctl { min-height: 32px; border-radius: 4px; font-weight: 400; }
 #navigation-row button.ctl { padding: 0 9px; }
@@ -330,7 +331,7 @@ function renderTabs() {
   clear(strip);
   (state.tabs || []).forEach(function (tab) {
     var node = document.createElement('div');
-    node.className = 'tab' + (tab.active ? ' active' : '');
+    node.className = 'tab' + (tab.active ? ' active' : '') + (state.splitTab === tab.id ? ' split' : '');
     var group = groupById(tab.groupId);
     if (group) {
       node.classList.add('grouped');
@@ -338,7 +339,7 @@ function renderTabs() {
       node.title = group.name + ' group';
       node.setAttribute('aria-label', tab.label + ', ' + group.name + ' group');
     }
-    node.appendChild(text('span', tab.label));
+    node.appendChild(text('span', (state.splitTab === tab.id ? '◧ ' : '') + tab.label));
     var close = document.createElement('button');
     close.textContent = '\u00d7';
     close.title = 'Close ' + tab.label;
@@ -781,6 +782,13 @@ function renderTabOverview() {
     var acts = document.createElement('div');
     acts.className = 'overview-actions';
     acts.appendChild(button('Open', function () { togglePanel(false); call('select_tab', tab.id); }));
+    if (state.splitAvailable && !tab.active) {
+      acts.appendChild(button(state.splitTab === tab.id ? 'End split' : 'Split with this', function () {
+        togglePanel(false);
+        if (state.splitTab === tab.id) { call('end_split'); }
+        else { call('split_with_tab', tab.id); }
+      }));
+    }
     acts.appendChild(button('Close', function () { call('close_selected_tab', tab.id); }));
     card.appendChild(acts);
     if (!state.ghost && (state.groups || []).length) { card.appendChild(groupPicker(tab)); }
@@ -1055,6 +1063,7 @@ function renderPanel() {
   }
   var panel = section('tabs');
   panel.appendChild(text('h2', 'Tabs'));
+  if (state.splitAvailable) { panel.appendChild(text('p', 'Choose Split with this on another tab to show two pages. Select a tab in the strip to control it with the address bar; End split keeps both tabs open.', 'lede')); }
   var filter = document.createElement('select');
   filter.id = 'tab-filter';
   filter.className = 'ctl';

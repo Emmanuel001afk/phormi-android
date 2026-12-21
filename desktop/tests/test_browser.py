@@ -811,7 +811,7 @@ class StateTest(unittest.TestCase):
         app.start()
         bridge = backend.chrome_window().js_api
         names = {name for name in dir(bridge) if not name.startswith("_")}
-        self.assertEqual({"preview_download", "preview_archive_entry", "copy_mailbox_address", "mailbox_create", "mailbox_refresh", "mailbox_delete", "mailbox_forget", "open_account", "forget_account", "capsule_export", "capsule_import", "choose_theme", "print_page", "copy_page_link", "collection_create", "collection_delete", "collection_add_page", "collection_remove_page", "collection_open_page", "save_position", "remove_position", "open_position_page", "jump_position", "page_outline", "jump_heading", "vpn_profiles", "vpn_settings", "vpn_request", "state", "tab_overview", "create_group", "edit_group", "assign_group", "group_action", "toggle_reader", "translate_page", "set_online_suggestions", "online_suggestions", "latest_news", "cached_news", "like_news_category", "ask_question", "reset_ask", "download_state", "download_action", "choose_site_mode", "panel", "delete_plan", "new_tab", "select_tab",
+        self.assertEqual({"split_with_tab", "end_split", "preview_download", "preview_archive_entry", "copy_mailbox_address", "mailbox_create", "mailbox_refresh", "mailbox_delete", "mailbox_forget", "open_account", "forget_account", "capsule_export", "capsule_import", "choose_theme", "print_page", "copy_page_link", "collection_create", "collection_delete", "collection_add_page", "collection_remove_page", "collection_open_page", "save_position", "remove_position", "open_position_page", "jump_position", "page_outline", "jump_heading", "vpn_profiles", "vpn_settings", "vpn_request", "state", "tab_overview", "create_group", "edit_group", "assign_group", "group_action", "toggle_reader", "translate_page", "set_online_suggestions", "online_suggestions", "latest_news", "cached_news", "like_news_category", "ask_question", "reset_ask", "download_state", "download_action", "choose_site_mode", "panel", "delete_plan", "new_tab", "select_tab",
                           "close_selected_tab", "go", "ghost_window", "environment_window",
                           "standing_environment", "search_engine_choice", "delete_selected_environment",
                           "remove_saved_page", "clear_history", "find_in_page", "page_navigation",
@@ -920,3 +920,52 @@ class SettingsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SplitViewTest(unittest.TestCase):
+    def test_split_switch_close_and_keep_pages_open(self):
+        backend, app, _ = make()
+        self.assertTrue(app.start().ok)
+        first = app.tabs[0]
+        self.assertTrue(app.open_tab('https://example.com').ok)
+        second = app.tabs[-1]
+        self.assertTrue(app.split_with_tab(first.tab_id)['ok'])
+        self.assertEqual((second.handle, first.handle), backend.split)
+        self.assertTrue(first.handle.visible and second.handle.visible)
+        self.assertEqual(first.tab_id, app.state()['splitTab'])
+        self.assertTrue(app.activate(first.tab_id).ok)
+        self.assertEqual((first.handle, second.handle), backend.split)
+        self.assertTrue(app.open_tab('https://example.org').ok)
+        third = app.tabs[-1]
+        self.assertEqual((third.handle, second.handle), backend.split)
+        self.assertFalse(first.handle.visible)
+        self.assertTrue(app.close_tab(second.tab_id).ok)
+        self.assertEqual((None, None), backend.split)
+        self.assertIsNone(app.state()['splitTab'])
+        self.assertTrue(third.handle.visible)
+        self.assertEqual(2, len(app.tabs))
+        app.shutdown()
+
+    def test_refusal_end_and_closing_active(self):
+        backend, app, _ = make()
+        app.start()
+        first = app.tabs[0]
+        self.assertFalse(app.split_with_tab(first.tab_id)['ok'])
+        self.assertFalse(app.split_with_tab(True)['ok'])
+        self.assertFalse(app.split_with_tab(9999)['ok'])
+        app.open_tab('https://example.com')
+        second = app.tabs[-1]
+        backend.split_supported = False
+        self.assertFalse(app.split_with_tab(first.tab_id)['ok'])
+        backend.split_supported = True
+        self.assertTrue(app.split_with_tab(first.tab_id)['ok'])
+        self.assertTrue(app.end_split()['ok'])
+        self.assertFalse(first.handle.visible)
+        self.assertTrue(second.handle.visible)
+        self.assertEqual(2, len(app.tabs))
+        app.split_with_tab(first.tab_id)
+        app.close_tab(second.tab_id)
+        self.assertIsNone(app.state()['splitTab'])
+        self.assertEqual((None, None), backend.split)
+        self.assertTrue(first.handle.visible)
+        app.shutdown()

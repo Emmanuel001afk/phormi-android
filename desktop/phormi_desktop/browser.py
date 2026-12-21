@@ -99,6 +99,8 @@ class Backend(Protocol):
     def focus(self, handle: Any) -> None: ...
     def hide(self, handle: Any) -> None: ...
     def show(self, handle: Any) -> None: ...
+    def supports_split(self) -> bool: ...
+    def set_split(self, left: Any, right: Any) -> None: ...
     def destroy(self, handle: Any) -> None: ...
     def spawn(self, command: Sequence[str]) -> bool: ...
     def run(self) -> None: ...
@@ -137,6 +139,7 @@ class Browser:
         self.start_url = start_url or START_PAGE
         self.tabs: list[Tab] = []
         self.active: int = -1
+        self.split_tab_id: Optional[int] = None
         self.next_id = 1
         self.control: Any = None
         self.panel_open = False
@@ -380,6 +383,8 @@ class Browser:
             return Outcome(False, "That tab is not open.")
         if index != self.active:
             self._capture_active_preview()
+            if self.split_tab_id == tab_id and self.active_tab():
+                self.split_tab_id = self.active_tab().tab_id
         self.active = index
         self.arrange()
         return Outcome(True, self.tabs[index].label)
@@ -396,6 +401,8 @@ class Browser:
             # An empty field and Enter is nothing to do, which is what the phone does with it.
             return Outcome(True, "")
         tab = self.tabs[index]
+        if self.split_tab_id == tab.tab_id and self.active_tab() is not tab and self.active_tab():
+            self.split_tab_id = self.active_tab().tab_id
         tab.url = address
         tab.title = ""
         self.backend.load_url(tab.handle, tab.url)
@@ -502,6 +509,8 @@ class Browser:
         previous_active = self.active
         tab = self.tabs.pop(index)
         self._tab_previews.pop(tab.tab_id, None)
+        if self.split_tab_id == tab.tab_id:
+            self.split_tab_id = None
         self._retire_empty_group(tab.group_id)
         if tab.handle is not None:
             self.backend.destroy(tab.handle)
@@ -532,14 +541,38 @@ class Browser:
         if self.control is not None:
             self.backend.move(self.control, layout.control_rect(width, height))
         content = layout.content_rect(width, height)
+        active = self.active_tab()
+        other = next((tab for tab in self.tabs if tab.tab_id == self.split_tab_id), None)
+        if other is active or other is None or active is None:
+            self.split_tab_id = None
+            other = None
+        self.backend.set_split(active.handle if other else None, other.handle if other else None)
         for index, tab in enumerate(self.tabs):
             if tab.handle is None:
                 continue
-            if index == self.active:
+            if index == self.active or tab is other:
                 self.backend.move(tab.handle, content)
                 self.backend.show(tab.handle)
             else:
                 self.backend.hide(tab.handle)
+
+    def split_with_tab(self, tab_id: int) -> dict:
+        if not self.backend.supports_split():
+            return {'ok': False, 'message': 'Split view requires the Windows WebView2 shell.'}
+        if type(tab_id) is not int:
+            return {'ok': False, 'message': 'Choose an open tab.'}
+        active = self.active_tab()
+        other = next((tab for tab in self.tabs if tab.tab_id == tab_id), None)
+        if active is None or other is None or other is active:
+            return {'ok': False, 'message': 'Choose a different open tab for split view.'}
+        self.split_tab_id = other.tab_id
+        self.arrange()
+        return {'ok': True, 'message': 'Split view is on. Select a tab to control it in the address bar.'}
+
+    def end_split(self) -> dict:
+        self.split_tab_id = None
+        self.arrange()
+        return {'ok': True, 'message': 'Split view closed. Both tabs remain open.'}
 
     # --- the environments drop-down ----------------------------------------------------
     def panel(self, open_panel: bool) -> None:
@@ -1020,6 +1053,8 @@ class Browser:
             "quickAccess": list(self.settings.quick_access),
             "notices": list(self.notices),
             "active": self.active_tab().tab_id if self.active_tab() else None,
+            "splitAvailable": self.backend.supports_split(),
+            "splitTab": self.split_tab_id,
             "groups": [dict(id=g.id, name=g.name, color=g.color, note=g.note, collapsed=g.collapsed,
                             count=sum(tab.group_id == g.id for tab in self.tabs)) for g in self.groups],
             "tabs": [

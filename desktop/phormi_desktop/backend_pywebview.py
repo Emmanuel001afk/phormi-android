@@ -547,6 +547,23 @@ class PyWebViewBackend:
 
         managed.act(apply)
 
+    def supports_split(self) -> bool:
+        return self._shell is not None
+
+    def set_split(self, left: Any, right: Any) -> None:
+        if not self._shell:
+            return
+        # A newly created page may not have a native form until its shown callback.
+        # Apply again as each page becomes ready, always using the latest desired pair.
+        self._split_pair = (left, right)
+        def apply() -> None:
+            first, second = self._split_pair
+            self._shell.set_split(first.window if first else None, second.window if second else None)
+        self._shell.set_split(left.window if left else None, right.window if right else None)
+        for managed in (left, right):
+            if managed:
+                managed.act(apply)
+
     def focus(self, handle: Any) -> None:
         """Bring a page to the front, as far as the platform allows.
 

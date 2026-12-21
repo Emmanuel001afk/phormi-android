@@ -49,6 +49,8 @@ class ChromeBridge:
     def delete_plan(self, name: str): return self._browser.delete_plan(name)
     def new_tab(self, url: Optional[str] = None): return self._browser.new_tab(url)
     def select_tab(self, tab_id: int): return self._browser.select_tab(tab_id)
+    def split_with_tab(self, tab_id: int): return self._browser.split_with_tab(tab_id)
+    def end_split(self): return self._browser.end_split()
     def close_selected_tab(self, tab_id: int): return self._browser.close_selected_tab(tab_id)
     def go(self, tab_id: int, url: str): return self._browser.go(tab_id, url)
     def ghost_window(self, url: Optional[str] = None): return self._browser.ghost_window(url)
