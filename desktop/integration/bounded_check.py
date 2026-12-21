@@ -23,5 +23,7 @@ with tempfile.TemporaryDirectory(prefix='phormi-gui-log-') as folder:
             safe = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
             print('::notice::' + safe, flush=True)
     if code:
+        tail = text[-18000:].replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+        print('::notice::GUI diagnostic output: ' + tail, flush=True)
         print('::error::Windows shell GUI check failed or timed out', flush=True)
     sys.exit(code)

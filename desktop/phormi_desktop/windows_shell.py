@@ -93,22 +93,29 @@ class WindowsShell:
         print('DIAGNOSTIC page attached', flush=True)
 
     def _layout(self) -> None:
+        print('DIAGNOSTIC layout begin', flush=True)
         width = self.form.ClientSize.Width
         height = self.form.ClientSize.Height
         scale = float(self.form.DeviceDpi) / 96.0
         bar = max(1, int(layout.CHROME_HEIGHT * scale))
         chrome_height = min(height, bar + (int(layout.PANEL_HEIGHT * scale) if self.panel else 0))
+        print('DIAGNOSTIC set chrome bounds', flush=True)
         self.chrome.SetBounds(0, 0, width, chrome_height)
+        print('DIAGNOSTIC chrome bounds set', flush=True)
         for page in self.pages:
             if not page.IsDisposed:
                 page.SetBounds(0, bar, width, max(1, height - bar))
         self.chrome.BringToFront()
+        print('DIAGNOSTIC layout end', flush=True)
 
     def set_panel(self, visible: bool) -> None:
         def apply() -> None:
+            print('DIAGNOSTIC panel apply', flush=True)
             self.panel = visible
             self._layout()
+        print('DIAGNOSTIC panel invoke', flush=True)
         self._invoke(apply)
+        print('DIAGNOSTIC panel done', flush=True)
 
     def visibility(self, window: Any, visible: bool, focus: bool = False) -> None:
         def apply() -> None:
