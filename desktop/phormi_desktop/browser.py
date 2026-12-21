@@ -323,6 +323,7 @@ class Browser:
             return Outcome(True, "")
         tab = self.tabs[index]
         tab.url = address
+        tab.title = ""
         self.backend.load_url(tab.handle, tab.url)
         self.active = index
         self.arrange()

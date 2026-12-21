@@ -276,12 +276,21 @@ class PyWebViewBackend:
 
     def title_of(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)
-        if not managed or not managed.ready.is_set():
+        if not managed or not managed.ready.is_set() or managed.html_loading:
             return None
-        try:
-            return managed.window.title
-        except Exception:  # noqa: BLE001
-            return None
+        if self._shell and managed is not self._control:
+            title: list[str] = []
+            def read_title() -> None:
+                core = managed.window.native.webview.CoreWebView2
+                if core is not None:
+                    title.append(str(core.DocumentTitle or ""))
+            try:
+                self._shell._invoke(read_title)
+                return title[0] if title else None
+            except Exception:  # noqa: BLE001 - the page can close while being read
+                return None
+        # pywebview's Window.title is the original OS window caption, not the site's title.
+        return None
 
     def set_title(self, handle: Any, title: str) -> None:
         managed = self._managed_for(handle)

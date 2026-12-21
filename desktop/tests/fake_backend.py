@@ -69,6 +69,7 @@ class FakeBackend:
 
     def load_url(self, handle: Any, url: str) -> None:
         handle.url = url
+        handle.title = ""
         handle.loads.append(url)
 
     def load_html(self, handle: Any, markup: str) -> None:

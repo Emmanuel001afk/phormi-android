@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import faulthandler
 import logging
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import sys
 import tempfile
 import threading
@@ -25,7 +26,23 @@ class Annotation(logging.Handler):
             print('::error::pywebview: ' + self.format(record).replace('%', '%25').replace('\n', '%0A').replace('\r', '%0D'), flush=True)
 
 
+class PageHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        payload = b'<html><head><title>Integration page</title></head><body>Phormi local test page</body></html>'
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *args):
+        pass
+
+
 def main() -> int:
+    server = ThreadingHTTPServer(('127.0.0.1', 0), PageHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    address = f'http://127.0.0.1:{server.server_port}/test'
     logging.getLogger('pywebview').addHandler(Annotation())
     faulthandler.dump_traceback_later(45)
     print("DIAGNOSTIC beginning shell test", flush=True)
@@ -56,6 +73,9 @@ def main() -> int:
             try:
                 assert shell.ready.wait(30), 'shell did not become ready'
                 assert shell.error is None, f'shell failed: {shell.error!r}'
+                assert app.control.window.events.loaded.wait(30), 'toolbar bridge did not load'
+                assert app.control.window.evaluate_js("typeof window.pywebview.api.backend") == 'undefined'
+                assert app.control.window.evaluate_js("typeof window.pywebview.api.state") == 'function'
                 print('DIAGNOSTIC shell ready', flush=True)
                 first = app.tabs[0].handle
                 if not first.window.events.loaded.wait(30):
@@ -99,6 +119,18 @@ def main() -> int:
                 assert 'undefined' == second.window.evaluate_js(
                     "typeof (window.pywebview && window.pywebview.api && window.pywebview.api.delete_selected_environment)"
                 ), 'second untrusted page has privileged bridge'
+                assert app.navigate(app.tabs[1].tab_id, address).ok
+                assert second.window.events.loaded.wait(30), 'navigated page did not load'
+                assert second.window.evaluate_js('document.title') == 'Integration page'
+                assert backend.find_text(second, 'local test page') is True, 'find in page did not find visible text'
+                snapshot = app.state()
+                assert address in snapshot['history'], 'visited URL missing from history'
+                assert app.active_tab().label == 'Integration page', 'page title not reflected in tab'
+                assert app.save_current_page()['ok'], 'saving a page failed'
+                assert address in app.settings.quick_access
+                assert 'undefined' == second.window.evaluate_js(
+                    "typeof (window.pywebview && window.pywebview.api && window.pywebview.api.delete_selected_environment)"
+                ), 'website received privileged methods'
                 def check_tabs() -> None:
                     assert second.window.native.Parent == shell.form
                     assert second.window.native.Visible
@@ -131,6 +163,8 @@ def main() -> int:
         private, path = session.webview_storage(config)
         backend.configure_webview()
         backend.webview.start(func=verify, private_mode=private, storage_path=path)
+    server.shutdown()
+    server.server_close()
     return 1 if failures else 0
 
 
