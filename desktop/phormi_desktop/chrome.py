@@ -104,6 +104,16 @@ body.ghost #badge { background: var(--coral); border-color: var(--coral); color:
 .group-note { white-space: pre-wrap; }
 .group-members { padding: 4px 0 0 20px; }
 .group-members .row { margin-bottom: 4px; }
+.tab-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.overview-card { border: 1px solid var(--border); border-radius: 10px; background: var(--background); padding: 6px; min-width: 0; }
+.overview-card.active { border-color: var(--accent); background: var(--accent-soft); }
+.overview-preview { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: top;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+.overview-placeholder { display: grid; place-items: center; color: var(--secondary); font-size: 12px; text-align: center; }
+.overview-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 5px 0; }
+.overview-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.overview-actions .ctl { padding: 0 8px; }
+.overview-card select { width: 100%; margin-top: 4px; }
 .tab button {
   border: 0; background: transparent; color: var(--secondary); font-size: 15px; line-height: 1;
   cursor: pointer; padding: 2px 4px; border-radius: 6px;
@@ -194,6 +204,7 @@ var askForm = {endpoint: '', model: '', key: '', question: '', includePage: fals
 var askMessages = [];
 var askBusy = false;
 var askIdentity = '';
+var tabPreviews = {};
 
 function resizePanel(opened) {
   if (!api()) { return; }
@@ -621,19 +632,52 @@ function pollDownloads() {
   }).catch(function () {});
 }
 
+function renderTabOverview() {
+  var grid = el('tab-overview');
+  if (!grid) { return; }
+  clear(grid);
+  (state.tabs || []).forEach(function (tab) {
+    var card = document.createElement('div');
+    card.className = 'overview-card' + (tab.active ? ' active' : '');
+    var preview = tabPreviews[String(tab.id)];
+    if (typeof preview === 'string' && preview.indexOf('data:image/jpeg;base64,') === 0) {
+      var image = document.createElement('img');
+      image.className = 'overview-preview';
+      image.alt = 'Preview of ' + tab.label;
+      image.src = preview;
+      card.appendChild(image);
+    } else {
+      var placeholder = text('div', 'Preview appears after visiting this tab', 'overview-preview overview-placeholder');
+      card.appendChild(placeholder);
+    }
+    card.appendChild(text('strong', tab.label, 'overview-title'));
+    var acts = document.createElement('div');
+    acts.className = 'overview-actions';
+    acts.appendChild(button('Open', function () { togglePanel(false); call('select_tab', tab.id); }));
+    acts.appendChild(button('Close', function () { call('close_selected_tab', tab.id); }));
+    card.appendChild(acts);
+    if (!state.ghost && (state.groups || []).length) { card.appendChild(groupPicker(tab)); }
+    grid.appendChild(card);
+  });
+}
+
+function loadTabPreviews() {
+  if (!api()) { return; }
+  api().tab_overview().then(function (previews) {
+    if (previews && typeof previews === 'object') { tabPreviews = previews; }
+    if (panelOpen) { renderTabOverview(); }
+  }).catch(function () { /* A page that cannot be captured keeps its title placeholder. */ });
+}
+
 function renderPanel() {
   var panel = el('panel');
   clear(panel);
   panel.appendChild(text('h2', 'Tabs'));
-  (state.tabs || []).forEach(function (tab) {
-    var row = document.createElement('div');
-    row.className = 'row' + (tab.active ? ' current' : '');
-    row.appendChild(text('span', tab.label, 'grow'));
-    if (!state.ghost && (state.groups || []).length) { row.appendChild(groupPicker(tab)); }
-    row.appendChild(button('Open', function () { togglePanel(false); call('select_tab', tab.id); }));
-    row.appendChild(button('Close', function () { call('close_selected_tab', tab.id); }));
-    panel.appendChild(row);
-  });
+  var overview = document.createElement('div');
+  overview.id = 'tab-overview';
+  overview.className = 'tab-overview';
+  panel.appendChild(overview);
+  renderTabOverview();
   renderGroups(panel);
   panel.appendChild(text('h2', 'Downloads'));
   panel.appendChild(text('p', state.ghost ? 'Private download records disappear when this window closes; downloaded files remain.'
@@ -880,6 +924,7 @@ function togglePanel(force) {
   panelOpen = force === undefined ? !panelOpen : !!force;
   document.body.classList.toggle('panel-open', panelOpen);
   resizePanel(panelOpen);
+  if (panelOpen) { loadTabPreviews(); }
 }
 
 function go() {

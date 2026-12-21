@@ -106,6 +106,9 @@ class FakeBackend:
         handle.states.append("find:" + text)
         return True
 
+    def capture_preview(self, handle: Any) -> Optional[str]:
+        return 'data:image/jpeg;base64,dGVzdA=='
+
     def page_text(self, handle: Any) -> Optional[str]:
         return "Page content for a test."
 

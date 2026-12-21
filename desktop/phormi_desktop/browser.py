@@ -87,6 +87,7 @@ class Backend(Protocol):
     def find_text(self, handle: Any, text: str) -> Optional[bool]: ...
     def toggle_reader(self, handle: Any) -> Optional[str]: ...
     def page_text(self, handle: Any) -> Optional[str]: ...
+    def capture_preview(self, handle: Any) -> Optional[str]: ...
     def current_url(self, handle: Any) -> Optional[str]: ...
     def title_of(self, handle: Any) -> Optional[str]: ...
     def set_title(self, handle: Any, title: str) -> None: ...
@@ -149,6 +150,7 @@ class Browser:
         self._ask_history: list[dict] = []
         self._ask_identity: Optional[tuple[str, str]] = None
         self._ask_lock = Lock()
+        self._tab_previews: dict[int, str] = {}
         self._last_history_url: Optional[str] = None
         self._ghost_lock: Optional[private_lock.PrivateLock] = None
         self._environment_lock: Optional[private_lock.EnvironmentLock] = None
@@ -278,6 +280,8 @@ class Browser:
         )
         if environment != self.environment_label:
             return self._open_elsewhere(environment, address or self.start_url)
+        # Retain a visual preview while the old tab is still visible; never persist it.
+        self._capture_active_preview()
         # Nothing typed means "a new tab", which opens the start page rather than a blank one.
         tab = self._create_tab(address or self.start_url, environment, activate=True)
         source = next((item for item in self.tabs if item.tab_id == opener_id), None)
@@ -365,6 +369,8 @@ class Browser:
         index = next((i for i, tab in enumerate(self.tabs) if tab.tab_id == tab_id), -1)
         if index < 0:
             return Outcome(False, "That tab is not open.")
+        if index != self.active:
+            self._capture_active_preview()
         self.active = index
         self.arrange()
         return Outcome(True, self.tabs[index].label)
@@ -486,6 +492,7 @@ class Browser:
             return Outcome(False, "That tab is not open.")
         previous_active = self.active
         tab = self.tabs.pop(index)
+        self._tab_previews.pop(tab.tab_id, None)
         self._retire_empty_group(tab.group_id)
         if tab.handle is not None:
             self.backend.destroy(tab.handle)
@@ -618,6 +625,7 @@ class Browser:
                 self.backend.destroy(self.control)
         self.tabs = []
         self.active = -1
+        self._tab_previews.clear()
         if self._environment_lock:
             self._environment_lock.release()
             self._environment_lock = None
@@ -837,6 +845,23 @@ class Browser:
                 for index, tab in enumerate(self.tabs)
             ],
         }
+
+    def _capture_active_preview(self) -> None:
+        tab = self.active_tab()
+        if not tab or tab.handle is None:
+            return
+        preview = self.backend.capture_preview(tab.handle)
+        if preview and preview.startswith("data:image/jpeg;base64,") and len(preview) <= 700_000:
+            self._tab_previews.pop(tab.tab_id, None)
+            self._tab_previews[tab.tab_id] = preview
+            while len(self._tab_previews) > 24:
+                self._tab_previews.pop(next(iter(self._tab_previews)))
+
+    def tab_overview(self) -> dict:
+        """Return in-memory thumbnails for tabs that have been visible in this session."""
+        self._capture_active_preview()
+        live = {tab.tab_id for tab in self.tabs}
+        return {str(tab_id): image for tab_id, image in self._tab_previews.items() if tab_id in live}
 
     # --- tab groups (profile-local; never persisted in a private session) ---------------
     def _group(self, group_id: str) -> Optional[tab_groups.Group]:

@@ -108,6 +108,17 @@ def main() -> int:
                     "typeof (window.pywebview && window.pywebview.api && window.pywebview.api.delete_selected_environment)"
                 ), 'untrusted page has privileged bridge'
                 print('DIAGNOSTIC bridge isolation checked', flush=True)
+                images = app.tab_overview()
+                preview = images.get(str(app.tabs[0].tab_id), '')
+                assert preview.startswith('data:image/jpeg;base64,/9j/'), 'WebView2 preview was not a JPEG'
+                toolbar = app.control.window
+                toolbar.evaluate_js("togglePanel(true); true")
+                end = time.monotonic() + 10
+                while not toolbar.evaluate_js("!!document.querySelector('#tab-overview img')") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("!!document.querySelector('#tab-overview img')"), 'overview thumbnail was not rendered'
+                toolbar.evaluate_js("togglePanel(false); true")
+                print('DIAGNOSTIC WebView2 thumbnail overview checked', flush=True)
                 # Exercise group actions through the same narrow JS bridge and DOM as the UI.
                 toolbar = app.control.window
                 toolbar.evaluate_js("window.__groupResult = null; window.pywebview.api.create_group('Research').then(function(r) { window.__groupResult = r; }); true")

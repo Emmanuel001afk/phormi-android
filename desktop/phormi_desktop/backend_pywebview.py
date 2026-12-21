@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import os
 import json
+import base64
 import subprocess
 import sys
 import threading
@@ -345,6 +346,43 @@ class PyWebViewBackend:
             return bool(result)
         except Exception:  # noqa: BLE001 - this engine may not implement window.find
             return None
+
+    def capture_preview(self, handle: Any) -> Optional[str]:
+        """Capture a visible WebView2 page in memory; never write a screenshot to disk."""
+        managed = self._managed_for(handle)
+        if not self._shell or not managed or not managed.ready.is_set() or managed.closed:
+            return None
+        finished = threading.Event()
+        images: list[str] = []
+        try:
+            from System import Action  # type: ignore
+            from System.IO import MemoryStream  # type: ignore
+            from System.Threading.Tasks import Task  # type: ignore
+            from Microsoft.Web.WebView2.Core import CoreWebView2CapturePreviewImageFormat  # type: ignore
+            stream = MemoryStream()
+            def start() -> None:
+                core = managed.window.native.webview.CoreWebView2
+                if core is None:
+                    finished.set()
+                    stream.Dispose()
+                    return
+                task = core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg, stream)
+                def complete(result: Any) -> None:
+                    try:
+                        if not result.IsFaulted and not result.IsCanceled:
+                            data = bytes(stream.ToArray())
+                            if data and len(data) <= 500_000:
+                                images.append('data:image/jpeg;base64,' + base64.b64encode(data).decode('ascii'))
+                    finally:
+                        stream.Dispose()
+                        finished.set()
+                task.ContinueWith(Action[Task](complete))
+            self._shell._invoke(start)
+            if finished.wait(3) and images:
+                return images[0]
+        except Exception:  # noqa: BLE001 - a hidden, PDF, closing or protected page may not capture
+            return None
+        return None
 
     def page_text(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)
