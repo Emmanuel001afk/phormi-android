@@ -35,6 +35,32 @@ class PhormiDownloadDetailsTest {
         fail(message)
     }
 
+    @Test fun olderTruncatedRecordsRecoverOnlyMatchingNamesFromTheLinkPath() {
+        val fullName = "Long_series_name_".repeat(12) + "episode_37_final.mp4"
+        val truncated = fullName.take(180)
+        val source = "https://example.com/videos/${android.net.Uri.encode(fullName)}?token=not-a-filename"
+        assertEquals(fullName, PhormiDownloadSupport.recoverSuggestedName(truncated, source))
+        assertNull(PhormiDownloadSupport.recoverSuggestedName(truncated, "https://example.com/different.mp4?name=$fullName"))
+        assertNull(PhormiDownloadSupport.recoverSuggestedName("short.mp4", source))
+
+        val file = java.io.File(context.cacheDir, "legacy-recovery-${System.nanoTime()}").apply { writeText("test") }
+        PhormiDownloadEngine.recordExternalCompleted(context, source, truncated, "video/mp4", "Video",
+            android.net.Uri.fromFile(file).toString(), file.length())
+        val id = PhormiDownloadEngine.items(context).first { it.localUri == android.net.Uri.fromFile(file).toString() }.id
+        try {
+            // Emulate the on-disk schema used by the earlier release and read it through the engine.
+            val prefs = context.getSharedPreferences("phormi_downloads_v2", Context.MODE_PRIVATE)
+            val array = org.json.JSONArray(prefs.getString("items", "[]"))
+            val old = (0 until array.length()).map { array.getJSONObject(it) }.first { it.getString("id") == id }
+            old.remove("suggestedFileName")
+            prefs.edit().putString("items", array.toString()).commit()
+            assertEquals(fullName, PhormiDownloadEngine.record(context, id)!!.suggestedFileName)
+        } finally {
+            PhormiDownloadEngine.delete(context, id)
+            file.delete()
+        }
+    }
+
     @Test fun completedDownloadHasDetailsAndKeepsExplicitOpenAndConfirmedDelete() {
         val name = "Completed_series_with_a_long_title_episode_42_${System.nanoTime()}.mp4"
         val file = java.io.File(context.cacheDir, name).apply { writeText("test video") }

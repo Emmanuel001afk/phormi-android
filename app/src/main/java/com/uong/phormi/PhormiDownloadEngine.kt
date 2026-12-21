@@ -378,6 +378,8 @@ object PhormiDownloadEngine {
                 etag = o.optString("etag").takeIf { it.isNotBlank() },
                 lastModified = o.optString("lastModified").takeIf { it.isNotBlank() },
                 suggestedFileName = o.optString("suggestedFileName").takeIf { it.isNotBlank() }
+                    ?: PhormiDownloadSupport.recoverSuggestedName(
+                        o.optString("title", "Download"), o.optString("sourceUrl"))
                     ?: o.optString("title", "Download")
             )
         }

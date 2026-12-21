@@ -1,5 +1,6 @@
 package com.uong.phormi
 
+import android.net.Uri
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import java.net.URL
@@ -91,6 +92,18 @@ object PhormiDownloadSupport {
         // Bound untrusted response metadata, but keep substantially more than the save-name
         // limit so long series/episode names remain readable in Download details.
         return cleaned.take(4096).ifBlank { "phormi_download" }
+    }
+
+    /**
+     * Older records stored only the first 180 characters. Recover a longer name only when
+     * the URL path's sanitized basename exactly starts with that stored name. Do not inspect
+     * query parameters or claim a recovery when a server supplied a different filename.
+     */
+    internal fun recoverSuggestedName(savedName: String, sourceUrl: String): String? {
+        if (savedName.length != 180 || !PhormiDownloadRequestPolicy.isHttpUrl(sourceUrl)) return null
+        val basename = runCatching { Uri.parse(sourceUrl).lastPathSegment }.getOrNull() ?: return null
+        val candidate = sanitizeSuggestedName(basename)
+        return candidate.takeIf { it.length > savedName.length && it.startsWith(savedName) }
     }
 
     fun category(fileName: String, mime: String): String {
