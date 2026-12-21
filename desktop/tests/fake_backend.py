@@ -51,6 +51,9 @@ class FakeBackend:
         self.opened_downloads = []
 
     # --- backend protocol -------------------------------------------------------------
+    def set_site_mode_resolver(self, resolver) -> None:
+        self.site_mode_resolver = resolver
+
     def set_download_manager(self, manager) -> None:
         self.download_manager = manager
 

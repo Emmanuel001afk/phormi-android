@@ -811,7 +811,7 @@ class StateTest(unittest.TestCase):
         app.start()
         bridge = backend.chrome_window().js_api
         names = {name for name in dir(bridge) if not name.startswith("_")}
-        self.assertEqual({"state", "tab_overview", "create_group", "edit_group", "assign_group", "group_action", "toggle_reader", "translate_page", "set_online_suggestions", "online_suggestions", "latest_news", "cached_news", "like_news_category", "ask_question", "reset_ask", "download_state", "download_action", "panel", "delete_plan", "new_tab", "select_tab",
+        self.assertEqual({"state", "tab_overview", "create_group", "edit_group", "assign_group", "group_action", "toggle_reader", "translate_page", "set_online_suggestions", "online_suggestions", "latest_news", "cached_news", "like_news_category", "ask_question", "reset_ask", "download_state", "download_action", "choose_site_mode", "panel", "delete_plan", "new_tab", "select_tab",
                           "close_selected_tab", "go", "ghost_window", "environment_window",
                           "standing_environment", "search_engine_choice", "delete_selected_environment",
                           "remove_saved_page", "clear_history", "find_in_page", "page_navigation",

@@ -47,6 +47,7 @@ class Settings:
     #: Off until the user explicitly permits sending typed queries to their search provider.
     online_suggestions: bool = False
     news_preferences: dict[str, int] = field(default_factory=dict)
+    site_modes: dict[str, str] = field(default_factory=dict)
 
     def engine(self) -> str:
         """The engine a typed query goes to, defaulting the way the phone defaults."""
@@ -100,6 +101,9 @@ def read(base_dir: Optional[str]) -> Settings:
         news_preferences={key: min(value, 10000) for key, value in raw.get("news_preferences", {}).items()
                           if isinstance(key, str) and type(value) is int and value >= 0}
                          if isinstance(raw.get("news_preferences"), dict) else {},
+        site_modes={key: value for key, value in raw.get("site_modes", {}).items()
+                    if isinstance(key, str) and value in ("desktop", "mobile")}
+                   if isinstance(raw.get("site_modes"), dict) else {},
     )
 
 
@@ -122,6 +126,7 @@ def write(base_dir: Optional[str], settings: Settings, private: bool = False) ->
                     "quick_access": list(settings.quick_access),
                     "online_suggestions": settings.online_suggestions,
                     "news_preferences": settings.news_preferences,
+                    "site_modes": settings.site_modes,
                 },
                 ensure_ascii=False,
                 indent=2,

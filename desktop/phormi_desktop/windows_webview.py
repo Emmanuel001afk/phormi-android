@@ -65,6 +65,7 @@ def install_deferred_initialization() -> None:
         # The shell calls EnsureCoreWebView2Async in before_show after fixing the parent.
 
     original_download_starting = cls.on_download_starting
+    original_navigation_start = cls.on_navigation_start
     private_cookies_cleared = False
 
     def on_webview_ready(self, sender, args):
@@ -97,6 +98,7 @@ def install_deferred_initialization() -> None:
         settings.IsZoomControlEnabled = True
         if edge._state['user_agent']:
             settings.UserAgent = edge._state['user_agent']
+        self._phormi_default_user_agent = str(settings.UserAgent or '')
         if edge._state['private_mode'] and not private_cookies_cleared:
             core.CookieManager.DeleteAllCookies()
             private_cookies_cleared = True
@@ -109,6 +111,12 @@ def install_deferred_initialization() -> None:
             self.load_html(edge.DEFAULT_HTML, '')
         if edge._state['debug'] and edge.webview_settings['OPEN_DEVTOOLS_IN_DEBUG']:
             core.OpenDevToolsWindow()
+
+    def on_navigation_start(self, sender, args):
+        callback = getattr(self.pywebview_window, '_phormi_navigation_starting', None)
+        if callback is not None:
+            callback(self, args)
+        original_navigation_start(self, sender, args)
 
     def on_download_starting(self, sender, args):
         callback = getattr(self.pywebview_window, '_phormi_download_starting', None)
@@ -130,4 +138,5 @@ def install_deferred_initialization() -> None:
     cls.on_webview_ready = on_webview_ready
     cls.on_new_window_request = on_new_window_request
     cls.on_download_starting = on_download_starting
+    cls.on_navigation_start = on_navigation_start
     cls._phormi_deferred_init = True

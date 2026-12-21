@@ -25,7 +25,7 @@ from threading import Lock
 from typing import Any, Callable, Optional, Protocol, Sequence
 from urllib.parse import urlsplit
 
-from . import ask, downloads, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation
+from . import ask, downloads, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -70,6 +70,7 @@ class Backend(Protocol):
 
     def set_open_request_handler(self, handler: Callable[[Any, str], None]) -> None: ...
     def set_download_manager(self, manager: Any) -> None: ...
+    def set_site_mode_resolver(self, resolver: Callable[[str], str]) -> None: ...
     def control_download(self, item_id: str, action: str) -> bool: ...
     def open_download(self, path: str, show_folder: bool = False) -> bool: ...
     def renderer(self) -> Optional[str]: ...
@@ -212,6 +213,7 @@ class Browser:
                 self.notices.append(reason)
         self.backend.set_open_request_handler(self.open_page_link)
         self.backend.set_download_manager(self.downloads)
+        self.backend.set_site_mode_resolver(self.site_mode_for_url)
         self._create_control_window()
         restored = self._initial_urls()
         restoring_record = not self.session.urls and not self.session.ghost and bool(self.record.tabs)
@@ -827,6 +829,8 @@ class Browser:
             "searchEngines": policy.offered_names(),
             "onlineSuggestions": self.settings.online_suggestions and not self.session.ghost,
             "translationLanguages": list(translation.LANGUAGES),
+            "siteHost": site_mode.host(active.url) if active else None,
+            "siteMode": self.site_mode_for_url(active.url) if active else "desktop",
             "panelOpen": self.panel_open,
             "maximized": self.maximized,
             "quickAccess": list(self.settings.quick_access),
@@ -983,6 +987,30 @@ class Browser:
             "action": plan.action,
         }
         return payload
+
+    def site_mode_for_url(self, url: str) -> str:
+        return site_mode.resolve(url, self.settings.site_modes)
+
+    def choose_site_mode(self, mode: str) -> dict:
+        refusal = self._settings_refusal()
+        if refusal:
+            return self._as_dict(Outcome(False, refusal))
+        if mode not in ("desktop", "mobile"):
+            return self._as_dict(Outcome(False, "Choose desktop or mobile site."))
+        if self.capabilities.renderer != "edgechromium":
+            return self._as_dict(Outcome(False, "Per-site request mode is available only with WebView2."))
+        self.sync_from_backend()
+        tab = self.active_tab()
+        host = site_mode.host(tab.url) if tab else None
+        if not host:
+            return self._as_dict(Outcome(False, "Open a website to choose its request mode."))
+        self.settings.site_modes[host] = mode
+        saved = self._save_settings(f"Requesting the {mode} site for {host}.")
+        if saved.ok:
+            for item in self.tabs:
+                if site_mode.host(item.url) == host:
+                    self.backend.navigation(item.handle, "reload")
+        return self._as_dict(saved)
 
     def download_state(self) -> list[dict]:
         return self.downloads.list()

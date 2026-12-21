@@ -713,6 +713,15 @@ function renderPanel() {
   panel.appendChild(text('h2', 'Page tools'));
   panel.appendChild(button('Reader view', function () { togglePanel(false); call('toggle_reader'); }));
   panel.appendChild(text('p', 'Extracts text locally; the original page stays open.', 'lede'));
+  if (state.siteHost && state.renderer === 'edgechromium') {
+    panel.appendChild(text('p', 'Site request for ' + state.siteHost + ': ' + state.siteMode + '.', 'lede'));
+    if (!state.ghost) {
+      panel.appendChild(button(state.siteMode === 'mobile' ? 'Request desktop site' : 'Request mobile site', function () {
+        call('choose_site_mode', state.siteMode === 'mobile' ? 'desktop' : 'mobile');
+      }));
+    }
+    panel.appendChild(text('p', 'Mobile requests change the user-agent; they do not emulate a phone screen or touch device.', 'lede'));
+  }
   var language = document.createElement('select');
   language.className = 'ctl';
   language.setAttribute('aria-label', 'Translate page into');

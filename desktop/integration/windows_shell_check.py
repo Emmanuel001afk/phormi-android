@@ -29,7 +29,9 @@ class Annotation(logging.Handler):
 
 
 class PageHandler(BaseHTTPRequestHandler):
+    user_agents = []
     def do_GET(self):
+        self.user_agents.append((self.path, self.headers.get('User-Agent', '')))
         if self.path.startswith('/slow-download'):
             print('DIAGNOSTIC slow download request ' + self.headers.get('Range', ''), flush=True)
             total = 8 * 1024 * 1024
@@ -275,6 +277,19 @@ def main() -> int:
                 assert app.navigate(app.tabs[1].tab_id, address).ok
                 assert second.window.events.loaded.wait(30), 'navigated page did not load'
                 assert second.window.evaluate_js('document.title') == 'Integration page'
+                start = len(PageHandler.user_agents)
+                assert app.choose_site_mode('mobile')['ok'], 'mobile request choice failed'
+                end = time.monotonic() + 15
+                while not any(path.startswith('/test') and 'Android' in ua for path, ua in PageHandler.user_agents[start:]) and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert any(path.startswith('/test') and 'Android' in ua for path, ua in PageHandler.user_agents[start:]), f'mobile user agent was not sent: {PageHandler.user_agents[start:]}'
+                start = len(PageHandler.user_agents)
+                assert app.choose_site_mode('desktop')['ok'], 'desktop request choice failed'
+                end = time.monotonic() + 15
+                while not any(path.startswith('/test') and 'Windows' in ua for path, ua in PageHandler.user_agents[start:]) and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert any(path.startswith('/test') and 'Windows' in ua for path, ua in PageHandler.user_agents[start:]), f'desktop user agent was not restored: {PageHandler.user_agents[start:]}'
+                print('DIAGNOSTIC per-site request user agents checked', flush=True)
                 assert backend.find_text(second, 'local test page') is True, 'find in page did not find visible text'
                 assert app.toggle_reader()['ok'], 'reader view did not open'
                 assert second.window.evaluate_js("document.querySelector('#phormi-reader-view-root').shadowRoot.querySelector('p').textContent").find('Phormi local test page') >= 0

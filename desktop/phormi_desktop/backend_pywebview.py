@@ -41,7 +41,7 @@ import threading
 from uuid import uuid4
 from typing import Any, Callable, Optional, Sequence
 
-from . import chrome, layout, platform as platform_policy, reader, session as session_module
+from . import chrome, layout, platform as platform_policy, reader, session as session_module, site_mode
 
 #: ``DETACHED_PROCESS``: a spawned profile window outlives the window that opened it, and closing
 #: a browser must not take a private session down with it.
@@ -100,6 +100,7 @@ class PyWebViewBackend:
         self._control: Optional[_Managed] = None
         self._open_request_handler: Optional[Callable[[Any, str], None]] = None
         self._downloads = None
+        self._site_mode_resolver: Optional[Callable[[str], str]] = None
         self._download_operations: dict[str, tuple] = {}
         self._download_picker = None  # integration injection; production always uses native Save As
 
@@ -119,6 +120,22 @@ class PyWebViewBackend:
         return self._webview
 
     # --- backend protocol ------------------------------------------------------------
+    def set_site_mode_resolver(self, resolver: Callable[[str], str]) -> None:
+        self._site_mode_resolver = resolver
+
+    def _apply_site_mode(self, managed: _Managed, engine: Any, args: Any) -> None:
+        if managed is self._control or self._site_mode_resolver is None:
+            return
+        try:
+            default = engine._phormi_default_user_agent
+            choice = self._site_mode_resolver(str(args.Uri))
+            wanted = site_mode.mobile_user_agent(default) if choice == "mobile" else default
+            settings = engine.webview.CoreWebView2.Settings
+            if str(settings.UserAgent or '') != wanted:
+                settings.UserAgent = wanted
+        except Exception:  # noqa: BLE001 - unsupported renderers must not break navigation
+            return
+
     def set_download_manager(self, manager: Any) -> None:
         self._downloads = manager
 
@@ -247,6 +264,7 @@ class PyWebViewBackend:
         # This private attribute is not exposed through the page's js_api.
         window._phormi_open_request = lambda url: self._dispatch_open_request(managed, url)
         window._phormi_download_starting = lambda engine, sender, args, upstream: self._download_start(managed, engine, sender, args, upstream)
+        window._phormi_navigation_starting = lambda engine, args: self._apply_site_mode(managed, engine, args)
         managed.html_loading = html is not None and js_api is None
         with self._lock:
             self._managed[id(window)] = managed
