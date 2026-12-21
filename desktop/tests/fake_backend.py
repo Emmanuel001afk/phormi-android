@@ -46,8 +46,12 @@ class FakeBackend:
         self.started = False
         self.quit_called = False
         self.chrome_html = "<html><body>chrome</body></html>"
+        self.open_request_handler = None
 
     # --- backend protocol -------------------------------------------------------------
+    def set_open_request_handler(self, handler) -> None:
+        self.open_request_handler = handler
+
     def renderer(self) -> Optional[str]:
         return self._renderer
 

@@ -94,6 +94,7 @@ class PyWebViewBackend:
             from .windows_shell import WindowsShell
             self._shell = WindowsShell()
         self._control: Optional[_Managed] = None
+        self._open_request_handler: Optional[Callable[[Any, str], None]] = None
 
     # --- import ---------------------------------------------------------------------
     @property
@@ -111,6 +112,14 @@ class PyWebViewBackend:
         return self._webview
 
     # --- backend protocol ------------------------------------------------------------
+    def set_open_request_handler(self, handler: Callable[[Any, str], None]) -> None:
+        self._open_request_handler = handler
+
+    def _dispatch_open_request(self, managed: _Managed, url: str) -> None:
+        handler = self._open_request_handler
+        if handler and not managed.closed and managed is not self._control:
+            threading.Thread(target=handler, args=(managed, url), daemon=True).start()
+
     def renderer(self) -> Optional[str]:
         return platform_policy.current_renderer()
 
@@ -155,6 +164,8 @@ class PyWebViewBackend:
                 background_color="#FFFDF7",
             )
         managed = _Managed(window)
+        # This private attribute is not exposed through the page's js_api.
+        window._phormi_open_request = lambda url: self._dispatch_open_request(managed, url)
         managed.html_loading = html is not None and js_api is None
         with self._lock:
             self._managed[id(window)] = managed

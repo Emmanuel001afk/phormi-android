@@ -21,7 +21,8 @@ process.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional, Protocol, Sequence
+from typing import Any, Callable, Optional, Protocol, Sequence
+from urllib.parse import urlsplit
 
 from . import history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups
 from .platform import Capabilities
@@ -66,6 +67,7 @@ class Outcome:
 class Backend(Protocol):
     """What Phormi asks an operating system's webview to do."""
 
+    def set_open_request_handler(self, handler: Callable[[Any, str], None]) -> None: ...
     def renderer(self) -> Optional[str]: ...
     def screen(self) -> tuple[int, int]: ...
     def control_html(self) -> str: ...
@@ -197,6 +199,7 @@ class Browser:
             reason = self.capabilities.environment_reason()
             if reason:
                 self.notices.append(reason)
+        self.backend.set_open_request_handler(self.open_page_link)
         self._create_control_window()
         restored = self._initial_urls()
         restoring_record = not self.session.urls and not self.session.ghost and bool(self.record.tabs)
@@ -252,7 +255,7 @@ class Browser:
 
     # --- tabs -------------------------------------------------------------------------
     def open_tab(self, url: Optional[str] = None, requested: Optional[str] = None,
-                 opener: Optional[str] = None) -> Outcome:
+                 opener: Optional[str] = None, opener_id: Optional[int] = None) -> Outcome:
         """Open a tab, in the environment it belongs to — starting one if that is not this one."""
         address, problem = normalize_address(url, self.search_engine)
         if problem:
@@ -267,9 +270,28 @@ class Browser:
             return self._open_elsewhere(environment, address or self.start_url)
         # Nothing typed means "a new tab", which opens the start page rather than a blank one.
         tab = self._create_tab(address or self.start_url, environment, activate=True)
+        source = next((item for item in self.tabs if item.tab_id == opener_id), None)
+        if source and not self.session.ghost:
+            tab.group_id = source.group_id
         self.arrange()
         self.persist()
         return Outcome(True, f"Opened {tab.label} in {environment}.")
+
+    def open_page_link(self, handle: Any, url: str) -> Outcome:
+        """Open a page-requested HTTP(S) window as a tab belonging to its opener's group."""
+        source = next((tab for tab in self.tabs if tab.handle is handle), None)
+        try:
+            parts = urlsplit(url)
+            valid = (len(url) <= 4096 and parts.scheme.lower() in ("http", "https")
+                     and bool(parts.hostname) and parts.username is None and parts.password is None
+                     and not any(ord(char) < 32 for char in url))
+        except (TypeError, ValueError):
+            valid = False
+        if source is None or not valid:
+            return Outcome(False, "The page requested an unsupported new-window address.")
+        if len(self.tabs) >= 50:
+            return Outcome(False, "Too many tabs are open. Close a tab before opening another.")
+        return self.open_tab(url, opener=source.environment, opener_id=source.tab_id)
 
     def _open_elsewhere(self, environment: str, url: str) -> Outcome:
         """A tab that belongs to another profile is opened by that profile's process.

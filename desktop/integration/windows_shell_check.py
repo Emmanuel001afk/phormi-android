@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import faulthandler
 import logging
+import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import sys
 import tempfile
@@ -121,6 +122,17 @@ def main() -> int:
                 assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Research')")
                 assert 'undefined' == first.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.create_group)")
                 print('DIAGNOSTIC group bridge and UI checked', flush=True)
+                first.window.evaluate_js("window.open(" + json.dumps(address) + ", '_blank'); true")
+                end = time.monotonic() + 15
+                while len(app.tabs) < 2 and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert len(app.tabs) == 2, 'a page-opened window did not become a tab'
+                popup = app.tabs[-1]
+                assert popup.group_id == group_id, 'page-opened tab did not inherit its opener group'
+                assert popup.handle.ready.wait(30) and popup.handle.window.events.loaded.wait(30), 'page-opened tab did not load'
+                assert popup.handle.window.evaluate_js('document.title') == 'Integration page'
+                assert app.close_tab(popup.tab_id).ok
+                print('DIAGNOSTIC page-opened tab and group inheritance checked', flush=True)
                 toolbar.evaluate_js("state.quickAccess = ['https://saved.example/article']; var f = document.getElementById('address'); f.focus(); f.value = 'saved'; f.dispatchEvent(new Event('input', {bubbles:true})); true")
                 assert toolbar.evaluate_js("document.body.classList.contains('suggesting')"), 'suggestion popup did not open'
                 assert toolbar.evaluate_js("document.querySelector('#suggestions .suggestion').textContent.includes('saved.example')"), 'saved-page suggestion missing'

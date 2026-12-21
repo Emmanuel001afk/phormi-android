@@ -109,6 +109,16 @@ def install_deferred_initialization() -> None:
         if edge._state['debug'] and edge.webview_settings['OPEN_DEVTOOLS_IN_DEBUG']:
             core.OpenDevToolsWindow()
 
+    def on_new_window_request(self, sender, args):
+        # The WebView2 callback runs on WinForms' GUI thread. Hand it to the backend,
+        # which dispatches tab creation elsewhere, rather than synchronously creating a
+        # new WebView while the native event is waiting for us to return.
+        args.Handled = True
+        callback = getattr(self.pywebview_window, '_phormi_open_request', None)
+        if callback is not None:
+            callback(str(args.Uri))
+
     cls.__init__ = initialize
     cls.on_webview_ready = on_webview_ready
+    cls.on_new_window_request = on_new_window_request
     cls._phormi_deferred_init = True
