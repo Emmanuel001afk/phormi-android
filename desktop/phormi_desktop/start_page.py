@@ -30,7 +30,7 @@ __PALETTE__
 __CSS__
 </style>
 </head>
-<body>
+<body class="theme-__THEME__">
 <main>
   <header>
     <div id="logo" aria-hidden="true">&#9678;</div>
@@ -61,7 +61,7 @@ __CSS__
 _CSS_BODY = """
 * { box-sizing: border-box; }
 html, body {
-  margin: 0; padding: 0; background: var(--background); color: var(--text);
+  margin: 0; padding: 0; min-height: 100vh; background: var(--background); color: var(--text);
   font: 15px/1.5 "Segoe UI", system-ui, -apple-system, "DejaVu Sans", sans-serif;
 }
 main { max-width: 980px; margin: 0 auto; padding: 64px 40px; }
@@ -169,13 +169,15 @@ def search_script(engine: str) -> str:
 
 
 def start_page_html(quick_access: Sequence[str] = (), environment: str = "",
-                    private: bool = False, search_engine: str = policy.DEFAULT_SEARCH_PROVIDER) -> str:
+                    private: bool = False, search_engine: str = policy.DEFAULT_SEARCH_PROVIDER,
+                    theme: str = 'system') -> str:
     """The start page as one self-contained document, in the brand's own palette.
 
     ``quick_access`` is the user's own list, read from the settings file the bar writes; it is not a
     set of sites chosen for them. When it is empty the page says so rather than filling the grid
     with somebody else's favourites.
     """
+    theme = theme if theme in ('system', 'light', 'dark') else 'system'
     quick_access = tuple(url for url in quick_access if policy.incoming_url(url))
     if quick_access:
         tiles = '<div id="tiles">' + "".join(_tile(url) for url in quick_access) + "</div>"
@@ -191,7 +193,8 @@ def start_page_html(quick_access: Sequence[str] = (), environment: str = "",
     )
     return (
         _MARKUP.replace("__PALETTE__", _palette_block())
-        .replace("__CSS__", _CSS_BODY)
+        .replace("__CSS__", _CSS_BODY + "\n" + chrome.dark_theme_css())
+        .replace("__THEME__", theme)
         .replace("__TITLE__", html.escape(TITLE))
         .replace("__SUBTITLE__", html.escape(SUBTITLE))
         .replace("__TILES__", tiles)

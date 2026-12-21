@@ -371,6 +371,15 @@ def main() -> int:
                 assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Integration collection')"), 'collection missing from toolbar'
                 assert 'undefined' == second.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.collection_delete)"), 'website received collection bridge'
                 print('::notice::Real WebView2 outline, position capture/restore, collection and page isolation passed', flush=True)
+                assert app.choose_theme('dark')['ok'], 'dark appearance could not be saved'
+                toolbar.evaluate_js('refresh(); true')
+                end = time.monotonic() + 10
+                while not toolbar.evaluate_js("document.body.classList.contains('theme-dark')") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("document.body.classList.contains('theme-dark')"), 'dark theme not applied'
+                assert toolbar.evaluate_js("getComputedStyle(document.getElementById('address')).backgroundColor") == 'rgb(56, 56, 56)', 'address field did not use dark theme'
+                assert app.choose_theme('light')['ok'], 'light appearance could not be saved'
+                print('::notice::Windows desktop theme selection applied to the actual toolbar', flush=True)
                 snapshot = app.state()
                 assert address in snapshot['history'], 'visited URL missing from history'
                 assert app.active_tab().label == 'Integration page', 'page title not reflected in tab'

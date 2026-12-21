@@ -55,6 +55,7 @@ class ChromeBridge:
     def latest_news(self): return self._browser.latest_news()
     def cached_news(self): return self._browser.cached_news()
     def like_news_category(self, category: str): return self._browser.like_news_category(category)
+    def choose_theme(self, theme: str): return self._browser.choose_theme(theme)
     def set_online_suggestions(self, enabled: bool): return self._browser.set_online_suggestions(enabled)
     def online_suggestions(self, query: str): return self._browser.online_suggestions(query)
     def delete_selected_environment(self, name: str): return self._browser.delete_selected_environment(name)

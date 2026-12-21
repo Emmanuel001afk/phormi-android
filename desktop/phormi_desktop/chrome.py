@@ -40,6 +40,21 @@ PALETTE = {
     "danger": "#C42B1C", "warning": "#8A5700", "success": "#107C10",
 }
 
+DARK_PALETTE = {
+    "background": "#202020", "surface": "#2B2B2B", "surface_soft": "#333333",
+    "text": "#F4F4F4", "secondary": "#C1C1C1", "accent": "#60B5F9",
+    "accent_soft": "#27465C", "on_accent": "#101010", "coral": "#4A4A4A",
+    "on_coral": "#FFFFFF", "border": "#565656", "disabled": "#858585",
+    "danger": "#FF998F", "warning": "#FFD07A", "success": "#8DDA8D",
+}
+
+
+def dark_theme_css() -> str:
+    variables = '; '.join('--' + key.replace('_', '-') + ': ' + value for key, value in DARK_PALETTE.items())
+    return ('body.theme-dark {' + variables + '; color-scheme: dark;}\n'
+            '@media (prefers-color-scheme: dark) { body.theme-system {' + variables + '; color-scheme: dark;} }')
+
+
 #: The name of the global the page reads its first paint from.
 BOOTSTRAP_GLOBAL = "__PHORMI_BOOTSTRAP__"
 
@@ -67,7 +82,7 @@ html, body {
 /* A private window has to be recognisable without being read: the same badge the phone uses. */
 body.ghost #bar { background: var(--text); border-bottom-color: var(--text); }
 body.ghost #bar > * { color: var(--on-accent); }
-body.ghost button.ctl { background: #24346F; border-color: #3A4A8C; color: var(--on-accent); }
+body.ghost button.ctl { background: #24346F; border-color: #3A4A8C; color: #FFFFFF; }
 body.ghost #address { background: #24346F; border-color: #3A4A8C; color: var(--on-accent); }
 #badge {
   display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px;
@@ -166,6 +181,8 @@ select.ctl { min-height: 36px; padding: 0 8px; border-radius: 9px; border: 1px s
 .facts b { color: var(--text); }
 .facts span { display: block; margin-top: 3px; }
 .notice { color: var(--warning); font-size: 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+body.theme-dark .tab { background: var(--surface-soft); }
+@media (prefers-color-scheme: dark) { body.theme-system .tab { background: var(--surface-soft); } }
 #window-controls { display: flex; align-items: center; gap: 2px; }
 button.win {
   width: 34px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: transparent;
@@ -187,6 +204,8 @@ body.ghost button.win:hover { background: #24346F; color: var(--on-accent); }
 button.ctl, select.ctl { min-height: 32px; border-radius: 4px; font-weight: 400; }
 #navigation-row button.ctl { padding: 0 9px; }
 #address { min-height: 34px; border-radius: 4px; background: #F7F7F7; }
+body.theme-dark #address { background: #383838; }
+@media (prefers-color-scheme: dark) { body.theme-system #address { background: #383838; } }
 body.native-frame #window-controls { display: none; }
 #panel { box-shadow: 0 4px 10px #0002; }
 .outline-heading { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; margin: 3px 0; text-align: left; }
@@ -886,6 +905,17 @@ function renderPanel() {
     panel.appendChild(environmentRow(name));
   });
 
+  panel.appendChild(text('h2', 'Appearance'));
+  var theme = document.createElement('select'); theme.className = 'ctl';
+  theme.setAttribute('aria-label', 'Application theme');
+  [{value:'system', label:'Use Windows theme'}, {value:'light', label:'Light'}, {value:'dark', label:'Dark'}].forEach(function(choice) {
+    var option = document.createElement('option'); option.value = choice.value; option.textContent = choice.label;
+    option.selected = (state.theme || 'system') === choice.value; theme.appendChild(option);
+  });
+  theme.disabled = !!state.ghost;
+  theme.addEventListener('change', function () { call('choose_theme', theme.value); });
+  panel.appendChild(theme);
+  panel.appendChild(text('p', state.ghost ? 'Private windows use your saved appearance.' : 'Applies to Phormi’s interface and new-tab page, not website colours.', 'lede'));
   panel.appendChild(searchRow());
   panel.appendChild(suggestionSettingsRow());
   panel.appendChild(text('h2', 'Saved pages'));
@@ -1070,6 +1100,8 @@ function updateSuggestions() {
 function paint() {
   document.body.classList.toggle('ghost', !!state.ghost);
   document.body.classList.toggle('native-frame', !!state.nativeFrame);
+  document.body.classList.toggle('theme-dark', state.theme === 'dark');
+  document.body.classList.toggle('theme-system', !state.theme || state.theme === 'system');
   var badge = el('badge');
   badge.textContent = (state.badge || '') + ' ' + state.environment;
   renderTabs();
@@ -1246,7 +1278,7 @@ def chrome_html(session_state: dict | None = None) -> str:
     )
     return (
         _MARKUP.replace("__PALETTE__", _palette_block())
-        .replace("__CSS__", _CSS_BODY)
+        .replace("__CSS__", _CSS_BODY + "\n" + dark_theme_css())
         .replace("__BOOTSTRAP__", bootstrap)
         .replace("__JS__", _JS)
     )

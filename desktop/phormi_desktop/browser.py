@@ -344,6 +344,7 @@ class Browser:
             environment=self.environment_label,
             private=self.session.ghost,
             search_engine=self.search_engine,
+            theme=self.settings.theme,
         )
 
     def _create_tab(self, url: str, environment: str, activate: bool) -> Tab:
@@ -932,6 +933,7 @@ class Browser:
             "environments": self.environments(),
             "newTabs": self.standing_choice,
             "searchEngine": self.search_engine,
+            "theme": self.settings.theme,
             "searchEngines": policy.offered_names(),
             "onlineSuggestions": self.settings.online_suggestions and not self.session.ghost,
             "translationLanguages": list(translation.LANGUAGES),
@@ -1203,6 +1205,21 @@ class Browser:
             return self._as_dict(Outcome(False, "That news category is unavailable."))
         self.settings.news_preferences[category] = min(10000, self.settings.news_preferences.get(category, 0) + 1)
         return self._as_dict(self._save_settings(f"More {category} stories will be ranked higher."))
+
+    def choose_theme(self, theme: str) -> dict:
+        refusal = self._settings_refusal()
+        if refusal:
+            return self._as_dict(Outcome(False, refusal))
+        if theme not in ('system', 'light', 'dark'):
+            return self._as_dict(Outcome(False, 'Choose system, light or dark appearance.'))
+        previous = self.settings.theme
+        self.settings.theme = theme
+        saved = self._save_settings('Appearance updated.')
+        if saved.ok:
+            self._refresh_start_pages()
+        else:
+            self.settings.theme = previous
+        return self._as_dict(saved)
 
     def set_online_suggestions(self, enabled: bool) -> dict:
         refusal = self._settings_refusal()

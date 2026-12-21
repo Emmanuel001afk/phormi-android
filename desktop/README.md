@@ -199,7 +199,7 @@ statement about the program.
 The Windows interface is designed for desktop use rather than copying the Android interface.
 The lists below distinguish implemented features from platform limitations and unfinished work.
 
-**Available on Windows.** Windows VPN profile controls; home search; back/forward/reload; tab groups with colour, task note,
+**Available on Windows.** Windows VPN profile controls; system, light and dark app appearance; home search; back/forward/reload; tab groups with colour, task note,
 membership, ordering and session restoration; a thumbnail tab overview; per-environment history;
 saved pages; find in page; print requests and Windows clipboard link copying; per-site desktop/mobile user-agent requests; and WebView2 downloads with
 progress, pause/resume, cancellation, opening, folder access and removal from the list. Downloads still use a native Save As dialog; removing a record does not delete its file.
