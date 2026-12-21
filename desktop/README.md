@@ -203,7 +203,7 @@ The lists below distinguish implemented features from platform limitations and u
 
 **Available on Windows.** Windows VPN profile controls; system, light and dark app appearance; home search; back/forward/reload; tab groups with colour, task note,
 membership, ordering and session restoration; a thumbnail tab overview; per-environment history;
-saved pages; find in page; print requests and Windows clipboard link copying; per-site desktop/mobile user-agent requests; and WebView2 downloads with
+saved pages; side-by-side split browsing; find in page; print requests and Windows clipboard link copying; per-site desktop/mobile user-agent requests; and WebView2 downloads with
 progress, pause/resume, cancellation, opening, folder access and removal from the list. Downloads still use a native Save As dialog; removing a record does not delete its file.
 Private download records stay in memory, but files the user downloads remain on disk.
 Completed downloads can be previewed in the tools panel: UTF-8 text/code (first 256 KB),
@@ -233,13 +233,19 @@ choosing mobile for a host changes the user agent, but does not emulate phone di
 or mobile client hints. Download pause/resume applies to live
 WebView2 operations; a download cannot be resumed after the browser process exits.
 
+To use split browsing, open two tabs in the same window, open **Tools → Tabs**, and choose
+**Split with this** on the other tab. Both pages remain live; the selected tab is on the left and
+is controlled by the shared address bar and toolbar. Select a tab in the tab strip to change which
+page the toolbar controls. **End split** leaves both tabs open. Split layout is temporary and is
+not restored on restart. The two pages use the same environment/profile; split does not combine
+separate environments or provide isolation between the pages beyond ordinary browser behavior.
+
 **Still incomplete.** This is not an exact APK replica. PDF page-position restoration and full
 mobile-device emulation are not implemented. Groups do not yet provide all Android group filters
 and gesture interactions. Quick Access uses
 pages the user saves, rather than ranking browsing history. Android's custom keyboard, mobile
 fullscreen rotation and embedded Android VPN service do not run in this Windows build. The APK's
-browser-task AI automation and reminders, split-screen browsing, browser/site lock and Security
-Center controls, the APK's full media/ZIP/code viewers and built-in PDF viewer, keyboard/sticker
+browser-task AI automation and reminders, browser/site lock and Security Center controls, the APK's full media/ZIP/code viewers and built-in PDF viewer, keyboard/sticker
 tools, and several mobile settings have not been ported. Download previews are a limited desktop
 alternative, not full-featured viewers. The Windows collections, page outline, and approximate saved
 scroll positions are desktop alternatives, not full ports of the APK's Capsule, Navigation Lens or
