@@ -22,15 +22,33 @@ class PhormiGhostStartupTest {
         context.startActivity(Intent(context, GhostActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    @Test fun realGhostProcessOpensAndCanBeClosedAndReopened() {
-        open()
-        assertTrue("Ghost should open without an app-not-responding dialog",
-            device.wait(Until.hasObject(By.desc("Close Ghost mode")), 45000))
+    private fun waitForOutcome(): Boolean {
+        val end = android.os.SystemClock.uptimeMillis() + 45000
+        while (android.os.SystemClock.uptimeMillis() < end) {
+            if (device.hasObject(By.desc("Close Ghost mode")) || device.hasObject(By.text("Ghost mode unavailable"))) return true
+            device.waitForIdle(200)
+            Thread.sleep(100)
+        }
+        return false
+    }
+
+    private fun waitForReadyOrSafeRefusal() {
+        assertTrue("Ghost should either open or explain why private profiles are unavailable",
+            waitForOutcome())
         assertFalse(device.hasObject(By.textContains("isn't responding")))
-        device.findObject(By.desc("Close Ghost mode")).click()
-        assertTrue(device.wait(Until.gone(By.desc("Close Ghost mode")), 10000))
+        if (device.hasObject(By.text("Ghost mode unavailable"))) {
+            assertTrue(device.hasObject(By.textContains("private profile support")))
+            device.findObject(By.text("Close")).click()
+        } else {
+            device.findObject(By.desc("Close Ghost mode")).click()
+            assertTrue(device.wait(Until.gone(By.desc("Close Ghost mode")), 10000))
+        }
+    }
+
+    @Test fun realGhostProcessStartsAndCanBeClosedAndReopened() {
         open()
-        assertTrue("Ghost should reopen", device.wait(Until.hasObject(By.desc("Close Ghost mode")), 45000))
-        device.findObject(By.desc("Close Ghost mode")).click()
+        waitForReadyOrSafeRefusal()
+        open()
+        waitForReadyOrSafeRefusal()
     }
 }

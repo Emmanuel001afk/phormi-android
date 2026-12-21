@@ -65,17 +65,8 @@ class GhostActivity : Activity() {
     private var pendingRestore: Bundle? = null
     private var startupComplete = false
 
-    /**
-     * How this session is kept apart from normal browsing, and therefore how it is forgotten.
-     *
-     * [PhormiGhostPolicy.ISOLATION_PROFILE] where WebView supports multi-profile: a named
-     * private profile inside this process's own data directory, deleted on exit. Otherwise
-     * [PhormiGhostPolicy.ISOLATION_DATA_DIRECTORY]: the data directory this process already
-     * runs in is itself the private part - it is not shared with the browser - so the session
-     * uses its default profile and the directory is erased instead. Multi-profile is a
-     * property of the installed WebView rather than of the device, and requiring it turned
-     * Ghost mode off on devices that could have had a perfectly private one.
-     */
+    // Only named private profiles are currently allowed. See finishStartup's fail-closed
+    // fallback: a running Chromium provider must not have its data directory deleted.
     private var isolation: String = PhormiGhostPolicy.ISOLATION_PROFILE
     private val pendingHttpWarnings = mutableSetOf<String>()
 
@@ -201,17 +192,12 @@ class GhostActivity : Activity() {
             }
             ghostProfileName = savedProfile
                 ?: PhormiGhostPolicy.newProfileName(java.util.UUID.randomUUID().toString())
-        } else if (savedInstanceState == null && !forgetPrivateStorage()) {
-            // A session that is continuing keeps its storage: erasing it mid-session would log
-            // the user out of the private window they are still in, and in this mode there is
-            // no profile name in the saved state to tell a continuation from a fresh start. A
-            // fresh session may not inherit what an earlier one left, because that is the one
-            // promise the label makes.
-            refuse(
-                "Ghost mode could not erase the private storage an earlier session left " +
-                    "behind, so it cannot promise this one starts clean. Nothing was erased " +
-                    "and normal browsing is unchanged."
-            )
+        } else {
+            // The previous fallback targeted app_webview/ghost, but Chromium actually uses
+            // app_webview_ghost. Deleting that real directory after provider startup is unsafe:
+            // it is locked and may contain live files. Refuse rather than reuse old private data.
+            refuse("Ghost mode requires a WebView version with private profile support. " +
+                "Update Android System WebView and try again. Normal browsing is unchanged.")
             return
         }
         buildUi()
@@ -234,36 +220,6 @@ class GhostActivity : Activity() {
         android.app.AlertDialog.Builder(this).setTitle("Ghost mode unavailable")
             .setMessage(reason)
             .setPositiveButton("Close") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
-    }
-
-    /**
-     * Erase the private data directory: the whole of this session's storage when there is no
-     * profile inside it to delete.
-     *
-     * Only the directory the policy names for this process's own suffix is touched, and only
-     * when the suffix was really set and the directory is really there. The default profile's
-     * cookies, storage and geolocation grants live in a different directory and are not this
-     * screen's to erase - that was the old fallback, and it destroyed the user's normal session
-     * to clean up a private one.
-     *
-     * @return true when nothing private is left on disk, including when there never was any.
-     */
-    private fun forgetPrivateStorage(): Boolean {
-        if (android.os.Build.VERSION.SDK_INT < PhormiGhostPolicy.MIN_SDK_FOR_ISOLATION) return false
-        // The suffix is write-only in the public API - WebView has a setter and no getter - so
-        // the name comes from the policy this process read when it set the suffix, and the proof
-        // that it was really set comes from the process that set it. Without both, the path would
-        // be a guess, and a guess is not a licence to delete a directory tree.
-        if (!PhormiRepairApplication.ghostStorageReady) return false
-        val path = PhormiGhostPolicy.privateDataDirectory(
-            applicationInfo.dataDir,
-            PhormiGhostPolicy.DATA_SUFFIX
-        ) ?: return false
-        val directory = java.io.File(path)
-        if (!directory.exists()) return true
-        if (!directory.isDirectory) return false
-        directory.deleteRecursively()
-        return !directory.exists()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -889,21 +845,13 @@ class GhostActivity : Activity() {
      * Forget this session's private storage, which is the whole of what it wrote.
      *
      * There is nothing to forget when Ghost never opened. A session that had a profile deletes
-     * it; one that did not erases the private data directory it was using, and says so if that
-     * fails rather than leaving the user to assume a private window cleaned up after itself.
+     * it. Without profile support Ghost refuses to start, rather than deleting live WebView
+     * files or inheriting an earlier session's private storage.
      */
     private fun forgetSession() {
         val name = ghostProfileName
         ghostProfileName = null
         if (name != null) runCatching { ProfileStore.getInstance().deleteProfile(name) }
-        if (isolation == PhormiGhostPolicy.ISOLATION_DATA_DIRECTORY && !forgetPrivateStorage()) {
-            Toast.makeText(
-                applicationContext,
-                "Ghost mode could not erase its private storage. The next Ghost session erases " +
-                    "it before it opens.",
-                Toast.LENGTH_LONG
-            ).show()
-        }
     }
 
     private fun closeFullscreen() {

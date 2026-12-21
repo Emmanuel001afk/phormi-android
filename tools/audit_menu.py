@@ -296,59 +296,15 @@ elif "CookieManager" in teardown:
         "GhostActivity must not fall back to erasing the default profile when it has no "
         "private one: that destroyed the user's normal session to clean up a private one"
     )
-else:
-    if "ISOLATION_DATA_DIRECTORY" not in teardown or "forgetPrivateStorage()" not in teardown:
-        errors.append(
-            "a session without a private profile must erase the private data directory "
-            "instead, or it hands the next session its cookies and logins"
-        )
-forget = block(ghost_code, "private fun forgetPrivateStorage()")
-if not forget:
-    errors.append("GhostActivity must erase its private data directory in forgetPrivateStorage()")
-else:
-    if "PhormiGhostPolicy.privateDataDirectory(" not in forget:
-        errors.append("the directory to erase must come from the policy, which refuses a foreign suffix")
-    if "deleteRecursively()" not in forget:
-        errors.append("forgetPrivateStorage must actually erase the directory it was given")
-    if "MIN_SDK_FOR_ISOLATION" not in forget:
-        errors.append("forgetPrivateStorage must not ask for the suffix below the API level that has one")
-    if "PhormiRepairApplication.ghostStorageReady" not in forget:
-        errors.append(
-            "forgetPrivateStorage must check the suffix was really set before it deletes a "
-            "directory tree: WebView has a setter and no getter, so the path is otherwise a guess"
-        )
-    if "PhormiGhostPolicy.DATA_SUFFIX" not in forget:
-        errors.append("forgetPrivateStorage must name the directory through the policy's own suffix")
-# A fresh session may not inherit the last one's storage; a restored one may not lose it.
+# Never delete Chromium's directory while its provider may have live files and a lock.
+if "deleteRecursively()" in ghost_code:
+    errors.append("GhostActivity must not delete a live Chromium data directory")
 startup = block(ghost_code, "private fun finishStartup()")
 if startup:
     if "PhormiGhostPolicy.isolation(" not in startup:
         errors.append("GhostActivity must decide how it is isolated before it opens a tab")
-    erased = startup.find("!forgetPrivateStorage()")
-    # Not `savedProfile == null`: in data-directory mode there is no profile name to save, so
-    # a continuation would look like a fresh start and lose the session it is restoring.
-    clean = startup.find("savedInstanceState == null")
-    if erased < 0 or clean < 0:
-        errors.append(
-            "GhostActivity must erase a private directory left by an earlier session before "
-            "opening a fresh one, and must not erase a session it is restoring"
-        )
-    elif clean > erased:
-        errors.append(
-            "the check that this is a fresh session must guard the erase: written the other "
-            "way round it reads as though restoring a session were the special case"
-        )
-    else:
-        # Which refusal, and where: the branch that found a directory it could not erase has
-        # to be the one that stops Ghost opening. "refuse(" appears in onCreate for the first
-        # gate too, so its presence alone proves nothing about this one.
-        after = startup[erased:erased + 400]
-        if "refuse(" not in after:
-            errors.append(
-                "a private directory that cannot be erased must stop Ghost opening, not be "
-                "logged and carried on with: the session would start inside the last one's "
-                "cookies and logins"
-            )
+    if 'private profile support' not in startup or 'refuse(' not in startup:
+        errors.append("GhostActivity must refuse unsupported profile isolation before opening a tab")
 
 # A private decision stays private: no permanent HTTP exception, no remembered location.
 if re.search(r"putStringSet\(\s*PhormiNetworkPolicy\.KEY_CLEARTEXT_HOSTS", ghost_code):
@@ -772,8 +728,8 @@ if errors:
     sys.exit(1)
 
 print(
-    "PHORMI MENU AND GHOST AUDIT: PASS (Ghost mode opens only when it can be private, erases "
-    "only what it owns, opens the windows a page asks for and searches with the engine the user "
+    "PHORMI MENU AND GHOST AUDIT: PASS (Ghost mode requires named private profiles and does not "
+    "delete a live Chromium directory, opens windows a page asks for and searches with the engine the user "
     "chose; both menus share one verdict on what needs a page, one sentence for why it cannot "
     "act, and every action they emit is handled)"
 )
