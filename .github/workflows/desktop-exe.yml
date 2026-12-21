@@ -86,6 +86,18 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r desktop/requirements.txt
+      - name: Exercise the Windows WebView2 shell
+        timeout-minutes: 5
+        env:
+          PHORMI_NO_DIALOG: '1'
+          PYTHONIOENCODING: utf-8
+        run: python desktop/integration/bounded_check.py
+      - name: Exercise the private WebView2 lifecycle
+        timeout-minutes: 3
+        env:
+          PHORMI_NO_DIALOG: '1'
+          PYTHONIOENCODING: utf-8
+        run: python desktop/integration/bounded_check.py windows_private_check.py
       - name: Audit the desktop build
         run: python tools/audit_desktop_exe.py
       - name: Report the WebView2 runtime the runner has

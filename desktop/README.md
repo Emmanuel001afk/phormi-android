@@ -202,8 +202,8 @@ might not work on a desktop. Every one of them is buildable on WebView2; they ar
 
 **Available on Windows.** Home search; back/forward/reload; tab groups with colour, task note,
 membership, ordering and session restoration; a thumbnail tab overview; per-environment history;
-saved pages; find in page; and WebView2 downloads with progress, pause/resume, cancellation,
-opening, folder access and removal from the list. Downloads still use a native Save As dialog; removing a record does not delete its file.
+saved pages; find in page; per-site desktop/mobile user-agent requests; and WebView2 downloads with
+progress, pause/resume, cancellation, opening, folder access and removal from the list. Downloads still use a native Save As dialog; removing a record does not delete its file.
 Private download records stay in memory, but files the user downloads remain on disk.
 
 The address bar suggests saved pages and history. Online suggestions are **off by default**, use
@@ -216,11 +216,13 @@ Translation, after confirmation, sends the current page address (including query
 Google Translate in a new tab; it can only work for pages accessible to that service.
 
 The tab overview captures visible WebView2 tabs in memory only, keeping at most 24 previews.
-An unvisited or uncapturable tab shows a title placeholder. Download pause/resume applies to live
+An unvisited or uncapturable tab shows a title placeholder. Windows defaults to desktop requests;
+choosing mobile for a host changes the user agent, but does not emulate phone dimensions, touch,
+or mobile client hints. Download pause/resume applies to live
 WebView2 operations; a download cannot be resumed after the browser process exits.
 
-**Still incomplete.** This is not an exact APK replica. Per-site mobile/desktop mode and PDF
-page-position restoration are not implemented. Groups do not yet provide all Android group filters
+**Still incomplete.** This is not an exact APK replica. PDF page-position restoration and full
+mobile-device emulation are not implemented. Groups do not yet provide all Android group filters
 and gesture interactions. Quick Access uses
 pages the user saves, rather than ranking browsing history. Android's custom keyboard, mobile
 fullscreen rotation and embedded Android VPN service do not run in this Windows build; there is
