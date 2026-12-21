@@ -42,6 +42,17 @@ internal object PhormiTabOverviewClose {
             if (active == id) active = live.getOrNull(index) ?: live.lastOrNull()
         }
         val keep = live.toSet()
+        // Like the live browser, keep one fresh tab after the last close. Without it a
+        // recreated browser would create a blank tab and then a second one when the user
+        // presses + New tab in the overview.
+        val replacementId = if (live.isEmpty() && ids.length() > 0) {
+            val maxId = (0 until ids.length()).maxOf { ids.optInt(it, 0) }
+            if (maxId < Int.MAX_VALUE) maxId + 1 else 1
+        } else null
+        if (replacementId != null) {
+            live.add(replacementId)
+            active = replacementId
+        }
         val keys = mapOf(
             "tab_urls" to "about:blank", "tab_ids" to 0,
             "tab_titles" to "New tab", "tab_profiles" to "Default",
@@ -61,11 +72,19 @@ internal object PhormiTabOverviewClose {
                     output.put(if (value == null || value == JSONObject.NULL) defaultValue else value)
                 }
             }
+            if (replacementId != null) {
+                output.put(when (key) {
+                    "tab_ids" -> replacementId
+                    "tab_last_used", "tab_created_at" -> System.currentTimeMillis()
+                    else -> defaultValue
+                })
+            }
             edit.putString(key, output.toString())
         }
         edit.putInt("active_index", live.indexOf(active).coerceAtLeast(0))
         if (!edit.commit()) return@runCatching false
-        TabGroupManager(context).prune(live)
+        // A fresh replacement must never inherit membership in a stale group.
+        TabGroupManager(context).prune(if (replacementId != null) emptyList() else live)
         true
     }.getOrDefault(false)
 }

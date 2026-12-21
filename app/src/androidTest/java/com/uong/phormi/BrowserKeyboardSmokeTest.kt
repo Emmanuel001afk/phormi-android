@@ -172,8 +172,10 @@ class BrowserKeyboardSmokeTest {
             clickResource("btn_close_selected")
             clickResource("button1", "android")
             scenario.onActivity { assertFalse("Bulk close must stay in the overview", it.isFinishing) }
-            assertEquals(0, org.json.JSONArray(context.getSharedPreferences("phormi_tabs", Context.MODE_PRIVATE)
-                .getString("tab_ids", "[]")).length())
+            val ids = org.json.JSONArray(context.getSharedPreferences("phormi_tabs", Context.MODE_PRIVATE)
+                .getString("tab_ids", "[]"))
+            assertEquals(1, ids.length())
+            assertFalse(ids.getInt(0) in listOf(11, 12))
         }
     }
     @Test fun tabGroupingControlIsActuallyAttached() {

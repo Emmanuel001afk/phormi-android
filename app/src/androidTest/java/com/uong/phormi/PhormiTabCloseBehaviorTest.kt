@@ -144,10 +144,11 @@ class PhormiTabCloseBehaviorTest {
             .let { a -> (0 until a.length()).map(a::getString) })
         assertEquals(listOf(13), TabGroupManager(context).groupForId(group.id)!!.tabIds)
         assertTrue(PhormiTabOverviewClose.close(context, listOf(11, 13)))
-        assertTrue(savedIds().isEmpty())
+        assertEquals(1, savedIds().size)
+        assertFalse(savedIds().any { it == 11 || it == 13 })
         assertNull(TabGroupManager(context).groupForId(group.id))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { assertEquals("A fresh tab is made after restoring an empty snapshot", 1, it.tabMemoryDiagnostics().getInt("total")) }
+            scenario.onActivity { assertEquals("A fresh tab is retained after closing the last snapshot tab", 1, it.tabMemoryDiagnostics().getInt("total")) }
         }
     }
 }
