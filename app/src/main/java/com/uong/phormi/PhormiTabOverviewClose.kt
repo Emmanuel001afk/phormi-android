@@ -46,8 +46,17 @@ internal object PhormiTabOverviewClose {
         // recreated browser would create a blank tab and then a second one when the user
         // presses + New tab in the overview.
         val replacementId = if (live.isEmpty() && ids.length() > 0) {
-            val maxId = (0 until ids.length()).maxOf { ids.optInt(it, 0) }
-            if (maxId < Int.MAX_VALUE) maxId + 1 else 1
+            // Do not reuse a stale group member's ID: that would make the blank tab
+            // appear in a group it was never assigned to.
+            val reserved = (0 until ids.length()).map { ids.optInt(it, 0) }.toSet() +
+                TabGroupManager(context).list().flatMap { it.tabIds }
+            val maxId = reserved.maxOrNull() ?: 0
+            if (maxId < Int.MAX_VALUE) maxId + 1 else {
+                var candidate = 1
+                while (candidate in reserved && candidate < Int.MAX_VALUE) candidate++
+                if (candidate in reserved) return@runCatching false
+                candidate
+            }
         } else null
         if (replacementId != null) {
             live.add(replacementId)
@@ -83,8 +92,9 @@ internal object PhormiTabOverviewClose {
         }
         edit.putInt("active_index", live.indexOf(active).coerceAtLeast(0))
         if (!edit.commit()) return@runCatching false
-        // A fresh replacement must never inherit membership in a stale group.
-        TabGroupManager(context).prune(if (replacementId != null) emptyList() else live)
+        // The fresh ID does not collide with any group; the nonempty live list lets
+        // prune retire groups whose last member was closed.
+        TabGroupManager(context).prune(live)
         true
     }.getOrDefault(false)
 }
