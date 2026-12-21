@@ -44,6 +44,8 @@ class Settings:
     #: The start page's Quick Access tiles. The user's own pages, not a list shipped with the app:
     #: a start page that opens with somebody else's favourites is a start page about them.
     quick_access: tuple[str, ...] = ()
+    #: Off until the user explicitly permits sending typed queries to their search provider.
+    online_suggestions: bool = False
 
     def engine(self) -> str:
         """The engine a typed query goes to, defaulting the way the phone defaults."""
@@ -93,6 +95,7 @@ def read(base_dir: Optional[str]) -> Settings:
         search_engine=engine if isinstance(engine, str) else None,
         quick_access=(tuple(item for item in kept if isinstance(item, str) and policy.incoming_url(item))
                       if isinstance(kept, list) else ()),
+        online_suggestions=raw.get("online_suggestions") is True,
     )
 
 
@@ -113,6 +116,7 @@ def write(base_dir: Optional[str], settings: Settings, private: bool = False) ->
                     "new_tabs": settings.new_tabs,
                     "search_engine": settings.search_engine,
                     "quick_access": list(settings.quick_access),
+                    "online_suggestions": settings.online_suggestions,
                 },
                 ensure_ascii=False,
                 indent=2,

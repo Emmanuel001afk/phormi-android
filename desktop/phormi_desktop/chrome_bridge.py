@@ -31,6 +31,8 @@ class ChromeBridge:
     def environment_window(self, name: str): return self._browser.environment_window(name)
     def standing_environment(self, name: Optional[str]): return self._browser.standing_environment(name)
     def search_engine_choice(self, name: Optional[str]): return self._browser.search_engine_choice(name)
+    def set_online_suggestions(self, enabled: bool): return self._browser.set_online_suggestions(enabled)
+    def online_suggestions(self, query: str): return self._browser.online_suggestions(query)
     def delete_selected_environment(self, name: str): return self._browser.delete_selected_environment(name)
     def remove_saved_page(self, url: str): return self._browser.remove_saved_page(url)
     def clear_history(self): return self._browser.clear_history()

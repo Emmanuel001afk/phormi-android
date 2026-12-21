@@ -121,6 +121,12 @@ def main() -> int:
                 assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Research')")
                 assert 'undefined' == first.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.create_group)")
                 print('DIAGNOSTIC group bridge and UI checked', flush=True)
+                toolbar.evaluate_js("state.quickAccess = ['https://saved.example/article']; var f = document.getElementById('address'); f.focus(); f.value = 'saved'; f.dispatchEvent(new Event('input', {bubbles:true})); true")
+                assert toolbar.evaluate_js("document.body.classList.contains('suggesting')"), 'suggestion popup did not open'
+                assert toolbar.evaluate_js("document.querySelector('#suggestions .suggestion').textContent.includes('saved.example')"), 'saved-page suggestion missing'
+                toolbar.evaluate_js("document.getElementById('address').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true})); true")
+                assert not toolbar.evaluate_js("document.body.classList.contains('suggesting')"), 'Escape did not close suggestions'
+                print('DIAGNOSTIC local suggestions checked', flush=True)
                 app.panel(True)
                 def check_panel() -> None:
                     assert shell.panel and shell.chrome.Height > first.window.native.Top

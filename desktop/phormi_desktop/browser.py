@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional, Protocol, Sequence
 
-from . import history as history_module, layout, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, tab_groups
+from . import history as history_module, layout, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -781,6 +781,7 @@ class Browser:
             "newTabs": self.standing_choice,
             "searchEngine": self.search_engine,
             "searchEngines": policy.offered_names(),
+            "onlineSuggestions": self.settings.online_suggestions and not self.session.ghost,
             "panelOpen": self.panel_open,
             "maximized": self.maximized,
             "quickAccess": list(self.settings.quick_access),
@@ -920,6 +921,26 @@ class Browser:
             "action": plan.action,
         }
         return payload
+
+    def set_online_suggestions(self, enabled: bool) -> dict:
+        refusal = self._settings_refusal()
+        if refusal:
+            return self._as_dict(Outcome(False, refusal))
+        if type(enabled) is not bool:
+            return self._as_dict(Outcome(False, "Choose whether online suggestions are enabled."))
+        self.settings.online_suggestions = enabled
+        return self._as_dict(self._save_settings(
+            "Online suggestions enabled: typed searches may be sent to your search provider."
+            if enabled else "Online suggestions turned off."))
+
+    def online_suggestions(self, query: str) -> dict:
+        provider = self.search_engine
+        if self.session.ghost or not self.settings.online_suggestions or not isinstance(query, str):
+            return {"query": "", "provider": provider, "items": []}
+        items = suggestions.fetch(provider, query)
+        if not self.settings.online_suggestions or self.search_engine != provider:
+            items = []
+        return {"query": query, "provider": provider, "items": items}
 
     def clear_history(self) -> dict:
         if self.history is None:

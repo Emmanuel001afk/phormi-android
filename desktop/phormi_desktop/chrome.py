@@ -128,8 +128,16 @@ button.ctl.primary:hover { background: #2A49C4; }
   background: var(--surface-soft); min-height: 30px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap;
 }
+#message.bad, #message.good { position: fixed; z-index: 20; top: 2px; right: 110px;
+  max-width: 48%; border: 1px solid var(--border); border-radius: 7px; pointer-events: none; }
 #message.bad { color: var(--danger); background: #FBE9E7; }
 #message.good { color: var(--success); background: #E8F5EE; }
+#suggestions { display: none; max-height: 380px; overflow-y: auto; padding: 8px; background: var(--surface); }
+body.suggesting #suggestions { display: block; }
+.suggestion { width: 100%; text-align: left; border: 0; border-radius: 7px; padding: 8px 10px;
+  display: block; background: transparent; color: var(--text); cursor: pointer; }
+.suggestion:hover, .suggestion.selected { background: var(--accent-soft); }
+.suggestion small { display: block; color: var(--secondary); overflow-wrap: anywhere; }
 #panel { display: none; height: 420px; overflow-y: auto; padding: 12px; background: var(--surface);
   border-bottom: 1px solid var(--border); }
 body.panel-open #panel { display: block; }
@@ -168,6 +176,18 @@ _JS = r"""
 'use strict';
 var state = { tabs: [], environments: [], notices: [], environment: 'Default' };
 var panelOpen = false;
+var suggestionOpen = false;
+var suggestionToken = 0;
+var suggestionTimer = null;
+var suggestionRows = [];
+var suggestionIndex = -1;
+var resizePromise = Promise.resolve();
+var messageTimer = null;
+
+function resizePanel(opened) {
+  if (!api()) { return; }
+  resizePromise = resizePromise.catch(function () {}).then(function () { return api().panel(opened); });
+}
 
 function api() { return window.pywebview && window.pywebview.api; }
 function el(id) { return document.getElementById(id); }
@@ -183,6 +203,8 @@ function say(message, ok) {
   var node = el('message');
   node.textContent = message || '';
   node.className = message ? (ok ? 'good' : 'bad') : '';
+  if (messageTimer) { clearTimeout(messageTimer); }
+  if (message) { messageTimer = setTimeout(function () { node.textContent = ''; node.className = ''; }, 5000); }
 }
 
 function button(label, onClick) {
@@ -433,6 +455,7 @@ function renderPanel() {
   });
 
   panel.appendChild(searchRow());
+  panel.appendChild(suggestionSettingsRow());
   panel.appendChild(text('h2', 'Saved pages'));
   if (!(state.quickAccess || []).length) {
     panel.appendChild(text('p', 'Use the star to save the current page.', 'lede'));
@@ -507,6 +530,111 @@ function renderPanel() {
   panel.appendChild(facts);
 }
 
+function suggestionSettingsRow() {
+  var row = document.createElement('div');
+  row.className = 'row';
+  var description = document.createElement('div');
+  description.className = 'grow';
+  description.appendChild(text('strong', 'Online search suggestions'));
+  description.appendChild(text('small', state.ghost
+    ? 'Disabled in private windows. No private typing is sent for suggestions.'
+    : 'When enabled, search-like text you type is sent to the selected search provider. Off by default.'));
+  row.appendChild(description);
+  if (!state.ghost) {
+    row.appendChild(button(state.onlineSuggestions ? 'Turn off' : 'Turn on', function () {
+      if (!state.onlineSuggestions && !window.confirm('Send search-like text you type to ' + state.searchEngine + ' for suggestions?')) { return; }
+      call('set_online_suggestions', !state.onlineSuggestions);
+    }));
+  }
+  return row;
+}
+
+function hideSuggestions(skipResize) {
+  suggestionToken++;
+  if (suggestionTimer) { clearTimeout(suggestionTimer); suggestionTimer = null; }
+  if (!suggestionOpen) { return; }
+  suggestionOpen = false;
+  suggestionRows = [];
+  suggestionIndex = -1;
+  document.body.classList.remove('suggesting');
+  el('address').setAttribute('aria-expanded', 'false');
+  if (!skipResize) { resizePanel(panelOpen); }
+}
+
+function chooseSuggestion(row) {
+  if (!row) { return; }
+  var field = el('address');
+  field.value = row.value;
+  hideSuggestions(false);
+  field.blur();
+  go();
+}
+
+function paintSuggestions(rows, disclosure) {
+  var box = el('suggestions');
+  clear(box);
+  suggestionRows = rows;
+  suggestionIndex = -1;
+  if (!rows.length && !disclosure) { hideSuggestions(false); return; }
+  if (disclosure) { box.appendChild(text('p', disclosure, 'lede')); }
+  rows.forEach(function (row, index) {
+    var node = document.createElement('button');
+    node.className = 'suggestion';
+    node.setAttribute('role', 'option');
+    node.appendChild(text('strong', row.value));
+    node.appendChild(text('small', row.detail));
+    node.addEventListener('mousedown', function (event) { event.preventDefault(); });
+    node.addEventListener('click', function () { chooseSuggestion(suggestionRows[index]); });
+    box.appendChild(node);
+  });
+  if (panelOpen) { panelOpen = false; document.body.classList.remove('panel-open'); }
+  var needsResize = !suggestionOpen;
+  suggestionOpen = true;
+  document.body.classList.add('suggesting');
+  el('address').setAttribute('aria-expanded', 'true');
+  if (needsResize) { resizePanel(true); }
+}
+
+function updateSuggestions() {
+  var query = el('address').value.trim();
+  suggestionToken++;
+  var token = suggestionToken;
+  if (suggestionTimer) { clearTimeout(suggestionTimer); suggestionTimer = null; }
+  if (!query) { hideSuggestions(false); return; }
+  var seen = {};
+  var local = [];
+  function addLocal(url, detail) {
+    var key = String(url).toLowerCase();
+    if (key.indexOf(query.toLowerCase()) < 0 || seen[key]) { return; }
+    seen[key] = true;
+    local.push({value: url, detail: detail});
+  }
+  (state.quickAccess || []).forEach(function (url) { addLocal(url, 'Saved page'); });
+  (state.history || []).forEach(function (url) { addLocal(url, 'History'); });
+  var allowed = state.onlineSuggestions && !state.ghost && query.length >= 2 && query.length <= 100
+    && query.toLowerCase() !== 'localhost' && !/[.\/:@\\?#\x00-\x1f\x7f]/.test(query)
+    && ['Google', 'Bing', 'DuckDuckGo', 'YouTube'].indexOf(state.searchEngine) >= 0;
+  var disclosure = allowed ? 'Online suggestions: typing is sent to ' + state.searchEngine + '.' : '';
+  paintSuggestions(local.slice(0, allowed ? 4 : 8), disclosure);
+  if (!allowed || !api()) { return; }
+  suggestionTimer = setTimeout(function () {
+    api().online_suggestions(query).then(function (response) {
+      if (token !== suggestionToken || document.activeElement !== el('address') || !state.onlineSuggestions
+          || !response || response.query !== query || response.provider !== state.searchEngine) { return; }
+      var rows = local.slice(0, 4);
+      var phrases = {};
+      (response.items || []).forEach(function (value) {
+        var key = String(value).toLowerCase();
+        if (rows.length < 8 && !phrases[key]) {
+          phrases[key] = true;
+          rows.push({value: value, detail: 'Search suggestion · ' + response.provider});
+        }
+      });
+      paintSuggestions(rows, disclosure);
+    }).catch(function () { /* Local suggestions still work when the provider cannot be reached. */ });
+  }, 350);
+}
+
 function paint() {
   document.body.classList.toggle('ghost', !!state.ghost);
   var badge = el('badge');
@@ -530,9 +658,10 @@ function refresh() {
 }
 
 function togglePanel(force) {
+  hideSuggestions(true);
   panelOpen = force === undefined ? !panelOpen : !!force;
   document.body.classList.toggle('panel-open', panelOpen);
-  if (api()) { api().panel(panelOpen); }
+  resizePanel(panelOpen);
 }
 
 function go() {
@@ -565,10 +694,26 @@ function boot() {
   el('maximize').addEventListener('click', function () { call('window_maximize'); });
   el('quit').addEventListener('click', function () { call('quit_browser'); });
   var field = el('address');
+  field.addEventListener('input', updateSuggestions);
   field.addEventListener('keydown', function (event) {
-    if (event.key === 'Enter') { event.preventDefault(); go(); }
+    if (suggestionOpen && (event.key === 'ArrowDown' || event.key === 'ArrowUp') && suggestionRows.length) {
+      event.preventDefault();
+      suggestionIndex = (suggestionIndex + (event.key === 'ArrowDown' ? 1 : -1) + suggestionRows.length) % suggestionRows.length;
+      Array.prototype.forEach.call(el('suggestions').querySelectorAll('.suggestion'), function (node, index) {
+        node.classList.toggle('selected', index === suggestionIndex);
+      });
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (suggestionOpen && suggestionIndex >= 0) { chooseSuggestion(suggestionRows[suggestionIndex]); }
+      else { hideSuggestions(false); field.blur(); go(); }
+    }
   });
   field.addEventListener('focus', function () { field.select(); });
+  field.addEventListener('blur', function () { setTimeout(function () {
+    if (document.activeElement !== field) { hideSuggestions(false); }
+  }, 100); });
   document.addEventListener('keydown', function (event) {
     var key = (event.key || '').toLowerCase();
     var mod = event.ctrlKey || event.metaKey;
@@ -614,7 +759,7 @@ __CSS__
   <button id="forward" class="ctl" title="Forward">&#8594;</button>
   <button id="reload" class="ctl" title="Reload">&#8635;</button>
   <button id="home" class="ctl" title="Start page">&#8962;</button>
-  <input id="address" type="text" spellcheck="false" autocomplete="off"
+  <input id="address" type="text" spellcheck="false" autocomplete="off" aria-controls="suggestions" aria-expanded="false" aria-autocomplete="list"
          placeholder="Type an address, then press Enter">
   <button id="go" class="ctl primary" title="Go">Go</button>
   <button id="find" class="ctl" title="Find in page">Find</button>
@@ -628,6 +773,7 @@ __CSS__
   </span>
 </div>
 <div id="message"></div>
+<div id="suggestions" role="listbox"></div>
 <div id="panel"></div>
 <script>window.__PHORMI_BOOTSTRAP__ = __BOOTSTRAP__;</script>
 <script>
