@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import threading
 from typing import Any, Callable, Optional, Sequence
 
@@ -80,6 +81,11 @@ class PyWebViewBackend:
         self._webview = module
         self._managed: dict[int, _Managed] = {}
         self._lock = threading.Lock()
+        self._shell = None
+        if sys.platform == "win32" and session.renderer == "edgechromium":
+            from .windows_shell import WindowsShell
+            self._shell = WindowsShell()
+        self._control: Optional[_Managed] = None
 
     # --- import ---------------------------------------------------------------------
     @property
@@ -135,6 +141,13 @@ class PyWebViewBackend:
         managed.html_loading = html is not None and js_api is None
         with self._lock:
             self._managed[id(window)] = managed
+        if js_api is not None:
+            self._control = managed
+        if self._shell:
+            if js_api is not None:
+                window.events.shown += lambda: self._shell.attach_chrome(window)
+            else:
+                window.events.shown += lambda: self._shell.attach_page(window)
         window.events.shown += managed.flush
         window.events.loaded += lambda: setattr(managed, "html_loading", False)
         window.events.closed += lambda: self._mark_closed(window)
@@ -173,17 +186,27 @@ class PyWebViewBackend:
     def minimize(self, handle: Any) -> None:
         managed = self._managed_for(handle)
         if managed:
-            managed.act(managed.window.minimize)
+            if self._shell and self._control:
+                if managed is self._control:
+                    managed.act(managed.window.minimize)
+            else:
+                managed.act(managed.window.minimize)
 
     def maximize(self, handle: Any) -> None:
         managed = self._managed_for(handle)
         if managed:
-            managed.act(managed.window.maximize)
+            if self._shell and self._control:
+                self._control.act(self._control.window.maximize)
+            else:
+                managed.act(managed.window.maximize)
 
     def restore(self, handle: Any) -> None:
         managed = self._managed_for(handle)
         if managed:
-            managed.act(managed.window.restore)
+            if self._shell and self._control:
+                self._control.act(self._control.window.restore)
+            else:
+                managed.act(managed.window.restore)
 
     def current_url(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)
@@ -220,8 +243,12 @@ class PyWebViewBackend:
             return
 
         def apply() -> None:
-            managed.window.move(rect.x, rect.y)
-            managed.window.resize(rect.width, rect.height)
+            if self._shell:
+                if managed is self._control:
+                    self._shell.set_panel(rect.height > layout.CHROME_HEIGHT)
+            else:
+                managed.window.move(rect.x, rect.y)
+                managed.window.resize(rect.width, rect.height)
 
         managed.act(apply)
 
@@ -237,6 +264,9 @@ class PyWebViewBackend:
             return
 
         def apply() -> None:
+            if self._shell and managed is not self._control:
+                self._shell.visibility(managed.window, True, focus=True)
+                return
             managed.window.show()
             try:
                 managed.window.evaluate_js("window.focus()")
@@ -248,12 +278,18 @@ class PyWebViewBackend:
     def hide(self, handle: Any) -> None:
         managed = self._managed_for(handle)
         if managed:
-            managed.act(managed.window.hide)
+            if self._shell and managed is not self._control:
+                managed.act(lambda: self._shell.visibility(managed.window, False))
+            else:
+                managed.act(managed.window.hide)
 
     def show(self, handle: Any) -> None:
         managed = self._managed_for(handle)
         if managed:
-            managed.act(managed.window.show)
+            if self._shell and managed is not self._control:
+                managed.act(lambda: self._shell.visibility(managed.window, True))
+            else:
+                managed.act(managed.window.show)
 
     def destroy(self, handle: Any) -> None:
         managed = self._managed_for(handle)

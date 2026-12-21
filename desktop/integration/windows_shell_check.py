@@ -1,0 +1,90 @@
+"""Exercise actual pywebview/WinForms/WebView2 windows on a Windows CI desktop.
+
+This is deliberately a separate process: pywebview has one GUI loop and one storage profile per
+process. Assertions run on a worker thread; native control inspection is marshalled to WinForms.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import threading
+import traceback
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from phormi_desktop import browser, session
+from phormi_desktop.backend_pywebview import PyWebViewBackend
+
+
+def main() -> int:
+    failures: list[str] = []
+    with tempfile.TemporaryDirectory(prefix='phormi-shell-check-') as folder:
+        config = session.parse_args([session.BASE_DIR_FLAG, folder], renderer='edgechromium')
+        backend = PyWebViewBackend(config)
+        if backend.renderer() != 'edgechromium':
+            raise RuntimeError('WebView2 is not available on this Windows runner')
+        app = browser.Browser(backend, config)
+        assert app.start().ok
+        shell = backend._shell
+        assert shell is not None
+
+        def verify() -> None:
+            try:
+                assert shell.ready.wait(30), 'shell did not become ready'
+                assert shell.error is None, f'shell failed: {shell.error!r}'
+                first = app.tabs[0].handle
+                assert first.ready.wait(30), 'first page did not become ready'
+                assert first.window.events.loaded.wait(30), 'first page did not load'
+                def inspect() -> None:
+                    assert not shell.form.TopMost
+                    assert first.window.native.Parent == shell.form
+                    assert not first.window.native.TopLevel
+                    assert first.window.native.Visible
+                    assert shell.chrome.Bounds.Bottom <= first.window.native.Bounds.Top
+                    assert not first.window.native.ShowInTaskbar
+                    before = first.window.native.Width
+                    shell.form.Width = max(600, shell.form.Width - 100)
+                    assert first.window.native.Width != before, 'page did not resize with shell'
+                shell._invoke(inspect)
+                assert 'undefined' == first.window.evaluate_js(
+                    "typeof (window.pywebview && window.pywebview.api && window.pywebview.api.delete_selected_environment)"
+                ), 'untrusted page has privileged bridge'
+                app.panel(True)
+                def check_panel() -> None:
+                    assert shell.panel and shell.chrome.Height > first.window.native.Top
+                shell._invoke(check_panel)
+                app.panel(False)
+                assert app.open_tab().ok
+                second = app.tabs[-1].handle
+                assert second.ready.wait(30), 'second page did not become ready'
+                def check_tabs() -> None:
+                    assert second.window.native.Parent == shell.form
+                    assert second.window.native.Visible
+                    assert not first.window.native.Visible
+                shell._invoke(check_tabs)
+                app.activate(app.tabs[0].tab_id)
+                def check_switch() -> None:
+                    assert first.window.native.Visible and not second.window.native.Visible
+                shell._invoke(check_switch)
+                assert app.close_tab(app.tabs[1].tab_id).ok
+                assert len(app.tabs) == 1
+                print('::notice::WinForms shell: one parent, resized page, panel, tab switching, and bridge isolation passed', flush=True)
+            except BaseException:
+                error = traceback.format_exc()
+                failures.append(error)
+                print('::error::' + error.replace('%', '%25').replace('\n', '%0A').replace('\r', '%0D'), flush=True)
+            finally:
+                try:
+                    app.shutdown()
+                    backend.quit()
+                except Exception:
+                    failures.append(traceback.format_exc())
+
+        private, path = session.webview_storage(config)
+        backend.webview.start(func=verify, private_mode=private, storage_path=path)
+    return 1 if failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
