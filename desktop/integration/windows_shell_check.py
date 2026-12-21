@@ -318,7 +318,7 @@ def main() -> int:
                 assert second.window.events.loaded.wait(30), 'second WebView2 did not load'
                 assert second.window.evaluate_js('document.title') == 'Phormi', 'second page is not usable'
                 # Choose the first tab in the real toolbar and inspect both native child forms.
-                toolbar.evaluate_js("togglePanel(true); refresh(); true")
+                toolbar.evaluate_js("vpnView = false; panelSection = 'tabs'; togglePanel(true); refresh(); true")
                 end = time.monotonic() + 10
                 while not toolbar.evaluate_js("!!Array.from(document.querySelectorAll('#tab-overview button')).find(b => b.textContent === 'Split with this')") and time.monotonic() < end:
                     time.sleep(0.1)
