@@ -73,12 +73,15 @@ def main() -> int:
                 assert 'undefined' == first.window.evaluate_js(
                     "typeof (window.pywebview && window.pywebview.api && window.pywebview.api.delete_selected_environment)"
                 ), 'untrusted page has privileged bridge'
+                print('DIAGNOSTIC bridge isolation checked', flush=True)
                 app.panel(True)
                 def check_panel() -> None:
                     assert shell.panel and shell.chrome.Height > first.window.native.Top
                 shell._invoke(check_panel)
                 app.panel(False)
+                print('DIAGNOSTIC panel checked, opening another tab', flush=True)
                 assert app.open_tab().ok
+                print('DIAGNOSTIC open_tab returned', flush=True)
                 second = app.tabs[-1].handle
                 assert second.ready.wait(30), 'second page did not become ready'
                 def check_tabs() -> None:

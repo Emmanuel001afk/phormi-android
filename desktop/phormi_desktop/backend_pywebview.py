@@ -54,16 +54,22 @@ class _Managed:
         self.ready = threading.Event()
         self.closed = False
         self.html_loading = False
+        self._pending_lock = threading.Lock()
+        self._shown_lock = threading.Lock()
+        self._shown_started = False
 
     def act(self, operation: Callable[[], None]) -> None:
-        if self.ready.is_set():
+        with self._pending_lock:
+            ready = self.ready.is_set()
+            if not ready:
+                self.pending.append(operation)
+        if ready:
             operation()
-        else:
-            self.pending.append(operation)
 
     def flush(self) -> None:
-        self.ready.set()
-        queued, self.pending = self.pending, []
+        with self._pending_lock:
+            self.ready.set()
+            queued, self.pending = self.pending, []
         for operation in queued:
             try:
                 operation()
@@ -147,14 +153,29 @@ class PyWebViewBackend:
             self._managed[id(window)] = managed
         if js_api is not None:
             self._control = managed
-        if self._shell:
-            if js_api is not None:
-                window.events.shown += lambda: self._shell.attach_chrome(window)
-            else:
-                window.events.shown += lambda: self._shell.attach_page(window)
-        window.events.shown += managed.flush
+
+        def on_shown() -> None:
+            # WinForms raises Shown again when a form is reparented or re-shown. Dynamic
+            # pywebview windows may already be shown before create_window returns. Both paths
+            # must run this setup exactly once.
+            with managed._shown_lock:
+                if managed._shown_started:
+                    return
+                managed._shown_started = True
+            if self._shell:
+                if js_api is not None:
+                    self._shell.attach_chrome(window)
+                else:
+                    self._shell.attach_page(window)
+            managed.flush()
+
+        window.events.shown += on_shown
         window.events.loaded += lambda: setattr(managed, "html_loading", False)
         window.events.closed += lambda: self._mark_closed(window)
+        if window.events.loaded.is_set():
+            managed.html_loading = False
+        if window.events.shown.is_set():
+            threading.Thread(target=on_shown, daemon=True).start()
         return managed
 
     def _mark_closed(self, window: Any) -> None:

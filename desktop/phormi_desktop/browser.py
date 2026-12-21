@@ -333,6 +333,7 @@ class Browser:
         refusal = self._settings_refusal()
         if refusal:
             return Outcome(False, refusal)
+        self.sync_from_backend()
         tab = self.active_tab()
         if tab is None or start_page_module.is_start_page(tab.url):
             return Outcome(False, "There is no page here to keep.")
@@ -345,6 +346,19 @@ class Browser:
         if stored.ok:
             self._refresh_start_pages()
         return stored
+
+    def remove_saved_page(self, url: str) -> dict:
+        """Remove a saved page; private windows never change shared preferences."""
+        refusal = self._settings_refusal()
+        if refusal:
+            return self._as_dict(Outcome(False, refusal))
+        if url not in self.settings.quick_access:
+            return self._as_dict(Outcome(False, "That page is not saved."))
+        self.settings.quick_access = tuple(item for item in self.settings.quick_access if item != url)
+        result = self._save_settings("Saved page removed.")
+        if result.ok:
+            self._refresh_start_pages()
+        return self._as_dict(result)
 
     def _refresh_start_pages(self) -> None:
         """Redraw open start pages, but not a website reached from one since the last tick."""

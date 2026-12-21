@@ -40,6 +40,22 @@ class HomeSearchTest(unittest.TestCase):
         app.sync_from_backend()
         self.assertEqual(page.url, app.tabs[0].url)
 
+    def test_saved_page_can_be_removed_but_not_from_ghost(self):
+        backend, app, base = make(urls=("https://example.com",))
+        app.start()
+        self.assertTrue(app.save_quick_access().ok)
+        _, ghost, _ = make(ghost=True, base=base)
+        ghost.start()
+        self.assertFalse(ghost.remove_saved_page("https://example.com")["ok"])
+        self.assertTrue(app.remove_saved_page("https://example.com")["ok"])
+        self.assertEqual((), app.settings.quick_access)
+
+    def test_unsafe_saved_tiles_are_not_rendered(self):
+        html = start_page.start_page_html(quick_access=("javascript:alert(1)", "file:///tmp/x", "https://example.com"))
+        self.assertNotIn('href="javascript:', html)
+        self.assertNotIn('href="file:', html)
+        self.assertIn('href="https://example.com"', html)
+
     def test_changing_engine_refreshes_home_pages(self):
         backend, app, _ = make()
         app.start()

@@ -42,7 +42,6 @@ SUBTITLE = "A little more room to explore."
 #: What the phone's start page offers that this one does not yet, named rather than drawn as dead
 #: buttons. Kept here so the page and ``desktop/README.md`` cannot drift apart silently.
 NOT_HERE_YET = (
-    "Saved pages",
     "Downloads manager",
     "Ask",
     "News",
@@ -220,6 +219,7 @@ def start_page_html(quick_access: Sequence[str] = (), environment: str = "",
     set of sites chosen for them. When it is empty the page says so rather than filling the grid
     with somebody else's favourites.
     """
+    quick_access = tuple(url for url in quick_access if policy.incoming_url(url))
     if quick_access:
         tiles = '<div id="tiles">' + "".join(_tile(url) for url in quick_access) + "</div>"
     else:

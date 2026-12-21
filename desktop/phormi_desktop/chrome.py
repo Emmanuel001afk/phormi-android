@@ -316,6 +316,27 @@ function renderPanel() {
   });
 
   panel.appendChild(searchRow());
+  panel.appendChild(text('h2', 'Saved pages'));
+  if (!(state.quickAccess || []).length) {
+    panel.appendChild(text('p', 'Use the star to save the current page.', 'lede'));
+  }
+  (state.quickAccess || []).forEach(function (url) {
+    var saved = document.createElement('div');
+    saved.className = 'row';
+    var label = text('span', url, 'grow');
+    saved.appendChild(label);
+    var actions = document.createElement('div');
+    actions.className = 'acts';
+    actions.appendChild(button('Open', function () {
+      var tab = activeTab();
+      if (tab) { togglePanel(false); call('go', tab.id, url); }
+    }));
+    if (!state.ghost) {
+      actions.appendChild(button('Remove', function () { call('remove_saved_page', url); }));
+    }
+    saved.appendChild(actions);
+    panel.appendChild(saved);
+  });
 
   var ghost = document.createElement('div');
   ghost.className = 'row';

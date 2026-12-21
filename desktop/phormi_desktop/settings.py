@@ -91,7 +91,7 @@ def read(base_dir: Optional[str]) -> Settings:
     return Settings(
         new_tabs=new_tabs if isinstance(new_tabs, str) else None,
         search_engine=engine if isinstance(engine, str) else None,
-        quick_access=(tuple(item for item in kept if isinstance(item, str))
+        quick_access=(tuple(item for item in kept if isinstance(item, str) and policy.incoming_url(item))
                       if isinstance(kept, list) else ()),
     )
 
