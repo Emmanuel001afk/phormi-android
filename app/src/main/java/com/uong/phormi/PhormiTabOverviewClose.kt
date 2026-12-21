@@ -31,9 +31,9 @@ internal object PhormiTabOverviewClose {
         val prefs = context.getSharedPreferences("phormi_tabs", Context.MODE_PRIVATE)
         val ids = JSONArray(prefs.getString("tab_ids", "[]") ?: "[]")
         val urls = JSONArray(prefs.getString("tab_urls", "[]") ?: "[]")
-        if (ids.length() != urls.length()) return false
+        if (ids.length() != urls.length()) return@runCatching false
         val live = (0 until ids.length()).map { ids.optInt(it, -1) }.toMutableList()
-        if (live.any { it <= 0 } || live.distinct().size != live.size) return false
+        if (live.any { it <= 0 } || live.distinct().size != live.size) return@runCatching false
         var active = live.getOrNull(prefs.getInt("active_index", 0)) ?: live.firstOrNull()
         for (id in requested) {
             val index = live.indexOf(id)
@@ -64,7 +64,7 @@ internal object PhormiTabOverviewClose {
             edit.putString(key, output.toString())
         }
         edit.putInt("active_index", live.indexOf(active).coerceAtLeast(0))
-        if (!edit.commit()) return false
+        if (!edit.commit()) return@runCatching false
         TabGroupManager(context).prune(live)
         true
     }.getOrDefault(false)
