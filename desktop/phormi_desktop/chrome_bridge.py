@@ -1,0 +1,39 @@
+"""The complete, deliberately narrow API exposed to Phormi's trusted toolbar.
+
+pywebview recursively inspects public attributes of its js_api object. Exposing Browser directly
+would recursively walk native WinForms objects (and expose internals) once windows exist. The
+private reference here is ignored by pywebview, so only explicit methods are exported.
+"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from .browser import Browser
+
+
+class ChromeBridge:
+    def __init__(self, browser: Browser) -> None:
+        self._browser = browser
+
+    def state(self): return self._browser.state()
+    def panel(self, opened: bool): return self._browser.panel(opened)
+    def delete_plan(self, name: str): return self._browser.delete_plan(name)
+    def new_tab(self, url: Optional[str] = None): return self._browser.new_tab(url)
+    def select_tab(self, tab_id: int): return self._browser.select_tab(tab_id)
+    def close_selected_tab(self, tab_id: int): return self._browser.close_selected_tab(tab_id)
+    def go(self, tab_id: int, url: str): return self._browser.go(tab_id, url)
+    def ghost_window(self, url: Optional[str] = None): return self._browser.ghost_window(url)
+    def environment_window(self, name: str): return self._browser.environment_window(name)
+    def standing_environment(self, name: Optional[str]): return self._browser.standing_environment(name)
+    def search_engine_choice(self, name: Optional[str]): return self._browser.search_engine_choice(name)
+    def delete_selected_environment(self, name: str): return self._browser.delete_selected_environment(name)
+    def remove_saved_page(self, url: str): return self._browser.remove_saved_page(url)
+    def clear_history(self): return self._browser.clear_history()
+    def find_in_page(self, text: str): return self._browser.find_in_page(text)
+    def page_navigation(self, action: str): return self._browser.page_navigation(action)
+    def home_page(self): return self._browser.home_page()
+    def save_current_page(self): return self._browser.save_current_page()
+    def window_minimize(self): return self._browser.window_minimize()
+    def window_maximize(self): return self._browser.window_maximize()
+    def quit_browser(self): return self._browser.quit_browser()

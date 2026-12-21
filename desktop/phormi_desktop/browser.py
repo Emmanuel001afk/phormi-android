@@ -25,6 +25,7 @@ from typing import Any, Optional, Protocol, Sequence
 
 from . import history as history_module, layout, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage
 from .platform import Capabilities
+from .chrome_bridge import ChromeBridge
 
 BLANK = "about:blank"
 #: The marker a tab holds when it is showing the local start page rather than a website. Not a
@@ -76,6 +77,7 @@ class Backend(Protocol):
     def maximize(self, handle: Any) -> None: ...
     def restore(self, handle: Any) -> None: ...
     def navigation(self, handle: Any, action: str) -> None: ...
+    def find_text(self, handle: Any, text: str) -> Optional[bool]: ...
     def current_url(self, handle: Any) -> Optional[str]: ...
     def title_of(self, handle: Any) -> Optional[str]: ...
     def set_title(self, handle: Any, title: str) -> None: ...
@@ -215,7 +217,7 @@ class Browser:
         self.control = self.backend.create_window(
             title=self._control_title(),
             html=self.backend.control_html(),
-            js_api=self,
+            js_api=ChromeBridge(self),
             rect=layout.control_rect(width, height),
             frameless=True,
             on_top=True,
@@ -800,6 +802,15 @@ class Browser:
         if not self.history.clear():
             return self._as_dict(Outcome(False, "Phormi could not clear the history file."))
         return self._as_dict(Outcome(True, "Browsing history cleared."))
+
+    def find_in_page(self, text: str) -> dict:
+        tab = self.active_tab()
+        if not tab or not text:
+            return self._as_dict(Outcome(False, "Enter text to find."))
+        found = self.backend.find_text(tab.handle, str(text))
+        if found is None:
+            return self._as_dict(Outcome(False, "Find in page is unavailable in this webview."))
+        return self._as_dict(Outcome(found, "Match found." if found else "No match found."))
 
     def page_navigation(self, action: str) -> dict:
         """Navigate the active page's own history, not the privileged toolbar."""

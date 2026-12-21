@@ -84,6 +84,10 @@ class FakeBackend:
     def restore(self, handle: Any) -> None:
         handle.states.append("restore")
 
+    def find_text(self, handle: Any, text: str) -> Optional[bool]:
+        handle.states.append("find:" + text)
+        return True
+
     def navigation(self, handle: Any, action: str) -> None:
         handle.states.append(action)
 

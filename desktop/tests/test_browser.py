@@ -254,6 +254,15 @@ class ArrangementTest(unittest.TestCase):
         app.close_tab(app.tabs[0].tab_id)
         self.assertEqual(active, app.active_tab().tab_id)
 
+    def test_find_targets_only_the_active_page(self) -> None:
+        backend, app, _ = make(urls=("https://one.example", "https://two.example"))
+        app.start()
+        app.activate(app.tabs[1].tab_id)
+        self.assertTrue(app.find_in_page("a search string")["ok"])
+        self.assertFalse(app.find_in_page("")["ok"])
+        self.assertEqual(["find:a search string"], backend.page_windows()[1].states)
+        self.assertEqual([], backend.page_windows()[0].states)
+
     def test_navigation_controls_target_the_active_page_only(self) -> None:
         backend, app, _ = make(urls=("https://one.example", "https://two.example"))
         app.start()
@@ -773,6 +782,20 @@ class StateTest(unittest.TestCase):
         backend, app, _ = make(ghost=True)
         app.start()
         self.assertEqual(f"Phormi — {policy.BADGE_GLYPH} Ghost", backend.chrome_window().title)
+
+    def test_chrome_bridge_exposes_only_explicit_methods_not_native_objects(self) -> None:
+        backend, app, _ = make()
+        app.start()
+        bridge = backend.chrome_window().js_api
+        names = {name for name in dir(bridge) if not name.startswith("_")}
+        self.assertEqual({"state", "panel", "delete_plan", "new_tab", "select_tab",
+                          "close_selected_tab", "go", "ghost_window", "environment_window",
+                          "standing_environment", "search_engine_choice", "delete_selected_environment",
+                          "remove_saved_page", "clear_history", "find_in_page", "page_navigation",
+                          "home_page", "save_current_page", "window_minimize", "window_maximize",
+                          "quit_browser"}, names)
+        self.assertNotIn("backend", names)
+        self.assertEqual(app.state(), bridge.state())
 
     def test_the_chrome_page_can_call_the_browser_over_its_bridge(self) -> None:
         backend, app, _ = make()

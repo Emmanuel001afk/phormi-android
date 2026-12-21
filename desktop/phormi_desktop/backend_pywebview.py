@@ -33,6 +33,7 @@ anything is on screen, and the layout arrives the moment it can.
 from __future__ import annotations
 
 import os
+import json
 import subprocess
 import sys
 import threading
@@ -252,6 +253,17 @@ class PyWebViewBackend:
         managed = self._managed_for(handle)
         if managed and action in scripts:
             managed.act(lambda: managed.window.evaluate_js(scripts[action]))
+
+    def find_text(self, handle: Any, text: str) -> Optional[bool]:
+        managed = self._managed_for(handle)
+        if not managed or not managed.ready.is_set():
+            return None
+        try:
+            # JSON encodes the user's text as a JS string; it cannot become code.
+            result = managed.window.evaluate_js("window.find(" + json.dumps(text) + ", false, false, true)")
+            return bool(result)
+        except Exception:  # noqa: BLE001 - this engine may not implement window.find
+            return None
 
     def current_url(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)

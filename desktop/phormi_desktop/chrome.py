@@ -305,6 +305,15 @@ function searchRow() {
 function renderPanel() {
   var panel = el('panel');
   clear(panel);
+  panel.appendChild(text('h2', 'Tabs'));
+  (state.tabs || []).forEach(function (tab) {
+    var row = document.createElement('div');
+    row.className = 'row' + (tab.active ? ' current' : '');
+    row.appendChild(text('span', tab.label, 'grow'));
+    row.appendChild(button('Open', function () { togglePanel(false); call('select_tab', tab.id); }));
+    row.appendChild(button('Close', function () { call('close_selected_tab', tab.id); }));
+    panel.appendChild(row);
+  });
   panel.appendChild(text('h2', 'Browsing environments'));
   panel.appendChild(text('p', 'Each environment keeps its own cookies, logins and site data. '
     + 'A private window keeps none of it.', 'lede'));
@@ -440,6 +449,10 @@ function boot() {
     el(action).addEventListener('click', function () { call('page_navigation', action); });
   });
   el('keep').addEventListener('click', function () { call('save_current_page'); });
+  el('find').addEventListener('click', function () {
+    var term = window.prompt('Find in this page');
+    if (term) { call('find_in_page', term); }
+  });
   el('minimize').addEventListener('click', function () { call('window_minimize'); });
   el('maximize').addEventListener('click', function () { call('window_maximize'); });
   el('quit').addEventListener('click', function () { call('quit_browser'); });
@@ -496,9 +509,10 @@ __CSS__
   <input id="address" type="text" spellcheck="false" autocomplete="off"
          placeholder="Type an address, then press Enter">
   <button id="go" class="ctl primary" title="Go">Go</button>
+  <button id="find" class="ctl" title="Find in page">Find</button>
   <button id="keep" class="ctl" title="Keep this page on the start page">&#9734;</button>
   <button id="ghost" class="ctl" title="Private window (Ctrl+Shift+N)">Ghost</button>
-  <button id="environments" class="ctl" title="Browsing environments">Environments</button>
+  <button id="environments" class="ctl" title="Tabs, settings and environments">Menu</button>
   <span id="window-controls">
     <button id="minimize" class="win" title="Minimise">&#8211;</button>
     <button id="maximize" class="win" title="Maximise">&#9633;</button>
