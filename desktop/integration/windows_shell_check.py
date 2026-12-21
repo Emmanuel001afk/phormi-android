@@ -28,7 +28,7 @@ def main() -> int:
     watchdog.daemon = True
     watchdog.start()
     failures: list[str] = []
-    with tempfile.TemporaryDirectory(prefix='phormi-shell-check-') as folder:
+    with tempfile.TemporaryDirectory(prefix='phormi-shell-check-', ignore_cleanup_errors=True) as folder:
         config = session.parse_args([session.BASE_DIR_FLAG, folder], renderer='edgechromium')
         backend = PyWebViewBackend(config)
         if backend.renderer() != 'edgechromium':
@@ -86,6 +86,11 @@ def main() -> int:
                 print(f'DIAGNOSTIC second shown={second.window.events.shown.is_set()} loaded={second.window.events.loaded.is_set()} started={second._shown_started} ready={second.ready.is_set()}', flush=True)
                 assert second.ready.wait(30), 'second page did not become ready'
                 print('DIAGNOSTIC second attached', flush=True)
+                assert second.window.events.loaded.wait(30), 'second WebView2 did not load'
+                assert second.window.evaluate_js('document.title') == 'Phormi', 'second page is not usable'
+                assert 'undefined' == second.window.evaluate_js(
+                    "typeof (window.pywebview && window.pywebview.api && window.pywebview.api.delete_selected_environment)"
+                ), 'second untrusted page has privileged bridge'
                 def check_tabs() -> None:
                     assert second.window.native.Parent == shell.form
                     assert second.window.native.Visible
@@ -97,7 +102,13 @@ def main() -> int:
                 shell._invoke(check_switch)
                 assert app.close_tab(app.tabs[1].tab_id).ok
                 assert len(app.tabs) == 1
-                print('::notice::WinForms shell: one parent, resized page, panel, tab switching, and bridge isolation passed', flush=True)
+                assert app.close_tab(app.tabs[0].tab_id).ok
+                replacement = app.tabs[0].handle
+                assert replacement.ready.wait(30), 'last-tab replacement did not attach'
+                assert replacement.window.events.loaded.wait(30), 'last-tab replacement did not load'
+                shell._invoke(lambda: replacement.window.native.Parent == shell.form or
+                              (_ for _ in ()).throw(AssertionError('replacement is outside the shell')))
+                print('::notice::WinForms shell: loaded tabs, resizing, panel, switching, last-tab replacement and bridge isolation passed', flush=True)
             except BaseException:
                 error = traceback.format_exc()
                 failures.append(error)
