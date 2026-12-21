@@ -70,7 +70,7 @@ class Backend(Protocol):
 
     def set_open_request_handler(self, handler: Callable[[Any, str], None]) -> None: ...
     def set_download_manager(self, manager: Any) -> None: ...
-    def cancel_download(self, item_id: str) -> bool: ...
+    def control_download(self, item_id: str, action: str) -> bool: ...
     def open_download(self, path: str, show_folder: bool = False) -> bool: ...
     def renderer(self) -> Optional[str]: ...
     def screen(self) -> tuple[int, int]: ...
@@ -993,9 +993,13 @@ class Browser:
             ok = self.downloads.remove(item_id)
             return self._as_dict(Outcome(ok, "Download removed from the list; its file was not deleted." if ok
                                          else "An active download cannot be removed, or the list could not be saved."))
-        if action == "cancel":
-            ok = item['state'] == 'in_progress' and self.backend.cancel_download(item_id)
-            return self._as_dict(Outcome(ok, "Cancellation requested." if ok else "That download cannot be cancelled."))
+        if action in ("pause", "resume", "cancel"):
+            valid = ((action == "pause" and item['state'] == 'in_progress')
+                     or (action == "resume" and item['state'] == 'paused')
+                     or (action == "cancel" and item['state'] in ('in_progress', 'paused')))
+            ok = valid and self.backend.control_download(item_id, action)
+            return self._as_dict(Outcome(ok, f"{action.capitalize()} requested." if ok
+                                         else f"That download cannot {action} right now."))
         if action in ("open", "folder"):
             if action == "open" and item['state'] != 'completed':
                 return self._as_dict(Outcome(False, "The file has not finished downloading."))

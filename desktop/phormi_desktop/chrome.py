@@ -605,6 +605,10 @@ function renderDownloadList() {
     var acts = document.createElement('div');
     acts.className = 'acts';
     if (item.state === 'in_progress') {
+      acts.appendChild(button('Pause', function () { call('download_action', item.id, 'pause'); }));
+      acts.appendChild(button('Cancel', function () { call('download_action', item.id, 'cancel'); }));
+    } else if (item.state === 'paused') {
+      acts.appendChild(button('Resume', function () { call('download_action', item.id, 'resume'); }));
       acts.appendChild(button('Cancel', function () { call('download_action', item.id, 'cancel'); }));
     } else {
       if (item.state === 'completed') { acts.appendChild(button('Open', function () { call('download_action', item.id, 'open'); })); }

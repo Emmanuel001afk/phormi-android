@@ -143,9 +143,11 @@ class PyWebViewBackend:
                 state = {"inprogress": "in_progress", "completed": "completed",
                          "interrupted": "interrupted"}.get(native_state, "interrupted")
                 reason = str(operation.InterruptReason) if state == "interrupted" else ""
+                if state == "interrupted" and reason.lower() == "userpaused":
+                    state = "paused"
                 self._downloads.update(item_id, number(operation.BytesReceived),
                                        number(operation.TotalBytesToReceive), state, reason)
-                if state != "in_progress":
+                if state not in ("in_progress", "paused"):
                     operation.BytesReceivedChanged -= update
                     operation.StateChanged -= update
                     with self._lock:
@@ -159,14 +161,22 @@ class PyWebViewBackend:
             self._download_operations[item_id] = (operation, update)
         update(None, None)
 
-    def cancel_download(self, item_id: str) -> bool:
+    def control_download(self, item_id: str, action: str) -> bool:
         with self._lock:
             pair = self._download_operations.get(item_id)
-        if not pair or not self._shell:
+        if not pair or not self._shell or action not in ("cancel", "pause", "resume"):
             return False
+        result = []
+        def control() -> None:
+            operation = pair[0]
+            if action == "resume" and not operation.CanResume:
+                result.append(False)
+                return
+            {"cancel": operation.Cancel, "pause": operation.Pause, "resume": operation.Resume}[action]()
+            result.append(True)
         try:
-            self._shell._invoke(lambda: pair[0].Cancel())
-            return True
+            self._shell._invoke(control)
+            return bool(result and result[0])
         except Exception:  # noqa: BLE001
             return False
 

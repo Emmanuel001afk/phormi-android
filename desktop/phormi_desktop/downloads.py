@@ -27,7 +27,7 @@ class Downloads:
                             continue
                         # WebView2 operations cannot outlive this process as resumable operations.
                         self._items.append({'id': item['id'], 'path': item['path'], 'url': item['url'],
-                                            'state': 'interrupted' if item['state'] == 'in_progress' else item['state'],
+                                            'state': 'interrupted' if item['state'] in ('in_progress', 'paused') else item['state'],
                                             'received': max(0, item.get('received', 0)) if type(item.get('received')) is int else 0,
                                             'total': max(0, item.get('total', 0)) if type(item.get('total')) is int else 0,
                                             'reason': str(item.get('reason', ''))[:300]})
@@ -55,7 +55,7 @@ class Downloads:
             # Keep all active operations, trimming oldest finished records first.
             while len(self._items) > MAX_RECORDS:
                 index = next((i for i in range(len(self._items) - 1, -1, -1)
-                              if self._items[i]['state'] != 'in_progress'), None)
+                              if self._items[i]['state'] not in ('in_progress', 'paused')), None)
                 if index is None:
                     break
                 self._items.pop(index)
@@ -82,7 +82,7 @@ class Downloads:
     def remove(self, item_id: str) -> bool:
         with self._lock:
             index = next((i for i, item in enumerate(self._items) if item['id'] == item_id), -1)
-            if index < 0 or self._items[index]['state'] == 'in_progress':
+            if index < 0 or self._items[index]['state'] in ('in_progress', 'paused'):
                 return False
             item = self._items.pop(index)
             if not self._write():

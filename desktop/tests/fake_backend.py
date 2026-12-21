@@ -54,8 +54,9 @@ class FakeBackend:
     def set_download_manager(self, manager) -> None:
         self.download_manager = manager
 
-    def cancel_download(self, item_id) -> bool:
-        self.download_manager.update(item_id, 0, 0, 'interrupted', 'User cancelled')
+    def control_download(self, item_id, action) -> bool:
+        self.download_manager.update(item_id, 0, 0,
+                                     {'cancel': 'interrupted', 'pause': 'paused', 'resume': 'in_progress'}[action])
         return True
 
     def open_download(self, path, show_folder=False) -> bool:

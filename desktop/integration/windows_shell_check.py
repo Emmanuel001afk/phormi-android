@@ -30,6 +30,34 @@ class Annotation(logging.Handler):
 
 class PageHandler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith('/slow-download'):
+            total = 8 * 1024 * 1024
+            header = self.headers.get('Range', '')
+            try:
+                start = int(header.removeprefix('bytes=').split('-')[0]) if header.startswith('bytes=') else 0
+            except ValueError:
+                start = 0
+            start = max(0, min(start, total - 1))
+            self.send_response(206 if header.startswith('bytes=') else 200)
+            self.send_header('Content-Type', 'application/octet-stream')
+            self.send_header('Content-Disposition', 'attachment; filename="phormi-slow.bin"')
+            self.send_header('Content-Length', str(total - start))
+            self.send_header('Accept-Ranges', 'bytes')
+            self.send_header('ETag', '"phormi-integration-test"')
+            self.send_header('Last-Modified', 'Wed, 01 Jan 2025 00:00:00 GMT')
+            if header.startswith('bytes='):
+                self.send_header('Content-Range', f'bytes {start}-{total - 1}/{total}')
+            self.end_headers()
+            remaining = total - start
+            try:
+                while remaining:
+                    chunk = b'x' * min(65536, remaining)
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+                    time.sleep(0.05)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+            return
         is_download = self.path.startswith('/download')
         payload = (b'Phormi download test' if is_download else
                    b'<html><head><title>Integration page</title></head><body>Phormi local test page</body></html>')
@@ -152,8 +180,31 @@ def main() -> int:
                 assert records[0]['received'] == len(b'Phormi download test')
                 assert app.download_action(records[0]['id'], 'remove')['ok']
                 assert Path(download_file).is_file(), 'removing a download record deleted the file'
+                slow_file = str(Path(folder) / 'phormi-slow.bin')
+                def choose_slow_file(args):
+                    args.ResultFilePath = slow_file
+                    args.Handled = True
+                backend._download_picker = choose_slow_file
+                first.window.evaluate_js("var b=document.createElement('a'); b.href=" + json.dumps(address.rsplit('/', 1)[0] + '/slow-download') + "; document.body.appendChild(b); b.click(); true")
+                end = time.monotonic() + 20
+                while (not app.downloads.list() or app.downloads.list()[0]['received'] == 0) and time.monotonic() < end:
+                    time.sleep(0.1)
+                slow = app.downloads.list()[0]
+                assert slow['state'] == 'in_progress', f'slow download did not start: {slow}'
+                assert app.download_action(slow['id'], 'pause')['ok'], 'pause was refused'
+                end = time.monotonic() + 10
+                while app.downloads.get(slow['id'])['state'] == 'in_progress' and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert app.downloads.get(slow['id'])['state'] == 'paused', f'download did not pause: {app.downloads.get(slow["id"])}'
+                assert app.download_action(slow['id'], 'resume')['ok'], 'resume was refused'
+                end = time.monotonic() + 30
+                while app.downloads.get(slow['id'])['state'] in ('in_progress', 'paused') and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert app.downloads.get(slow['id'])['state'] == 'completed', f'download did not resume: {app.downloads.get(slow["id"])}'
+                assert Path(slow_file).stat().st_size == 8 * 1024 * 1024
+                assert app.download_action(slow['id'], 'remove')['ok']
                 backend._download_picker = None
-                print('DIAGNOSTIC native WebView2 download tracking checked', flush=True)
+                print('DIAGNOSTIC native WebView2 download tracking, pause and resume checked', flush=True)
                 first.window.evaluate_js("window.open(" + json.dumps(address) + ", '_blank'); true")
                 end = time.monotonic() + 15
                 while len(app.tabs) < 2 and time.monotonic() < end:
