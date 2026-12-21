@@ -18,7 +18,7 @@ import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from phormi_desktop import browser, news, session
+from phormi_desktop import ask, browser, news, session
 from phormi_desktop.backend_pywebview import PyWebViewBackend
 
 
@@ -151,6 +151,19 @@ def main() -> int:
                 finally:
                     news.fetch_all = original_fetch
                 print('DIAGNOSTIC on-demand news bridge and UI checked', flush=True)
+                original_ask = ask.request_reply
+                try:
+                    ask.request_reply = lambda *args: 'Local AI reply <img src=x onerror=alert(1)>'
+                    toolbar.evaluate_js("askForm.endpoint='https://example.com/chat'; askForm.model='test'; askForm.key='test-only'; askForm.question='Hello'; renderPanel(); Array.from(document.querySelectorAll('#panel button')).find(function(b){return b.textContent === 'Ask';}).click(); true")
+                    end = time.monotonic() + 10
+                    while not toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Local AI reply')") and time.monotonic() < end:
+                        time.sleep(0.1)
+                    assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Local AI reply')"), 'Ask UI did not display reply'
+                    assert toolbar.evaluate_js("document.querySelector('.ask-answer img') === null"), 'Ask response was interpreted as HTML'
+                    assert 'undefined' == first.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.ask_question)")
+                finally:
+                    ask.request_reply = original_ask
+                print('DIAGNOSTIC Ask bridge, text rendering and isolation checked', flush=True)
                 app.panel(True)
                 def check_panel() -> None:
                     assert shell.panel and shell.chrome.Height > first.window.native.Top

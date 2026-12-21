@@ -132,6 +132,10 @@ button.ctl.primary:hover { background: #2A49C4; }
   max-width: 48%; border: 1px solid var(--border); border-radius: 7px; pointer-events: none; }
 #message.bad { color: var(--danger); background: #FBE9E7; }
 #message.good { color: var(--success); background: #E8F5EE; }
+.ask-fields { display: grid; gap: 6px; margin: 8px 0; }
+.ask-fields input, .ask-fields textarea { width: 100%; padding: 8px; border: 1px solid var(--border);
+  border-radius: 8px; background: var(--background); color: var(--text); font: inherit; user-select: text; }
+.ask-answer { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 #suggestions { display: none; max-height: 380px; overflow-y: auto; padding: 8px; background: var(--surface); }
 body.suggesting #suggestions { display: block; }
 .suggestion { width: 100%; text-align: left; border: 0; border-radius: 7px; padding: 8px 10px;
@@ -186,6 +190,10 @@ var messageTimer = null;
 var newsItems = null;
 var newsLoading = false;
 var newsError = '';
+var askForm = {endpoint: '', model: '', key: '', question: '', includePage: false};
+var askMessages = [];
+var askBusy = false;
+var askIdentity = '';
 
 function resizePanel(opened) {
   if (!api()) { return; }
@@ -430,6 +438,83 @@ function groupPicker(tab) {
   return select;
 }
 
+function askInput(container, label, key, type) {
+  var wrapper = document.createElement('label');
+  wrapper.appendChild(text('small', label));
+  var input = document.createElement(type === 'textarea' ? 'textarea' : 'input');
+  if (type !== 'textarea') { input.type = type; }
+  input.value = askForm[key];
+  input.autocomplete = 'off';
+  input.disabled = askBusy;
+  input.addEventListener('input', function () { askForm[key] = input.value; });
+  wrapper.appendChild(input);
+  container.appendChild(wrapper);
+}
+
+function renderAsk(panel) {
+  panel.appendChild(text('h2', 'Ask Phormi'));
+  panel.appendChild(text('p', 'Chat with your own OpenAI-compatible provider. Your key and conversation stay in memory only. '
+    + 'Questions are sent to that provider; page text is sent only when selected. Browser automation is not supported.', 'lede'));
+  var fields = document.createElement('div');
+  fields.className = 'ask-fields';
+  askInput(fields, 'HTTPS chat completions endpoint', 'endpoint', 'url');
+  askInput(fields, 'Model ID', 'model', 'text');
+  askInput(fields, 'API key (not saved)', 'key', 'password');
+  askInput(fields, 'Question', 'question', 'textarea');
+  var pageLabel = document.createElement('label');
+  var page = document.createElement('input');
+  page.type = 'checkbox';
+  page.disabled = askBusy;
+  page.style.width = 'auto';
+  page.checked = askForm.includePage;
+  page.addEventListener('change', function () { askForm.includePage = page.checked; });
+  pageLabel.appendChild(page);
+  pageLabel.appendChild(text('span', ' Include current page text (up to 12,000 characters)'));
+  fields.appendChild(pageLabel);
+  panel.appendChild(fields);
+  var send = button(askBusy ? 'Waiting for provider…' : 'Ask', function () {
+    if (askBusy || !api()) { return; }
+    var question = askForm.question;
+    var identity = askForm.endpoint.trim() + '\n' + askForm.model.trim();
+    if (identity !== askIdentity) { askMessages = []; askIdentity = identity; }
+    askBusy = true;
+    renderPanel();
+    api().ask_question(askForm.endpoint, askForm.key, askForm.model, question, askForm.includePage).then(function (result) {
+      askBusy = false;
+      if (result && result.ok) {
+        askMessages.push({question: question, answer: result.answer});
+        askForm.question = '';
+      } else { say(result && result.message || 'The provider could not answer.', false); }
+      renderPanel();
+    }).catch(function () { askBusy = false; say('The provider could not answer.', false); renderPanel(); });
+  });
+  send.disabled = askBusy;
+  panel.appendChild(send);
+  panel.appendChild(button('Clear conversation and key', function () {
+    if (askBusy || !api()) { return; }
+    api().reset_ask().then(function (result) {
+      if (result && result.ok) {
+        askMessages = [];
+        askIdentity = '';
+        askForm.key = '';
+        askForm.question = '';
+      }
+      if (result) { say(result.message, result.ok); }
+      renderPanel();
+    });
+  }));
+  askMessages.forEach(function (item) {
+    var row = document.createElement('div');
+    row.className = 'row';
+    var body = document.createElement('div');
+    body.className = 'grow';
+    body.appendChild(text('strong', item.question));
+    body.appendChild(text('p', item.answer, 'ask-answer'));
+    row.appendChild(body);
+    panel.appendChild(row);
+  });
+}
+
 function loadNews() {
   if (!api() || newsLoading) { return; }
   newsLoading = true;
@@ -499,6 +584,7 @@ function renderPanel() {
   panel.appendChild(text('h2', 'Page tools'));
   panel.appendChild(button('Reader view', function () { togglePanel(false); call('toggle_reader'); }));
   panel.appendChild(text('p', 'Extracts text locally; the original page stays open.', 'lede'));
+  renderAsk(panel);
   renderNews(panel);
   panel.appendChild(text('h2', 'Browsing environments'));
   panel.appendChild(text('p', 'Each environment keeps its own cookies, logins and site data. '

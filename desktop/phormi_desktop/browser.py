@@ -21,10 +21,11 @@ process.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from threading import Lock
 from typing import Any, Callable, Optional, Protocol, Sequence
 from urllib.parse import urlsplit
 
-from . import history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups
+from . import ask, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -82,6 +83,7 @@ class Backend(Protocol):
     def navigation(self, handle: Any, action: str) -> None: ...
     def find_text(self, handle: Any, text: str) -> Optional[bool]: ...
     def toggle_reader(self, handle: Any) -> Optional[str]: ...
+    def page_text(self, handle: Any) -> Optional[str]: ...
     def current_url(self, handle: Any) -> Optional[str]: ...
     def title_of(self, handle: Any) -> Optional[str]: ...
     def set_title(self, handle: Any, title: str) -> None: ...
@@ -140,6 +142,9 @@ class Browser:
         # Never construct or write a history store for a private process.
         self.history = None if session.ghost else history_module.History(self.profile_folder)
         self._news_cache: list[dict] = []
+        self._ask_history: list[dict] = []
+        self._ask_identity: Optional[tuple[str, str]] = None
+        self._ask_lock = Lock()
         self._last_history_url: Optional[str] = None
         self._ghost_lock: Optional[private_lock.PrivateLock] = None
         self._environment_lock: Optional[private_lock.EnvironmentLock] = None
@@ -944,6 +949,50 @@ class Browser:
             "action": plan.action,
         }
         return payload
+
+    def ask_question(self, endpoint: str, key: str, model: str, question: str, include_page: bool) -> dict:
+        problem = ask.validate(endpoint, key, model, question)
+        if problem:
+            return {"ok": False, "message": problem}
+        if type(include_page) is not bool:
+            return {"ok": False, "message": "Choose whether to include the current page."}
+        if not self._ask_lock.acquire(blocking=False):
+            return {"ok": False, "message": "Wait for the current request to finish."}
+        try:
+            identity = (endpoint.strip(), model.strip())
+            if identity != self._ask_identity:
+                self._ask_history = []
+                self._ask_identity = identity
+            context = ""
+            if include_page:
+                self.sync_from_backend()
+                tab = self.active_tab()
+                if not tab or not policy.incoming_url(tab.url):
+                    return {"ok": False, "message": "Open a web page before including page text."}
+                text = self.backend.page_text(tab.handle)
+                if text is None:
+                    return {"ok": False, "message": "The current page text could not be read."}
+                context = text[:ask.MAX_PAGE]
+            try:
+                answer = ask.request_reply(endpoint, key, model, question, list(self._ask_history), context)
+            except ask.AskError as error:
+                return {"ok": False, "message": str(error)}
+            self._ask_history.extend([{"role": "user", "content": question.strip()},
+                                      {"role": "assistant", "content": answer}])
+            self._ask_history = self._ask_history[-ask.MAX_HISTORY:]
+            return {"ok": True, "message": "Reply received.", "answer": answer}
+        finally:
+            self._ask_lock.release()
+
+    def reset_ask(self) -> dict:
+        if not self._ask_lock.acquire(blocking=False):
+            return {"ok": False, "message": "Wait for the current request to finish."}
+        try:
+            self._ask_history = []
+            self._ask_identity = None
+            return {"ok": True, "message": "Conversation cleared from memory."}
+        finally:
+            self._ask_lock.release()
 
     def latest_news(self) -> dict:
         # Fetch only after the user requests news; no browser history or page content is sent.

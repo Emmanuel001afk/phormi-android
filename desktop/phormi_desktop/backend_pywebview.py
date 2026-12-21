@@ -276,6 +276,16 @@ class PyWebViewBackend:
         except Exception:  # noqa: BLE001 - this engine may not implement window.find
             return None
 
+    def page_text(self, handle: Any) -> Optional[str]:
+        managed = self._managed_for(handle)
+        if not managed or not managed.ready.is_set():
+            return None
+        try:
+            value = managed.window.evaluate_js("document.body ? document.body.innerText.slice(0, 12000) : ''")
+            return value if isinstance(value, str) else None
+        except Exception:  # noqa: BLE001 - a page may close or refuse inspection
+            return None
+
     def toggle_reader(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)
         if not managed or not managed.ready.is_set():

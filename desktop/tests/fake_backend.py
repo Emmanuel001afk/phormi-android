@@ -93,6 +93,9 @@ class FakeBackend:
         handle.states.append("find:" + text)
         return True
 
+    def page_text(self, handle: Any) -> Optional[str]:
+        return "Page content for a test."
+
     def toggle_reader(self, handle: Any) -> Optional[str]:
         handle.states.append("reader")
         return "opened"
