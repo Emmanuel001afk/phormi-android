@@ -25,7 +25,7 @@ from threading import Lock
 from typing import Any, Callable, Optional, Protocol, Sequence
 from urllib.parse import urlsplit
 
-from . import ask, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups
+from . import ask, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -810,6 +810,7 @@ class Browser:
             "searchEngine": self.search_engine,
             "searchEngines": policy.offered_names(),
             "onlineSuggestions": self.settings.online_suggestions and not self.session.ghost,
+            "translationLanguages": list(translation.LANGUAGES),
             "panelOpen": self.panel_open,
             "maximized": self.maximized,
             "quickAccess": list(self.settings.quick_access),
@@ -1046,6 +1047,16 @@ class Browser:
         if found is None:
             return self._as_dict(Outcome(False, "Find in page is unavailable in this webview."))
         return self._as_dict(Outcome(found, "Match found." if found else "No match found."))
+
+    def translate_page(self, language: str, confirmed: bool) -> dict:
+        if confirmed is not True:
+            return self._as_dict(Outcome(False, "Translation was not confirmed; no address was shared."))
+        self.sync_from_backend()
+        tab = self.active_tab()
+        target = translation.translate_url(tab.url, language) if tab else None
+        if not target:
+            return self._as_dict(Outcome(False, "Choose a language and open a public web page first."))
+        return self._as_dict(self.open_tab(target, opener=tab.environment, opener_id=tab.tab_id))
 
     def toggle_reader(self) -> dict:
         self.sync_from_backend()

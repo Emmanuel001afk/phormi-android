@@ -584,6 +584,19 @@ function renderPanel() {
   panel.appendChild(text('h2', 'Page tools'));
   panel.appendChild(button('Reader view', function () { togglePanel(false); call('toggle_reader'); }));
   panel.appendChild(text('p', 'Extracts text locally; the original page stays open.', 'lede'));
+  var language = document.createElement('select');
+  language.className = 'ctl';
+  language.setAttribute('aria-label', 'Translate page into');
+  (state.translationLanguages || []).forEach(function (name) {
+    var option = document.createElement('option');
+    option.value = name; option.textContent = name; language.appendChild(option);
+  });
+  panel.appendChild(language);
+  panel.appendChild(button('Translate page…', function () {
+    if (window.confirm('Open Google Translate? The full page address, including query parameters that may contain private information, will be sent to Google. Only publicly accessible pages can be translated.')) {
+      togglePanel(false); call('translate_page', language.value, true);
+    }
+  }));
   renderAsk(panel);
   renderNews(panel);
   panel.appendChild(text('h2', 'Browsing environments'));
