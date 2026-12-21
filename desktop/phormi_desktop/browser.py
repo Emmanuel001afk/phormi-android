@@ -578,7 +578,7 @@ class Browser:
             self._environment_lock = None
         if not self.session.ghost:
             return Outcome(True, "Closed.")
-        erase = storage.forget(self.profile_folder)
+        erase = storage.forget_after_close(self.profile_folder)
         if self._ghost_lock:
             self._ghost_lock.release()
             self._ghost_lock = None

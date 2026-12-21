@@ -655,6 +655,25 @@ class GhostTest(unittest.TestCase):
         self.assertTrue(second.start().ok)
         second.shutdown()
 
+    def test_private_cleanup_retries_while_holding_its_lease(self) -> None:
+        from unittest import mock
+        _, first, _ = make(base=self.base, ghost=True)
+        self.assertTrue(first.start().ok)
+        _, rival, _ = make(base=self.base, ghost=True)
+        original = storage.forget
+        calls = []
+        def delayed(folder):
+            calls.append(folder)
+            self.assertFalse(rival.start().ok)
+            if len(calls) == 1:
+                return storage.Erase(folder=folder, ok=False, reason="Still in use")
+            return original(folder)
+        with mock.patch.object(storage, "forget", side_effect=delayed), mock.patch.object(storage.time, "sleep"):
+            self.assertTrue(first.shutdown().ok)
+        self.assertEqual(2, len(calls))
+        self.assertTrue(rival.start().ok)
+        rival.shutdown()
+
     def test_normal_window_reports_a_private_session_already_in_use(self) -> None:
         _, private, _ = make(base=self.base, ghost=True)
         self.assertTrue(private.start().ok)
