@@ -25,7 +25,7 @@ from threading import Lock
 from typing import Any, Callable, Optional, Protocol, Sequence
 from urllib.parse import urlsplit
 
-from . import ask, downloads, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
+from . import ask, downloads, library, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -88,6 +88,7 @@ class Backend(Protocol):
     def find_text(self, handle: Any, text: str) -> Optional[bool]: ...
     def toggle_reader(self, handle: Any) -> Optional[str]: ...
     def page_text(self, handle: Any) -> Optional[str]: ...
+    def page_tool(self, handle: Any, operation: str, url: str = '', x: int = 0, y: int = 0) -> Any: ...
     def capture_preview(self, handle: Any) -> Optional[str]: ...
     def current_url(self, handle: Any) -> Optional[str]: ...
     def title_of(self, handle: Any) -> Optional[str]: ...
@@ -147,6 +148,7 @@ class Browser:
         # Never construct or write a history store for a private process.
         self.history = None if session.ghost else history_module.History(self.profile_folder)
         self.downloads = downloads.Downloads(self.profile_folder, private=session.ghost)
+        self.library = library.Library(self.profile_folder, private=session.ghost)
         self._news_cache: list[dict] = []
         self._ask_history: list[dict] = []
         self._ask_identity: Optional[tuple[str, str, str]] = None
@@ -802,6 +804,90 @@ class Browser:
             if url:
                 tab.url = url
 
+    def _library_change(self, action, *args) -> dict:
+        try:
+            message = action(*args)
+        except library.LibraryError as error:
+            return {"ok": False, "message": str(error)}
+        return {"ok": True, "message": message}
+
+    def collection_create(self, name: str) -> dict:
+        return self._library_change(self.library.create, name)
+
+    def collection_delete(self, group_id: str) -> dict:
+        return self._library_change(self.library.delete_collection, group_id)
+
+    def collection_add_page(self, group_id: str) -> dict:
+        self.sync_from_backend()
+        tab = self.active_tab()
+        if not tab or not policy.incoming_url(tab.url):
+            return {"ok": False, "message": "Open a web page to add it to a collection."}
+        return self._library_change(self.library.add_page, group_id, tab.title or tab.url, tab.url)
+
+    def collection_remove_page(self, group_id: str, page_id: str) -> dict:
+        return self._library_change(self.library.remove_page, group_id, page_id)
+
+    def collection_open_page(self, group_id: str, page_id: str) -> dict:
+        page = self.library.page(group_id, page_id)
+        if not page:
+            return {"ok": False, "message": "That saved page no longer exists."}
+        return self._as_dict(self.open_tab(page['url']))
+
+    def save_position(self, name: str) -> dict:
+        self.sync_from_backend()
+        tab = self.active_tab()
+        if not tab or not policy.incoming_url(tab.url):
+            return {"ok": False, "message": "Open a web page before saving a position."}
+        position = self.backend.page_tool(tab.handle, 'position')
+        if not isinstance(position, dict) or position.get('url') != tab.url:
+            return {"ok": False, "message": "The page position is unavailable or the page changed."}
+        return self._library_change(self.library.add_anchor, name, tab.url, position.get('x'), position.get('y'))
+
+    def remove_position(self, anchor_id: str) -> dict:
+        return self._library_change(self.library.remove_anchor, anchor_id)
+
+    def open_position_page(self, anchor_id: str) -> dict:
+        anchor = self.library.anchor(anchor_id)
+        if not anchor:
+            return {"ok": False, "message": "That saved position no longer exists."}
+        return self._as_dict(self.open_tab(anchor['url']))
+
+    def jump_position(self, anchor_id: str) -> dict:
+        anchor = self.library.anchor(anchor_id)
+        self.sync_from_backend()
+        tab = self.active_tab()
+        if not anchor:
+            return {"ok": False, "message": "That saved position no longer exists."}
+        if not tab or tab.url != anchor['url']:
+            return {"ok": False, "message": "Open the saved page first, then choose Jump to position."}
+        ok = self.backend.page_tool(tab.handle, 'scroll_position', anchor['url'], anchor['x'], anchor['y']) is True
+        return {"ok": ok, "message": "Scrolled to saved position. Page layout may have changed." if ok else "The page changed or could not be scrolled."}
+
+    def page_outline(self) -> dict:
+        self.sync_from_backend()
+        tab = self.active_tab()
+        if not tab or not policy.incoming_url(tab.url):
+            return {"ok": False, "message": "Open a web page to view its outline.", "headings": []}
+        result = self.backend.page_tool(tab.handle, 'outline')
+        if not isinstance(result, dict) or result.get('url') != tab.url or not isinstance(result.get('headings'), list):
+            return {"ok": False, "message": "The page outline is unavailable or the page changed.", "headings": []}
+        headings = []
+        for item in result['headings'][:150]:
+            if (isinstance(item, dict) and type(item.get('index')) is int and 0 <= item['index'] < 150
+                    and type(item.get('level')) is int and 1 <= item['level'] <= 6
+                    and isinstance(item.get('title'), str) and item['title'].strip()):
+                headings.append({'index': item['index'], 'level': item['level'], 'title': item['title'][:200]})
+        return {"ok": True, "message": "Page outline loaded." if headings else "No headings found on this page.",
+                "url": tab.url, "headings": headings}
+
+    def jump_heading(self, url: str, index: int) -> dict:
+        self.sync_from_backend()
+        tab = self.active_tab()
+        if not tab or not isinstance(url, str) or tab.url != url or type(index) is not int or not 0 <= index < 150:
+            return {"ok": False, "message": "The page changed; refresh its outline."}
+        ok = self.backend.page_tool(tab.handle, 'scroll_heading', url, index) is True
+        return {"ok": ok, "message": "Moved to heading." if ok else "The heading is unavailable; refresh the outline."}
+
     def vpn_profiles(self) -> dict:
         from .windows_vpn import WindowsVpn
         result = WindowsVpn().profiles()
@@ -831,6 +917,7 @@ class Browser:
             "nativeFrame": __import__('sys').platform == 'win32',
             "history": self.history.list() if self.history else [],
             "downloads": self.downloads.list(),
+            "library": self.library.list(),
             "environment": self.environment_label,
             "badge": policy.BADGE_GLYPH,
             "ghost": self.session.ghost,

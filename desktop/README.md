@@ -54,6 +54,7 @@ its full license is in `third_party/pywebview-LICENSE.txt` and is bundled with t
 | `storage.py` | Where a profile's website data lives, and what may be deleted. |
 | `persistence.py`, `tab_groups.py` | Per-profile tabs, named groups, colours, notes and membership; private sessions never persist them. |
 | `history.py`, `downloads.py` | Per-environment history and download records; private sessions never write them. |
+| `library.py`, `page_tools.py` | Per-environment collections, saved scroll positions and page outlines; private libraries are memory-only. |
 | `ask.py`, `news.py`, `suggestions.py`, `reader.py`, `translation.py` | Explicit provider chat, on-demand feeds, privacy-aware autocomplete, local text extraction and consented third-party translation. |
 | `private_lock.py` | Cross-process leases preventing concurrent Ghost or named-environment processes from deleting a live profile. |
 | `windows_shell.py`, `windows_webview.py` | The Windows-only shell and pinned, attributed WebView2 initialization adapter. |
@@ -152,14 +153,12 @@ line is not a decision.
 CI: `.github/workflows/desktop-exe.yml` runs the rules and the audit on Ubuntu, then builds,
 smokes and publishes the binary on `windows-latest`.
 
-### What CI cannot prove
+### What CI can and cannot prove
 
-No job here opens a real window: the Windows runner has no interactive desktop, and a GUI launch
-that hangs is worse than a check that is missing. So the packaged binary is verified by behaviour
-that needs no display, and the windowed path (geometry, showing and hiding page windows, the bridge
-to the chrome page) is verified against a recording backend in `desktop/tests/fake_backend.py`
-rather than against a live webview. Running the `.exe` on a real machine is still the last step,
-and it is a step a human has to take.
+Windows CI exercises the source WinForms/WebView2 shell, website/toolbar bridge isolation,
+private lifecycle and selected browser interactions. The frozen executable is smoke-tested
+without a display. These automated checks are not an interactive visual review of the frozen GUI,
+a live VPN test, or proof that every website and provider works.
 
 ## Installing it on Windows
 
@@ -205,6 +204,9 @@ membership, ordering and session restoration; a thumbnail tab overview; per-envi
 saved pages; find in page; per-site desktop/mobile user-agent requests; and WebView2 downloads with
 progress, pause/resume, cancellation, opening, folder access and removal from the list. Downloads still use a native Save As dialog; removing a record does not delete its file.
 Private download records stay in memory, but files the user downloads remain on disk.
+Collections and saved page positions are per environment; Ghost keeps its own memory-only library.
+The page outline extracts headings locally. Saved positions are scroll coordinates, not semantic
+object anchors, and can move when a page's layout changes; open the saved page before jumping.
 
 The address bar suggests saved pages and history. Online suggestions are **off by default**, use
 only supported selected search providers, and are never sent in Ghost windows. The reader is a

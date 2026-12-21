@@ -16,6 +16,17 @@ class ChromeBridge:
     def __init__(self, browser: Browser) -> None:
         self._browser = browser
 
+    def collection_create(self, name: str): return self._browser.collection_create(name)
+    def collection_delete(self, group_id: str): return self._browser.collection_delete(group_id)
+    def collection_add_page(self, group_id: str): return self._browser.collection_add_page(group_id)
+    def collection_remove_page(self, group_id: str, page_id: str): return self._browser.collection_remove_page(group_id, page_id)
+    def collection_open_page(self, group_id: str, page_id: str): return self._browser.collection_open_page(group_id, page_id)
+    def save_position(self, name: str): return self._browser.save_position(name)
+    def remove_position(self, anchor_id: str): return self._browser.remove_position(anchor_id)
+    def open_position_page(self, anchor_id: str): return self._browser.open_position_page(anchor_id)
+    def jump_position(self, anchor_id: str): return self._browser.jump_position(anchor_id)
+    def page_outline(self): return self._browser.page_outline()
+    def jump_heading(self, url: str, index: int): return self._browser.jump_heading(url, index)
     def vpn_profiles(self): return self._browser.vpn_profiles()
     def vpn_settings(self): return self._browser.vpn_settings()
     def vpn_request(self, name: str, shared: bool, connect: bool): return self._browser.vpn_request(name, shared, connect)

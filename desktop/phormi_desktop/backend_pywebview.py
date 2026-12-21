@@ -447,6 +447,27 @@ class PyWebViewBackend:
         except Exception:  # noqa: BLE001 - PDFs and inaccessible documents cannot be read as HTML
             return None
 
+    def page_tool(self, handle: Any, operation: str, url: str = '', x: int = 0, y: int = 0) -> Any:
+        """Run one fixed, narrowly scoped page tool; callers cannot supply JavaScript."""
+        from . import page_tools
+        managed = self._managed_for(handle)
+        if not managed or managed is self._control or not managed.ready.is_set() or managed.closed:
+            return None
+        if operation == 'position':
+            script = page_tools.POSITION
+        elif operation == 'outline':
+            script = page_tools.OUTLINE
+        elif operation == 'scroll_position':
+            script = page_tools.scroll_position(url, x, y)
+        elif operation == 'scroll_heading':
+            script = page_tools.scroll_heading(url, x)
+        else:
+            return None
+        try:
+            return managed.window.evaluate_js(script)
+        except Exception:  # noqa: BLE001 - the view can close or navigate while the tool runs
+            return None
+
     def current_url(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)
         if not managed or not managed.ready.is_set() or managed.html_loading:

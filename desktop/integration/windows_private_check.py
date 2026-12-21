@@ -64,6 +64,9 @@ def main() -> int:
                     time.sleep(0.1)
                 assert app.downloads.list() and app.downloads.list()[0]['state'] == 'completed', 'private download did not complete'
                 assert app.downloads.path is None, 'private download list has a disk location'
+                assert app.collection_create('Private collection')['ok']
+                assert app.collection_add_page(app.library.list()['collections'][0]['id'])['ok']
+                assert app.library.path is None, 'private collection has a disk location' 
                 assert Path(saved_file).read_bytes() == b'Ghost saved file'
                 backend._download_picker = None
                 assert app.open_tab(address).ok
@@ -96,6 +99,7 @@ def main() -> int:
         else:
             assert Path(folder, 'private-test.txt').read_bytes() == b'Ghost saved file', 'cleanup removed the user-saved file'
             assert not list(Path(folder).rglob('phormi-downloads.json')), 'private download records were written'
+            assert not list(Path(folder).rglob('phormi-library.json')), 'private library was written'
             print('::notice::Ghost directory was removed, while the user-saved download remained and no download list was stored', flush=True)
     server.shutdown()
     server.server_close()

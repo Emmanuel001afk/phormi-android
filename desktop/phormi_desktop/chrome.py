@@ -189,6 +189,9 @@ button.ctl, select.ctl { min-height: 32px; border-radius: 4px; font-weight: 400;
 #address { min-height: 34px; border-radius: 4px; background: #F7F7F7; }
 body.native-frame #window-controls { display: none; }
 #panel { box-shadow: 0 4px 10px #0002; }
+.outline-heading { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; margin: 3px 0; text-align: left; }
+.collection-item { display: flex; align-items: center; gap: 5px; padding: 5px 0; }
+.collection-item .grow { overflow-wrap: anywhere; }
 body.ghost #bar { background: #252A38; }
 body.ghost #tab-row { background: #252A38; }
 body.ghost #navigation-row { background: #343B4D; }
@@ -216,6 +219,8 @@ var askBusy = false;
 var askIdentity = '';
 var tabPreviews = {};
 var overviewFilter = 'all';
+var outlineResult = null;
+var outlineLoading = false;
 var vpnView = false;
 var vpnResult = null;
 var vpnBusy = false;
@@ -735,6 +740,78 @@ function renderVpn(panel) {
   panel.appendChild(text('p', 'Opening a dialog is not a connection confirmation. Refresh to check the status reported by Windows. VPN routing and leak protection depend on your Windows configuration and provider.', 'facts'));
 }
 
+function loadOutline() {
+  if (!api() || outlineLoading) { return; }
+  outlineLoading = true; renderPanel();
+  api().page_outline().then(function (result) {
+    outlineResult = result; outlineLoading = false; renderPanel();
+  }).catch(function () {
+    outlineResult = {ok:false, message:'Could not read this page outline.', headings:[]};
+    outlineLoading = false; renderPanel();
+  });
+}
+function renderPageLibrary(panel) {
+  var library = state.library || {collections: [], anchors: []};
+  panel.appendChild(text('h2', 'Page outline'));
+  panel.appendChild(text('p', 'Read this page’s headings and jump to one. The outline stays on this computer.', 'lede'));
+  panel.appendChild(button(outlineLoading ? 'Reading…' : 'Load page outline', loadOutline));
+  if (outlineResult) {
+    panel.appendChild(text('p', outlineResult.message || '', 'lede'));
+    (outlineResult.headings || []).forEach(function (heading) {
+      var b = button('H' + heading.level + '  ' + heading.title, function () {
+        togglePanel(false); call('jump_heading', outlineResult.url, heading.index);
+      });
+      b.classList.add('outline-heading'); panel.appendChild(b);
+    });
+  }
+  panel.appendChild(text('h2', 'Saved positions'));
+  panel.appendChild(text('p', 'Save a scroll position and return to it later. Positions are approximate if the page changes.' +
+    (state.ghost ? ' Private positions last only until this window closes.' : ''), 'lede'));
+  panel.appendChild(button('Save current position', function () {
+    var name = window.prompt('Name this page position');
+    if (name !== null) { call('save_position', name); }
+  }));
+  (library.anchors || []).forEach(function (anchor) {
+    var row = document.createElement('div'); row.className = 'row';
+    var details = document.createElement('div'); details.className = 'grow';
+    details.appendChild(text('strong', anchor.name)); details.appendChild(text('small', anchor.url)); row.appendChild(details);
+    var actions = document.createElement('div'); actions.className = 'acts';
+    actions.appendChild(button('Open page', function () { togglePanel(false); call('open_position_page', anchor.id); }));
+    actions.appendChild(button('Jump here', function () { togglePanel(false); call('jump_position', anchor.id); }));
+    actions.appendChild(button('Remove', function () { call('remove_position', anchor.id); }));
+    row.appendChild(actions); panel.appendChild(row);
+  });
+  panel.appendChild(text('h2', 'Collections'));
+  panel.appendChild(text('p', 'Organise pages into collections in this environment.' +
+    (state.ghost ? ' Private collections are kept in memory only.' : ''), 'lede'));
+  if (library.message) { panel.appendChild(text('p', library.message, 'notice')); }
+  panel.appendChild(button('New collection', function () {
+    var name = window.prompt('Collection name');
+    if (name !== null) { call('collection_create', name); }
+  }));
+  (library.collections || []).forEach(function (group) {
+    var row = document.createElement('div'); row.className = 'row';
+    var details = document.createElement('div'); details.className = 'grow';
+    details.appendChild(text('strong', group.name));
+    (group.pages || []).forEach(function (page) {
+      var item = document.createElement('div'); item.className = 'collection-item';
+      item.appendChild(text('span', page.title, 'grow'));
+      item.appendChild(button('Open', function () { togglePanel(false); call('collection_open_page', group.id, page.id); }));
+      item.appendChild(button('Remove', function () { call('collection_remove_page', group.id, page.id); }));
+      details.appendChild(item);
+    });
+    row.appendChild(details);
+    var actions = document.createElement('div'); actions.className = 'acts';
+    actions.appendChild(button('Add current page', function () { call('collection_add_page', group.id); }));
+    actions.appendChild(button('Delete collection', function () {
+      if (window.confirm('Delete collection “' + group.name + '”? The websites will not be deleted.')) {
+        call('collection_delete', group.id);
+      }
+    }));
+    row.appendChild(actions); panel.appendChild(row);
+  });
+}
+
 function renderPanel() {
   var panel = el('panel');
   clear(panel);
@@ -769,6 +846,7 @@ function renderPanel() {
   downloads.id = 'download-list';
   panel.appendChild(downloads);
   renderDownloadList();
+  renderPageLibrary(panel);
   panel.appendChild(text('h2', 'Page tools'));
   panel.appendChild(button('Reader view', function () { togglePanel(false); call('toggle_reader'); }));
   panel.appendChild(text('p', 'Extracts text locally; the original page stays open.', 'lede'));

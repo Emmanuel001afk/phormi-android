@@ -49,6 +49,10 @@ class FakeBackend:
         self.open_request_handler = None
         self.download_manager = None
         self.opened_downloads = []
+        self.page_tools = []
+        self.page_position_result = None
+        self.page_outline_result = None
+        self.page_scroll_result = True
 
     # --- backend protocol -------------------------------------------------------------
     def set_site_mode_resolver(self, resolver) -> None:
@@ -122,6 +126,12 @@ class FakeBackend:
 
     def navigation(self, handle: Any, action: str) -> None:
         handle.states.append(action)
+
+    def page_tool(self, handle, operation, url='', x=0, y=0):
+        self.page_tools.append((handle, operation, url, x, y))
+        if operation == 'position': return self.page_position_result
+        if operation == 'outline': return self.page_outline_result
+        return self.page_scroll_result
 
     def current_url(self, handle: Any) -> Optional[str]:
         return handle.url

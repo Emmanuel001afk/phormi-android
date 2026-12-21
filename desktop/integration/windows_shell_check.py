@@ -63,7 +63,7 @@ class PageHandler(BaseHTTPRequestHandler):
             return
         is_download = self.path.startswith('/download')
         payload = (b'Phormi download test' if is_download else
-                   b'<html><head><title>Integration page</title></head><body>Phormi local test page</body></html>')
+                   b'<html><head><title>Integration page</title></head><body><h1>Phormi local test page</h1><div style="height:2400px"></div><h2>Second heading</h2><div style="height:1200px"></div></body></html>')
         self.send_response(200)
         self.send_header('Content-Type', 'application/octet-stream' if is_download else 'text/html; charset=utf-8')
         if is_download:
@@ -346,6 +346,28 @@ def main() -> int:
                 assert second.window.evaluate_js("document.querySelector('#phormi-reader-view-root').shadowRoot.querySelector('p').textContent").find('Phormi local test page') >= 0
                 assert app.toggle_reader()['ok'], 'reader view did not close'
                 assert second.window.evaluate_js("document.getElementById('phormi-reader-view-root') === null")
+                # Exercise actual page scripts, bridge serialization, persistent collections and
+                # scrolling against a real page, without giving that page the toolbar bridge.
+                outline = app.page_outline()
+                assert outline['ok'] and [h['title'] for h in outline['headings']] == ['Phormi local test page', 'Second heading'], f'bad outline: {outline}'
+                assert app.jump_heading(address, 1)['ok'], 'heading jump failed'
+                assert second.window.evaluate_js('window.scrollY') > 200, 'heading did not scroll the actual page'
+                assert app.save_position('Integration position')['ok'], 'position capture failed'
+                position_id = app.state()['library']['anchors'][0]['id']
+                second.window.evaluate_js('window.scrollTo(0,0); true')
+                assert app.jump_position(position_id)['ok'], 'position restore failed'
+                assert second.window.evaluate_js('window.scrollY') > 200, 'position did not restore actual scroll'
+                assert not app.jump_heading('https://wrong.example/', 0)['ok'], 'stale outline was accepted'
+                assert app.collection_create('Integration collection')['ok']
+                collection = app.state()['library']['collections'][0]
+                assert app.collection_add_page(collection['id'])['ok'], 'collection save failed'
+                toolbar.evaluate_js("refresh(); true")
+                end = time.monotonic() + 10
+                while not toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Integration collection')") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Integration collection')"), 'collection missing from toolbar'
+                assert 'undefined' == second.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.collection_delete)"), 'website received collection bridge'
+                print('::notice::Real WebView2 outline, position capture/restore, collection and page isolation passed', flush=True)
                 snapshot = app.state()
                 assert address in snapshot['history'], 'visited URL missing from history'
                 assert app.active_tab().label == 'Integration page', 'page title not reflected in tab'
