@@ -338,6 +338,27 @@ function renderPanel() {
     panel.appendChild(saved);
   });
 
+  panel.appendChild(text('h2', 'History'));
+  if (state.ghost) {
+    panel.appendChild(text('p', 'Private windows do not save history.', 'lede'));
+  } else if (!(state.history || []).length) {
+    panel.appendChild(text('p', 'No browsing history yet.', 'lede'));
+  } else {
+    panel.appendChild(button('Clear history', function () {
+      if (window.confirm('Clear this environment’s browsing history?')) { call('clear_history'); }
+    }));
+    (state.history || []).forEach(function (url) {
+      var row = document.createElement('div');
+      row.className = 'row';
+      row.appendChild(text('span', url, 'grow'));
+      row.appendChild(button('Open', function () {
+        var tab = activeTab();
+        if (tab) { togglePanel(false); call('go', tab.id, url); }
+      }));
+      panel.appendChild(row);
+    });
+  }
+
   var ghost = document.createElement('div');
   ghost.className = 'row';
   var grow = document.createElement('div');
@@ -418,7 +439,7 @@ function boot() {
   ['back', 'forward', 'reload'].forEach(function(action) {
     el(action).addEventListener('click', function () { call('page_navigation', action); });
   });
-  el('keep').addEventListener('click', function () { call('save_quick_access'); });
+  el('keep').addEventListener('click', function () { call('save_current_page'); });
   el('minimize').addEventListener('click', function () { call('window_minimize'); });
   el('maximize').addEventListener('click', function () { call('window_maximize'); });
   el('quit').addEventListener('click', function () { call('quit_browser'); });

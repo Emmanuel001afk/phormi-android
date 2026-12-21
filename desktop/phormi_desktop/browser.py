@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional, Protocol, Sequence
 
-from . import layout, persistence, policy, session as session_module, settings as settings_module, start_page as start_page_module, storage
+from . import history as history_module, layout, persistence, policy, session as session_module, settings as settings_module, start_page as start_page_module, storage
 from .platform import Capabilities
 
 BLANK = "about:blank"
@@ -130,6 +130,9 @@ class Browser:
         self.record = persistence.SessionRecord() if session.ghost else persistence.read(self.profile_folder)
         #: Read by every window, including a private one; written by none that is private.
         self.settings = settings_module.read(session.base_dir)
+        # Never construct or write a history store for a private process.
+        self.history = None if session.ghost else history_module.History(self.profile_folder)
+        self._last_history_url: Optional[str] = None
 
     # --- what this system can do ------------------------------------------------------
     @property
@@ -700,7 +703,13 @@ class Browser:
     def state(self) -> dict:
         """Everything the chrome bar draws, as plain data."""
         self.sync_from_backend()
+        active = self.active_tab()
+        current_url = active.url if active and policy.incoming_url(active.url) else None
+        if self.history and current_url and current_url != self._last_history_url:
+            self.history.record(current_url)
+        self._last_history_url = current_url
         return {
+            "history": self.history.list() if self.history else [],
             "environment": self.environment_label,
             "badge": policy.BADGE_GLYPH,
             "ghost": self.session.ghost,
@@ -769,6 +778,13 @@ class Browser:
         }
         return payload
 
+    def clear_history(self) -> dict:
+        if self.history is None:
+            return self._as_dict(Outcome(False, "Private windows do not keep browsing history."))
+        if not self.history.clear():
+            return self._as_dict(Outcome(False, "Phormi could not clear the history file."))
+        return self._as_dict(Outcome(True, "Browsing history cleared."))
+
     def page_navigation(self, action: str) -> dict:
         """Navigate the active page's own history, not the privileged toolbar."""
         tab = self.active_tab()
@@ -779,6 +795,9 @@ class Browser:
 
     def home_page(self) -> dict:
         return self._as_dict(self.home())
+
+    def save_current_page(self) -> dict:
+        return self._as_dict(self.save_quick_access())
 
     def window_minimize(self) -> dict:
         return self._as_dict(self.minimize_window())

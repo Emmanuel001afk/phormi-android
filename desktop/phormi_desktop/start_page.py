@@ -46,7 +46,6 @@ NOT_HERE_YET = (
     "Ask",
     "News",
     "Tab groups",
-    "History",
 )
 
 _MARKUP = """<!DOCTYPE html>

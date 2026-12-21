@@ -972,7 +972,7 @@ for method in ("load_html", "minimize", "maximize", "restore"):
 require(chrome_source, 'id="window-controls"',
         "the bar must carry the window controls where a Windows user looks for them")
 for control, call in (("minimize", "window_minimize"), ("maximize", "window_maximize"),
-                      ("home", "home_page"), ("keep", "save_quick_access")):
+                      ("home", "home_page"), ("keep", "save_current_page")):
     require(chrome_source, f'id="{control}"', f"the bar must draw a {control} control")
     require(chrome_source, f"call('{call}')", f"the {control} control must reach {call}")
 

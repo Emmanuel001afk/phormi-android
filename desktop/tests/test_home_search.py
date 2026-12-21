@@ -43,7 +43,7 @@ class HomeSearchTest(unittest.TestCase):
     def test_saved_page_can_be_removed_but_not_from_ghost(self):
         backend, app, base = make(urls=("https://example.com",))
         app.start()
-        self.assertTrue(app.save_quick_access().ok)
+        self.assertTrue(app.save_current_page()["ok"])
         _, ghost, _ = make(ghost=True, base=base)
         ghost.start()
         self.assertFalse(ghost.remove_saved_page("https://example.com")["ok"])
@@ -55,6 +55,24 @@ class HomeSearchTest(unittest.TestCase):
         self.assertNotIn('href="javascript:', html)
         self.assertNotIn('href="file:', html)
         self.assertIn('href="https://example.com"', html)
+
+    def test_history_is_per_environment_and_never_written_by_ghost(self):
+        from phormi_desktop import history
+        _, app, base = make(urls=("https://normal.example",))
+        app.start()
+        self.assertIn("https://normal.example", app.state()["history"])
+        self.assertTrue((Path(app.profile_folder) / history.FILENAME).exists())
+        _, other, _ = make(base=base, flags=("--environment", "Work"))
+        other.start()
+        self.assertEqual([], other.state()["history"])
+        _, ghost, _ = make(base=base, ghost=True, urls=("https://private.example",))
+        ghost.start()
+        self.assertEqual([], ghost.state()["history"])
+        self.assertFalse((Path(ghost.profile_folder) / history.FILENAME).exists())
+        self.assertFalse(ghost.clear_history()["ok"])
+        self.assertTrue(app.clear_history()["ok"])
+        self.assertEqual([], app.history.list())
+        self.assertEqual([], app.state()["history"], "clearing does not immediately re-add the open page")
 
     def test_changing_engine_refreshes_home_pages(self):
         backend, app, _ = make()

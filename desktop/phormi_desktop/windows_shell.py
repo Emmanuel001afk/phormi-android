@@ -26,10 +26,27 @@ class WindowsShell:
     def _invoke(self, fn: Callable[[], None]) -> None:
         from System import Action  # type: ignore  # imported only on Windows
         form = self.form
-        if form.InvokeRequired:
-            form.Invoke(Action(fn))
-        else:
+        if not form.InvokeRequired:
             fn()
+            return
+        # A synchronous WinForms Invoke can deadlock with pythonnet callbacks competing for
+        # the GIL. BeginInvoke returns immediately; Event.wait releases the GIL while the UI
+        # thread runs the delegate. Retain exceptions so failures are not silently swallowed.
+        completed = threading.Event()
+        errors: list[BaseException] = []
+        def invoke_and_signal() -> None:
+            try:
+                fn()
+            except BaseException as exc:
+                errors.append(exc)
+            finally:
+                completed.set()
+        delegate = Action(invoke_and_signal)
+        form.BeginInvoke(delegate)
+        if not completed.wait(20):
+            raise TimeoutError("The Windows GUI thread did not respond")
+        if errors:
+            raise RuntimeError("Windows GUI operation failed") from errors[0]
 
     def attach_chrome(self, window: Any) -> None:
         print('DIAGNOSTIC attaching chrome', flush=True)
