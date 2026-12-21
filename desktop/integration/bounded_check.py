@@ -4,7 +4,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-script = Path(__file__).with_name('windows_shell_check.py')
+script = Path(__file__).with_name(sys.argv[1] if len(sys.argv) > 1 else 'windows_shell_check.py')
 with tempfile.TemporaryDirectory(prefix='phormi-gui-log-') as folder:
     output = Path(folder) / 'output.log'
     with output.open('w', encoding='utf-8') as log:

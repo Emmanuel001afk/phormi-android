@@ -1,0 +1,78 @@
+"""Exercise Ghost isolation and its live-profile lifecycle on the real Windows WebView2."""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import threading
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from phormi_desktop import browser, session
+from phormi_desktop.backend_pywebview import PyWebViewBackend
+
+
+class Page(BaseHTTPRequestHandler):
+    def do_GET(self):
+        data = b'<html><body>Private session check</body></html>'
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+    def log_message(self, *args):
+        pass
+
+
+def main() -> int:
+    failures: list[str] = []
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    address = f'http://127.0.0.1:{server.server_port}/'
+    with tempfile.TemporaryDirectory(prefix='phormi-private-check-', ignore_cleanup_errors=True) as folder:
+        config = session.parse_args([session.BASE_DIR_FLAG, folder, session.GHOST_FLAG,
+                                     session.URL_FLAG, address], renderer='edgechromium')
+        backend = PyWebViewBackend(config)
+        app = browser.Browser(backend, config)
+        assert app.start().ok
+        private, path = session.webview_storage(config)
+        assert private and path
+        def verify():
+            try:
+                first = app.tabs[0].handle
+                assert first.ready.wait(30) and first.window.events.loaded.wait(30), 'first private tab did not load'
+                def inspect():
+                    assert first.window.native.webview.CreationProperties.IsInPrivateModeEnabled
+                backend._shell._invoke(inspect)
+                first.window.evaluate_js("document.cookie = 'phormi_private_check=one; path=/'; true")
+                assert 'phormi_private_check=one' in first.window.evaluate_js('document.cookie')
+                assert app.open_tab(address).ok
+                second = app.tabs[1].handle
+                assert second.ready.wait(30) and second.window.events.loaded.wait(30), 'second private tab did not load'
+                assert 'phormi_private_check=one' in second.window.evaluate_js('document.cookie'), 'opening a Ghost tab erased live cookies'
+                assert app.close_tab(app.tabs[1].tab_id).ok
+                assert os.path.isdir(path), 'closing a Ghost tab erased live private storage'
+                rival = browser.Browser(PyWebViewBackend(config), config)
+                assert not rival.start().ok, 'second Ghost process did not respect its storage lease'
+                print('::notice::Ghost WebView2 is InPrivate, retains cookies across tabs, and protects its live folder', flush=True)
+            except BaseException:
+                error = traceback.format_exc()
+                failures.append(error)
+                print('::error::' + error.replace('%', '%25').replace('\n', '%0A').replace('\r', '%0D'), flush=True)
+            finally:
+                backend.quit()
+        backend.configure_webview()
+        backend.webview.start(func=verify, private_mode=private, storage_path=path)
+        result = app.shutdown(destroy_windows=False)
+        if not result.ok or os.path.exists(path):
+            failures.append(result.message)
+            print('::error::Private cleanup failed: ' + result.message, flush=True)
+    server.shutdown()
+    server.server_close()
+    return 1 if failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
