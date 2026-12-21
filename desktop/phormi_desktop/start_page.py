@@ -118,7 +118,7 @@ def _tile(url: str) -> str:
     A plain link on purpose: this page has no bridge to Python, and a tile does not need one. The
     label is the host rather than a fetched favicon — the phone gets its favicons from a third-party
     service per tile, and a start page that leaks which sites you keep to that service before you
-    have visited any of them is not a trade this replica makes silently.
+    have visited any of them is not a trade the desktop browser makes silently.
     """
     label = url.split("//", 1)[-1].split("/", 1)[0] or url
     safe = html.escape(url, quote=True)

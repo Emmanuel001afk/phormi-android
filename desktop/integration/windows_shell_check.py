@@ -261,6 +261,9 @@ def main() -> int:
                 # deterministic fake: CI has no configured VPN or permission to connect one.
                 from phormi_desktop import windows_vpn
                 original_vpn = windows_vpn.WindowsVpn
+                actual_vpn = original_vpn().profiles()
+                assert actual_vpn.ok, 'Windows VPN profile query failed: ' + actual_vpn.message
+                print('DIAGNOSTIC Windows VPN profile query succeeded; count=' + str(len(actual_vpn.profiles)), flush=True)
                 class FakeVpn:
                     status = 'Disconnected'
                     def profiles(self):

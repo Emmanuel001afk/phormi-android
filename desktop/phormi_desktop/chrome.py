@@ -31,8 +31,7 @@ from __future__ import annotations
 
 import json
 
-#: The brand palette, taken from ``app/src/main/res/values/colors.xml`` so the desktop bar is the
-#: same app as the phone one rather than a re-imagining of it.
+#: Neutral Windows-style desktop palette shared by the toolbar and start page.
 PALETTE = {
     "background": "#F3F3F3", "surface": "#FFFFFF", "surface_soft": "#F5F5F5",
     "text": "#1B1B1B", "secondary": "#616161", "accent": "#0067C0",
@@ -128,6 +127,7 @@ button.ctl.primary:hover { background: #2A49C4; }
   background: var(--surface-soft); min-height: 30px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap;
 }
+#message:empty { display: none; }
 #message.bad, #message.good { position: fixed; z-index: 20; top: 2px; right: 110px;
   max-width: 48%; border: 1px solid var(--border); border-radius: 7px; pointer-events: none; }
 #message.bad { color: var(--danger); background: #FBE9E7; }
