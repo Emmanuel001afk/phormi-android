@@ -36,6 +36,7 @@ import os
 import subprocess
 import sys
 import threading
+from uuid import uuid4
 from typing import Any, Callable, Optional, Sequence
 
 from . import chrome, layout, platform as platform_policy, session as session_module
@@ -133,20 +134,25 @@ class PyWebViewBackend:
         if self._shell is None and sys.platform == "win32" and self.session.renderer == "edgechromium":
             from .windows_shell import WindowsShell
             self._shell = WindowsShell()
-        window = self.webview.create_window(
-            title=title,
-            url=url,
-            html=html,
-            js_api=js_api,
-            x=rect.x,
-            y=rect.y,
-            width=rect.width,
-            height=rect.height,
-            resizable=resizable,
-            frameless=frameless,
-            on_top=on_top,
-            background_color="#FFFDF7",
-        )
+        # pywebview creates later windows synchronously before returning them. For the pinned
+        # Windows backend we need before_show installed *before* its native Form is created,
+        # otherwise moving an initialized WebView2 between top-level windows can deadlock.
+        dynamic = bool(self._shell and self._control and
+                       self._control.window.events.shown.is_set())
+        if dynamic:
+            from webview.window import Window
+            window = Window(uid="child_" + uuid4().hex[:8], title=title, url=url,
+                            html=html, js_api=js_api, x=rect.x, y=rect.y,
+                            width=rect.width, height=rect.height, resizable=resizable,
+                            frameless=frameless, on_top=on_top, background_color="#FFFDF7")
+            self.webview.windows.append(window)
+        else:
+            window = self.webview.create_window(
+                title=title, url=url, html=html, js_api=js_api,
+                x=rect.x, y=rect.y, width=rect.width, height=rect.height,
+                resizable=resizable, frameless=frameless, on_top=on_top,
+                background_color="#FFFDF7",
+            )
         managed = _Managed(window)
         managed.html_loading = html is not None and js_api is None
         with self._lock:
@@ -162,18 +168,24 @@ class PyWebViewBackend:
                 if managed._shown_started:
                     return
                 managed._shown_started = True
-            if self._shell:
-                if js_api is not None:
-                    self._shell.attach_chrome(window)
-                else:
-                    self._shell.attach_page(window)
             managed.flush()
 
+        if self._shell:
+            if js_api is not None:
+                window.events.before_show += lambda: self._shell.attach_chrome(window)
+            else:
+                window.events.before_show += lambda: self._shell.attach_page(window)
         window.events.shown += on_shown
         window.events.loaded += lambda: setattr(managed, "html_loading", False)
         window.events.closed += lambda: self._mark_closed(window)
         if window.events.loaded.is_set():
             managed.html_loading = False
+        if dynamic:
+            gui = self._control.window.gui
+            if not window._initialize(gui=gui, server=None):
+                self.webview.windows.remove(window)
+                raise RuntimeError("The new browser tab could not initialize")
+            gui.create_window(window)
         if window.events.shown.is_set():
             threading.Thread(target=on_shown, daemon=True).start()
         return managed
