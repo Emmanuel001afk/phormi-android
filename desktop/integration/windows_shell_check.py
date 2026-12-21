@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import faulthandler
+import logging
 import sys
 import tempfile
 import threading
@@ -18,7 +19,14 @@ from phormi_desktop import browser, session
 from phormi_desktop.backend_pywebview import PyWebViewBackend
 
 
+class Annotation(logging.Handler):
+    def emit(self, record):
+        if record.levelno >= logging.ERROR:
+            print('::error::pywebview: ' + self.format(record).replace('%', '%25').replace('\n', '%0A').replace('\r', '%0D'), flush=True)
+
+
 def main() -> int:
+    logging.getLogger('pywebview').addHandler(Annotation())
     faulthandler.dump_traceback_later(45)
     print("DIAGNOSTIC beginning shell test", flush=True)
     def deadline():
