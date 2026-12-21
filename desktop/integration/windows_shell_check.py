@@ -283,14 +283,29 @@ def main() -> int:
                 while not any(path.startswith('/test') and 'Android' in ua for path, ua in PageHandler.user_agents[start:]) and time.monotonic() < end:
                     time.sleep(0.1)
                 assert any(path.startswith('/test') and 'Android' in ua for path, ua in PageHandler.user_agents[start:]), f'mobile user agent was not sent: {PageHandler.user_agents[start:]}'
+                end = time.monotonic() + 10
+                while 'Android' not in (second.window.evaluate_js('navigator.userAgent') or '') and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert 'Android' in second.window.evaluate_js('navigator.userAgent'), 'page did not see the mobile user agent'
                 start = len(PageHandler.user_agents)
                 assert app.choose_site_mode('desktop')['ok'], 'desktop request choice failed'
                 end = time.monotonic() + 15
                 while not any(path.startswith('/test') and 'Windows' in ua for path, ua in PageHandler.user_agents[start:]) and time.monotonic() < end:
                     time.sleep(0.1)
                 assert any(path.startswith('/test') and 'Windows' in ua for path, ua in PageHandler.user_agents[start:]), f'desktop user agent was not restored: {PageHandler.user_agents[start:]}'
+                end = time.monotonic() + 10
+                while 'Windows' not in (second.window.evaluate_js('navigator.userAgent') or '') and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert 'Windows' in second.window.evaluate_js('navigator.userAgent'), 'page did not see the desktop user agent'
                 print('DIAGNOSTIC per-site request user agents checked', flush=True)
-                assert backend.find_text(second, 'local test page') is True, 'find in page did not find visible text'
+                end = time.monotonic() + 10
+                found = False
+                while time.monotonic() < end:
+                    found = backend.find_text(second, 'local test page') is True
+                    if found:
+                        break
+                    time.sleep(0.1)
+                assert found, 'find in page did not find visible text'
                 assert app.toggle_reader()['ok'], 'reader view did not open'
                 assert second.window.evaluate_js("document.querySelector('#phormi-reader-view-root').shadowRoot.querySelector('p').textContent").find('Phormi local test page') >= 0
                 assert app.toggle_reader()['ok'], 'reader view did not close'
