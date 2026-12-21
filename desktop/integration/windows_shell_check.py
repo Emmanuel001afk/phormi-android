@@ -30,9 +30,13 @@ class Annotation(logging.Handler):
 
 class PageHandler(BaseHTTPRequestHandler):
     def do_GET(self):
-        payload = b'<html><head><title>Integration page</title></head><body>Phormi local test page</body></html>'
+        is_download = self.path.startswith('/download')
+        payload = (b'Phormi download test' if is_download else
+                   b'<html><head><title>Integration page</title></head><body>Phormi local test page</body></html>')
         self.send_response(200)
-        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Type', 'application/octet-stream' if is_download else 'text/html; charset=utf-8')
+        if is_download:
+            self.send_header('Content-Disposition', 'attachment; filename="phormi-test.txt"')
         self.send_header('Content-Length', str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
@@ -122,6 +126,23 @@ def main() -> int:
                 assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Research')")
                 assert 'undefined' == first.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.create_group)")
                 print('DIAGNOSTIC group bridge and UI checked', flush=True)
+                download_file = str(Path(folder) / 'phormi-test.txt')
+                def choose_test_file(args):
+                    args.ResultFilePath = download_file
+                    args.Handled = True
+                backend._download_picker = choose_test_file
+                first.window.evaluate_js("var a=document.createElement('a'); a.href=" + json.dumps(address.rsplit('/', 1)[0] + '/download') + "; document.body.appendChild(a); a.click(); true")
+                end = time.monotonic() + 25
+                while (not app.downloads.list() or app.downloads.list()[0]['state'] == 'in_progress') and time.monotonic() < end:
+                    time.sleep(0.1)
+                records = app.downloads.list()
+                assert records and records[0]['state'] == 'completed', f'download did not complete: {records}'
+                assert Path(download_file).read_bytes() == b'Phormi download test'
+                assert records[0]['received'] == len(b'Phormi download test')
+                assert app.download_action(records[0]['id'], 'remove')['ok']
+                assert Path(download_file).is_file(), 'removing a download record deleted the file'
+                backend._download_picker = None
+                print('DIAGNOSTIC native WebView2 download tracking checked', flush=True)
                 first.window.evaluate_js("window.open(" + json.dumps(address) + ", '_blank'); true")
                 end = time.monotonic() + 15
                 while len(app.tabs) < 2 and time.monotonic() < end:

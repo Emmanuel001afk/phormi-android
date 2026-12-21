@@ -31,6 +31,8 @@ class ChromeBridge:
     def environment_window(self, name: str): return self._browser.environment_window(name)
     def standing_environment(self, name: Optional[str]): return self._browser.standing_environment(name)
     def search_engine_choice(self, name: Optional[str]): return self._browser.search_engine_choice(name)
+    def download_state(self): return self._browser.download_state()
+    def download_action(self, item_id: str, action: str): return self._browser.download_action(item_id, action)
     def ask_question(self, endpoint: str, key: str, model: str, question: str, include_page: bool):
         return self._browser.ask_question(endpoint, key, model, question, include_page)
     def reset_ask(self): return self._browser.reset_ask()

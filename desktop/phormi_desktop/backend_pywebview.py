@@ -98,6 +98,9 @@ class PyWebViewBackend:
             self._shell = WindowsShell()
         self._control: Optional[_Managed] = None
         self._open_request_handler: Optional[Callable[[Any, str], None]] = None
+        self._downloads = None
+        self._download_operations: dict[str, tuple] = {}
+        self._download_picker = None  # integration injection; production always uses native Save As
 
     # --- import ---------------------------------------------------------------------
     @property
@@ -115,6 +118,69 @@ class PyWebViewBackend:
         return self._webview
 
     # --- backend protocol ------------------------------------------------------------
+    def set_download_manager(self, manager: Any) -> None:
+        self._downloads = manager
+
+    def _download_start(self, managed: _Managed, engine: Any, sender: Any, args: Any, upstream: Any) -> None:
+        if self._download_picker is None:
+            upstream(engine, sender, args)
+        else:
+            self._download_picker(args)
+        if args.Cancel or self._downloads is None:
+            return
+        operation = args.DownloadOperation
+        def number(value: Any) -> int:
+            try:
+                return max(0, int(value or 0))
+            except (TypeError, ValueError, OverflowError):
+                return 0
+        item_id = self._downloads.begin(str(args.ResultFilePath), str(operation.Uri),
+                                        number(operation.TotalBytesToReceive))
+        def update(sender: Any, event: Any) -> None:
+            try:
+                native_state = str(operation.State).lower()
+                state = {"inprogress": "in_progress", "completed": "completed",
+                         "interrupted": "interrupted"}.get(native_state, "interrupted")
+                reason = str(operation.InterruptReason) if state == "interrupted" else ""
+                self._downloads.update(item_id, number(operation.BytesReceived),
+                                       number(operation.TotalBytesToReceive), state, reason)
+                if state != "in_progress":
+                    operation.BytesReceivedChanged -= update
+                    operation.StateChanged -= update
+                    with self._lock:
+                        self._download_operations.pop(item_id, None)
+            except Exception:  # noqa: BLE001 - a released native operation may no longer answer
+                return
+        operation.BytesReceivedChanged += update
+        operation.StateChanged += update
+        # Keep both Python callbacks and the operation alive through the download.
+        with self._lock:
+            self._download_operations[item_id] = (operation, update)
+        update(None, None)
+
+    def cancel_download(self, item_id: str) -> bool:
+        with self._lock:
+            pair = self._download_operations.get(item_id)
+        if not pair or not self._shell:
+            return False
+        try:
+            self._shell._invoke(lambda: pair[0].Cancel())
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def open_download(self, path: str, show_folder: bool = False) -> bool:
+        if os.name != "nt":
+            return False
+        target = os.path.dirname(path) if show_folder else path
+        if not target or not os.path.exists(target):
+            return False
+        try:
+            os.startfile(target)  # type: ignore[attr-defined]
+            return True
+        except OSError:
+            return False
+
     def set_open_request_handler(self, handler: Callable[[Any, str], None]) -> None:
         self._open_request_handler = handler
 
@@ -169,6 +235,7 @@ class PyWebViewBackend:
         managed = _Managed(window)
         # This private attribute is not exposed through the page's js_api.
         window._phormi_open_request = lambda url: self._dispatch_open_request(managed, url)
+        window._phormi_download_starting = lambda engine, sender, args, upstream: self._download_start(managed, engine, sender, args, upstream)
         managed.html_loading = html is not None and js_api is None
         with self._lock:
             self._managed[id(window)] = managed

@@ -567,6 +567,60 @@ function renderNews(panel) {
   });
 }
 
+function sizeLabel(bytes) {
+  if (bytes < 1024) { return bytes + ' B'; }
+  if (bytes < 1048576) { return (bytes / 1024).toFixed(1) + ' KB'; }
+  return (bytes / 1048576).toFixed(1) + ' MB';
+}
+function downloadStatus(item) {
+  var count = sizeLabel(item.received || 0) + (item.total ? ' / ' + sizeLabel(item.total) : '');
+  return item.state.replace('_', ' ') + ' · ' + count + (item.reason ? ' · ' + item.reason : '');
+}
+function renderDownloadList() {
+  var list = el('download-list');
+  if (!list) { return; }
+  clear(list);
+  if (!(state.downloads || []).length) { list.appendChild(text('p', 'No downloads in this window yet.', 'lede')); }
+  (state.downloads || []).forEach(function (item) {
+    var row = document.createElement('div');
+    row.className = 'row';
+    row.dataset.downloadId = item.id;
+    var grow = document.createElement('div');
+    grow.className = 'grow';
+    grow.appendChild(text('strong', item.name || 'Download'));
+    grow.appendChild(text('small', downloadStatus(item), 'download-status'));
+    grow.appendChild(text('small', item.path));
+    row.appendChild(grow);
+    var acts = document.createElement('div');
+    acts.className = 'acts';
+    if (item.state === 'in_progress') {
+      acts.appendChild(button('Cancel', function () { call('download_action', item.id, 'cancel'); }));
+    } else {
+      if (item.state === 'completed') { acts.appendChild(button('Open', function () { call('download_action', item.id, 'open'); })); }
+      acts.appendChild(button('Show folder', function () { call('download_action', item.id, 'folder'); }));
+      acts.appendChild(button('Remove from list', function () { call('download_action', item.id, 'remove'); }));
+    }
+    row.appendChild(acts);
+    list.appendChild(row);
+  });
+}
+function pollDownloads() {
+  if (!panelOpen || !api()) { return; }
+  api().download_state().then(function (items) {
+    if (!panelOpen || !Array.isArray(items)) { return; }
+    var previous = state.downloads || [];
+    var changed = items.length !== previous.length || items.some(function (item, index) {
+      return !previous[index] || item.id !== previous[index].id || item.state !== previous[index].state;
+    });
+    state.downloads = items;
+    if (changed) { renderDownloadList(); return; }
+    Array.prototype.forEach.call(el('download-list').querySelectorAll('[data-download-id]'), function (row) {
+      var item = items.find(function (value) { return value.id === row.dataset.downloadId; });
+      if (item) { row.querySelector('.download-status').textContent = downloadStatus(item); }
+    });
+  }).catch(function () {});
+}
+
 function renderPanel() {
   var panel = el('panel');
   clear(panel);
@@ -581,6 +635,13 @@ function renderPanel() {
     panel.appendChild(row);
   });
   renderGroups(panel);
+  panel.appendChild(text('h2', 'Downloads'));
+  panel.appendChild(text('p', state.ghost ? 'Private download records disappear when this window closes; downloaded files remain.'
+    : 'Removing a download from the list does not delete its file.', 'lede'));
+  var downloads = document.createElement('div');
+  downloads.id = 'download-list';
+  panel.appendChild(downloads);
+  renderDownloadList();
   panel.appendChild(text('h2', 'Page tools'));
   panel.appendChild(button('Reader view', function () { togglePanel(false); call('toggle_reader'); }));
   panel.appendChild(text('p', 'Extracts text locally; the original page stays open.', 'lede'));
@@ -796,7 +857,9 @@ function paint() {
   badge.textContent = (state.badge || '') + ' ' + state.environment;
   renderTabs();
   renderAddress();
+  var panelScroll = el('panel').scrollTop;
   renderPanel();
+  el('panel').scrollTop = panelScroll;
   var ghostButton = el('ghost');
   ghostButton.style.display = state.canHaveGhost && !state.ghost ? '' : 'none';
   // The same button maximises and restores, so it has to say which one it is about to do.
@@ -886,7 +949,8 @@ function boot() {
   // A page's own title arrives after it loads, so the strip is re-read on a slow tick — never
   // while the address field has the keyboard, which would throw away what is being typed.
   setInterval(function () {
-    if (document.activeElement !== field && !panelOpen) { refresh(); }
+    if (panelOpen) { pollDownloads(); }
+    else if (document.activeElement !== field) { refresh(); }
   }, 1500);
 }
 

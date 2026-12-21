@@ -47,8 +47,21 @@ class FakeBackend:
         self.quit_called = False
         self.chrome_html = "<html><body>chrome</body></html>"
         self.open_request_handler = None
+        self.download_manager = None
+        self.opened_downloads = []
 
     # --- backend protocol -------------------------------------------------------------
+    def set_download_manager(self, manager) -> None:
+        self.download_manager = manager
+
+    def cancel_download(self, item_id) -> bool:
+        self.download_manager.update(item_id, 0, 0, 'interrupted', 'User cancelled')
+        return True
+
+    def open_download(self, path, show_folder=False) -> bool:
+        self.opened_downloads.append((path, show_folder))
+        return True
+
     def set_open_request_handler(self, handler) -> None:
         self.open_request_handler = handler
 

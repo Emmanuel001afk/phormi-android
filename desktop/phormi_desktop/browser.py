@@ -25,7 +25,7 @@ from threading import Lock
 from typing import Any, Callable, Optional, Protocol, Sequence
 from urllib.parse import urlsplit
 
-from . import ask, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation
+from . import ask, downloads, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -69,6 +69,9 @@ class Backend(Protocol):
     """What Phormi asks an operating system's webview to do."""
 
     def set_open_request_handler(self, handler: Callable[[Any, str], None]) -> None: ...
+    def set_download_manager(self, manager: Any) -> None: ...
+    def cancel_download(self, item_id: str) -> bool: ...
+    def open_download(self, path: str, show_folder: bool = False) -> bool: ...
     def renderer(self) -> Optional[str]: ...
     def screen(self) -> tuple[int, int]: ...
     def control_html(self) -> str: ...
@@ -141,6 +144,7 @@ class Browser:
         self.settings = settings_module.read(session.base_dir)
         # Never construct or write a history store for a private process.
         self.history = None if session.ghost else history_module.History(self.profile_folder)
+        self.downloads = downloads.Downloads(self.profile_folder, private=session.ghost)
         self._news_cache: list[dict] = []
         self._ask_history: list[dict] = []
         self._ask_identity: Optional[tuple[str, str]] = None
@@ -205,6 +209,7 @@ class Browser:
             if reason:
                 self.notices.append(reason)
         self.backend.set_open_request_handler(self.open_page_link)
+        self.backend.set_download_manager(self.downloads)
         self._create_control_window()
         restored = self._initial_urls()
         restoring_record = not self.session.urls and not self.session.ghost and bool(self.record.tabs)
@@ -795,6 +800,7 @@ class Browser:
         self._last_history_url = current_url
         return {
             "history": self.history.list() if self.history else [],
+            "downloads": self.downloads.list(),
             "environment": self.environment_label,
             "badge": policy.BADGE_GLYPH,
             "ghost": self.session.ghost,
@@ -950,6 +956,27 @@ class Browser:
             "action": plan.action,
         }
         return payload
+
+    def download_state(self) -> list[dict]:
+        return self.downloads.list()
+
+    def download_action(self, item_id: str, action: str) -> dict:
+        item = self.downloads.get(item_id)
+        if not item:
+            return self._as_dict(Outcome(False, "That download is no longer in the list."))
+        if action == "remove":
+            ok = self.downloads.remove(item_id)
+            return self._as_dict(Outcome(ok, "Download removed from the list; its file was not deleted." if ok
+                                         else "An active download cannot be removed, or the list could not be saved."))
+        if action == "cancel":
+            ok = item['state'] == 'in_progress' and self.backend.cancel_download(item_id)
+            return self._as_dict(Outcome(ok, "Cancellation requested." if ok else "That download cannot be cancelled."))
+        if action in ("open", "folder"):
+            if action == "open" and item['state'] != 'completed':
+                return self._as_dict(Outcome(False, "The file has not finished downloading."))
+            ok = self.backend.open_download(item['path'], show_folder=action == "folder")
+            return self._as_dict(Outcome(ok, "Opened." if ok else "The file or folder could not be opened."))
+        return self._as_dict(Outcome(False, "Unknown download action."))
 
     def ask_question(self, endpoint: str, key: str, model: str, question: str, include_page: bool) -> dict:
         problem = ask.validate(endpoint, key, model, question)

@@ -64,6 +64,7 @@ def install_deferred_initialization() -> None:
         self.html = edge.DEFAULT_HTML
         # The shell calls EnsureCoreWebView2Async in before_show after fixing the parent.
 
+    original_download_starting = cls.on_download_starting
     private_cookies_cleared = False
 
     def on_webview_ready(self, sender, args):
@@ -109,6 +110,13 @@ def install_deferred_initialization() -> None:
         if edge._state['debug'] and edge.webview_settings['OPEN_DEVTOOLS_IN_DEBUG']:
             core.OpenDevToolsWindow()
 
+    def on_download_starting(self, sender, args):
+        callback = getattr(self.pywebview_window, '_phormi_download_starting', None)
+        if callback is None:
+            original_download_starting(self, sender, args)
+        else:
+            callback(self, sender, args, original_download_starting)
+
     def on_new_window_request(self, sender, args):
         # The WebView2 callback runs on WinForms' GUI thread. Hand it to the backend,
         # which dispatches tab creation elsewhere, rather than synchronously creating a
@@ -121,4 +129,5 @@ def install_deferred_initialization() -> None:
     cls.__init__ = initialize
     cls.on_webview_ready = on_webview_ready
     cls.on_new_window_request = on_new_window_request
+    cls.on_download_starting = on_download_starting
     cls._phormi_deferred_init = True
