@@ -151,6 +151,9 @@ button.ctl.primary:hover { background: #2A49C4; }
 .ask-fields input, .ask-fields textarea { width: 100%; padding: 8px; border: 1px solid var(--border);
   border-radius: 8px; background: var(--background); color: var(--text); font: inherit; user-select: text; }
 .ask-answer, .mail-message { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.file-text { max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  user-select: text; padding: 12px; border: 1px solid var(--border); background: var(--background); }
+.file-media { max-width: 100%; max-height: 360px; display: block; margin-top: 12px; }
 #suggestions { display: none; max-height: 380px; overflow-y: auto; padding: 8px; background: var(--surface); }
 body.suggesting #suggestions { display: block; }
 .suggestion { width: 100%; text-align: left; border: 0; border-radius: 7px; padding: 8px 10px;
@@ -266,6 +269,9 @@ var overviewFilter = 'all';
 var panelSection = 'tabs';
 var mailBusy = false;
 var mailMessages = [];
+var downloadPreview = null;
+var downloadPreviewId = null;
+var previewBusy = false;
 var outlineResult = null;
 var outlineLoading = false;
 var vpnView = false;
@@ -677,7 +683,10 @@ function renderDownloadList() {
       acts.appendChild(button('Resume', function () { call('download_action', item.id, 'resume'); }));
       acts.appendChild(button('Cancel', function () { call('download_action', item.id, 'cancel'); }));
     } else {
-      if (item.state === 'completed') { acts.appendChild(button('Open', function () { call('download_action', item.id, 'open'); })); }
+      if (item.state === 'completed') {
+        acts.appendChild(button('Preview', function () { loadDownloadPreview(item.id); }));
+        acts.appendChild(button('Open', function () { call('download_action', item.id, 'open'); }));
+      }
       acts.appendChild(button('Show folder', function () { call('download_action', item.id, 'folder'); }));
       acts.appendChild(button('Remove from list', function () { call('download_action', item.id, 'remove'); }));
     }
@@ -685,6 +694,51 @@ function renderDownloadList() {
     list.appendChild(row);
   });
 }
+function loadDownloadPreview(id) {
+  if (!api() || previewBusy) { return; }
+  previewBusy = true; downloadPreviewId = id; renderDownloadPreview();
+  api().preview_download(id).then(function (result) {
+    previewBusy = false; downloadPreview = result; renderDownloadPreview();
+  }).catch(function () { previewBusy = false; downloadPreview = {ok:false, message:'Could not preview this file.'}; renderDownloadPreview(); });
+}
+function loadArchiveEntry(index, name) {
+  if (!api() || previewBusy || !downloadPreviewId) { return; }
+  previewBusy = true; renderDownloadPreview();
+  api().preview_archive_entry(downloadPreviewId, index, name).then(function (result) {
+    previewBusy = false; downloadPreview = result; renderDownloadPreview();
+  }).catch(function () { previewBusy = false; downloadPreview = {ok:false, message:'Could not read this entry.'}; renderDownloadPreview(); });
+}
+function renderDownloadPreview() {
+  var target = el('download-preview'); if (!target) { return; } clear(target);
+  if (previewBusy) { target.appendChild(text('p', 'Preparing preview…', 'lede')); return; }
+  if (!downloadPreview) { return; }
+  var view = downloadPreview;
+  target.appendChild(text('h2', view.name || 'Preview'));
+  target.appendChild(text('p', view.message || '', 'lede'));
+  if (downloadPreviewId) { target.appendChild(button('Back to file', function () { loadDownloadPreview(downloadPreviewId); })); }
+  target.appendChild(button('Close preview', function () { downloadPreview = null; downloadPreviewId = null; renderDownloadPreview(); }));
+  if (!view.ok) { return; }
+  if (view.kind === 'text') {
+    target.appendChild(text('pre', view.text || '', 'file-text'));
+  } else if (view.kind === 'zip') {
+    (view.entries || []).forEach(function (entry) {
+      var row = document.createElement('div'); row.className = 'row';
+      var detail = document.createElement('div'); detail.className = 'grow';
+      detail.appendChild(text('strong', entry.name)); detail.appendChild(text('small', entry.directory ? 'Folder' : sizeLabel(entry.size)));
+      row.appendChild(detail);
+      if (entry.text) { row.appendChild(button('Preview text', function () { loadArchiveEntry(entry.index, entry.name); })); }
+      target.appendChild(row);
+    });
+  } else if ((view.kind === 'image' || view.kind === 'video' || view.kind === 'audio') &&
+             typeof view.data === 'string' && view.data.indexOf('data:' + view.kind + '/') === 0) {
+    var media = document.createElement(view.kind === 'image' ? 'img' : view.kind);
+    media.className = 'file-media'; media.src = view.data;
+    if (view.kind === 'image') { media.alt = 'Preview of ' + (view.name || 'download'); }
+    else { media.controls = true; media.preload = 'metadata'; }
+    target.appendChild(media);
+  }
+}
+
 function pollDownloads() {
   if (!panelOpen || !api()) { return; }
   api().download_state().then(function (items) {
@@ -1031,6 +1085,8 @@ function renderPanel() {
   downloads.id = 'download-list';
   panel.appendChild(downloads);
   renderDownloadList();
+  var filePreview = document.createElement('div'); filePreview.id = 'download-preview'; panel.appendChild(filePreview);
+  renderDownloadPreview();
   panel = section('tools');
   renderPageLibrary(panel);
   panel.appendChild(text('h2', 'Page tools'));

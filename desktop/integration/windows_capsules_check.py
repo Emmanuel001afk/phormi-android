@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import traceback
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -68,6 +69,40 @@ def main() -> int:
                 data = capsules.parse(Path(target).read_text(encoding='utf-8'))
                 assert data['note'] == 'Windows test note' and data['tabs'][0]['url'] == address, f'capsule content invalid: {data}'
                 backend._download_picker = None
+                # Open a completed downloaded JSON file through the actual toolbar bridge.
+                toolbar.evaluate_js("document.querySelector('[data-section=downloads]').click(); true")
+                end = time.monotonic() + 10
+                while not toolbar.evaluate_js("!!document.querySelector('#download-list [data-download-id]')") and time.monotonic() < end:
+                    time.sleep(0.1)
+                toolbar.evaluate_js("Array.from(document.querySelectorAll('#download-list button')).find(b => b.textContent === 'Preview').click(); true")
+                end = time.monotonic() + 15
+                while not toolbar.evaluate_js("!!document.querySelector('#download-preview .file-text')") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("document.querySelector('#download-preview .file-text').textContent.includes('Windows test note')"), 'downloaded text preview failed'
+                # Inspect a ZIP and a text member without extracting any archive path.
+                archive_path = Path(folder) / 'viewer.zip'
+                archive_entry = '../' + Path(folder).name + '-sample.txt'
+                with zipfile.ZipFile(archive_path, 'w') as archive:
+                    archive.writestr(archive_entry, '<img src=x onerror=alert(1)>')
+                archive_id = app.downloads.begin(str(archive_path), address)
+                app.downloads.update(archive_id, archive_path.stat().st_size, archive_path.stat().st_size, 'completed')
+                toolbar.evaluate_js('refresh(); true')
+                selector = "#download-list [data-download-id='" + archive_id + "']"
+                end = time.monotonic() + 10
+                while not toolbar.evaluate_js('!!document.querySelector(' + json.dumps(selector) + ')') and time.monotonic() < end:
+                    time.sleep(0.1)
+                toolbar.evaluate_js('Array.from(document.querySelectorAll(' + json.dumps(selector + ' button') + ")).find(b => b.textContent === 'Preview').click(); true")
+                end = time.monotonic() + 15
+                while not toolbar.evaluate_js("!!Array.from(document.querySelectorAll('#download-preview button')).find(b => b.textContent === 'Preview text')") and time.monotonic() < end:
+                    time.sleep(0.1)
+                toolbar.evaluate_js("Array.from(document.querySelectorAll('#download-preview button')).find(b => b.textContent === 'Preview text').click(); true")
+                end = time.monotonic() + 15
+                while not toolbar.evaluate_js("!!document.querySelector('#download-preview .file-text')") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("document.querySelector('#download-preview .file-text').textContent.includes('<img')"), 'ZIP text preview failed'
+                assert toolbar.evaluate_js("document.querySelector('#download-preview img') === null"), 'ZIP text was interpreted as HTML'
+                assert not Path(folder).parent.joinpath(Path(folder).name + '-sample.txt').exists(), 'archive preview extracted a file'
+                print('::notice::Windows downloaded text and ZIP entry previews passed without extraction or HTML execution', flush=True)
                 source = json.dumps({'version': 1, 'createdAt': 0, 'activeIndex': 0, 'note': 'Android',
                                      'tabs': [{'url': address.replace('/first', '/second'), 'title': 'Imported'}]})
                 toolbar.evaluate_js('window.__capsuleImport = null; window.pywebview.api.capsule_import(' +

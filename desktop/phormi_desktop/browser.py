@@ -25,7 +25,7 @@ from threading import Lock
 from typing import Any, Callable, Optional, Protocol, Sequence
 from urllib.parse import urlsplit
 
-from . import accounts, ask, capsules, downloads, library, mail_lab, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
+from . import accounts, ask, capsules, downloads, file_preview, library, mail_lab, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -1198,6 +1198,18 @@ class Browser:
 
     def download_state(self) -> list[dict]:
         return self.downloads.list()
+
+    def preview_download(self, item_id: str) -> dict:
+        item = self.downloads.get(item_id)
+        if not item or item['state'] != 'completed':
+            return {'ok': False, 'message': 'Only completed downloads can be previewed.'}
+        return file_preview.preview(item['path'])
+
+    def preview_archive_entry(self, item_id: str, index: int, name: str) -> dict:
+        item = self.downloads.get(item_id)
+        if not item or item['state'] != 'completed':
+            return {'ok': False, 'message': 'Only completed downloads can be previewed.'}
+        return file_preview.archive_entry(item['path'], index, name)
 
     def download_action(self, item_id: str, action: str) -> dict:
         item = self.downloads.get(item_id)
