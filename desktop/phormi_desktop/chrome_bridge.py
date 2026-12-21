@@ -63,6 +63,8 @@ class ChromeBridge:
     def find_in_page(self, text: str): return self._browser.find_in_page(text)
     def toggle_reader(self): return self._browser.toggle_reader()
     def translate_page(self, language: str, confirmed: bool): return self._browser.translate_page(language, confirmed)
+    def print_page(self): return self._browser.print_page()
+    def copy_page_link(self): return self._browser.copy_page_link()
     def page_navigation(self, action: str): return self._browser.page_navigation(action)
     def home_page(self): return self._browser.home_page()
     def save_current_page(self): return self._browser.save_current_page()

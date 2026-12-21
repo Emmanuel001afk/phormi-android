@@ -848,6 +848,8 @@ function renderPanel() {
   renderDownloadList();
   renderPageLibrary(panel);
   panel.appendChild(text('h2', 'Page tools'));
+  panel.appendChild(button('Print / save PDF…', function () { togglePanel(false); call('print_page'); }));
+  panel.appendChild(button('Copy page link', function () { call('copy_page_link'); }));
   panel.appendChild(button('Reader view', function () { togglePanel(false); call('toggle_reader'); }));
   panel.appendChild(text('p', 'Extracts text locally; the original page stays open.', 'lede'));
   if (state.siteHost && state.renderer === 'edgechromium') {

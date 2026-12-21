@@ -89,6 +89,7 @@ class Backend(Protocol):
     def toggle_reader(self, handle: Any) -> Optional[str]: ...
     def page_text(self, handle: Any) -> Optional[str]: ...
     def page_tool(self, handle: Any, operation: str, url: str = '', x: int = 0, y: int = 0) -> Any: ...
+    def copy_text(self, text: str) -> bool: ...
     def capture_preview(self, handle: Any) -> Optional[str]: ...
     def current_url(self, handle: Any) -> Optional[str]: ...
     def title_of(self, handle: Any) -> Optional[str]: ...
@@ -1262,6 +1263,22 @@ class Browser:
         }
         ok, message = messages.get(result, (False, "Reader view is unavailable for this page."))
         return self._as_dict(Outcome(ok, message))
+
+    def print_page(self) -> dict:
+        self.sync_from_backend()
+        tab = self.active_tab()
+        if not tab or not policy.incoming_url(tab.url):
+            return {"ok": False, "message": "Open a web page to print."}
+        ok = self.backend.page_tool(tab.handle, 'print', tab.url) is True
+        return {"ok": ok, "message": "Print requested; choose a printer or PDF in the print dialog." if ok else "The page changed or printing is unavailable."}
+
+    def copy_page_link(self) -> dict:
+        self.sync_from_backend()
+        tab = self.active_tab()
+        if not tab or not policy.incoming_url(tab.url):
+            return {"ok": False, "message": "Open a web page before copying its link."}
+        ok = self.backend.copy_text(tab.url)
+        return {"ok": ok, "message": "Page address copied to the Windows clipboard." if ok else "The clipboard is unavailable."}
 
     def page_navigation(self, action: str) -> dict:
         """Navigate the active page's own history, not the privileged toolbar."""

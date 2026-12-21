@@ -201,11 +201,11 @@ The lists below distinguish implemented features from platform limitations and u
 
 **Available on Windows.** Windows VPN profile controls; home search; back/forward/reload; tab groups with colour, task note,
 membership, ordering and session restoration; a thumbnail tab overview; per-environment history;
-saved pages; find in page; per-site desktop/mobile user-agent requests; and WebView2 downloads with
+saved pages; find in page; print requests and Windows clipboard link copying; per-site desktop/mobile user-agent requests; and WebView2 downloads with
 progress, pause/resume, cancellation, opening, folder access and removal from the list. Downloads still use a native Save As dialog; removing a record does not delete its file.
 Private download records stay in memory, but files the user downloads remain on disk.
 Collections and saved page positions are per environment; Ghost keeps its own memory-only library.
-The page outline extracts headings locally. Saved positions are scroll coordinates, not semantic
+The page outline extracts headings locally. Print requests use the page's WebView2 print dialog; the printer or PDF save is controlled by Windows and has not been interactively verified in CI. Saved positions are scroll coordinates, not semantic
 object anchors, and can move when a page's layout changes; open the saved page before jumping.
 
 The address bar suggests saved pages and history. Online suggestions are **off by default**, use

@@ -53,6 +53,7 @@ class FakeBackend:
         self.page_position_result = None
         self.page_outline_result = None
         self.page_scroll_result = True
+        self.copied_text = None
 
     # --- backend protocol -------------------------------------------------------------
     def set_site_mode_resolver(self, resolver) -> None:
@@ -132,6 +133,10 @@ class FakeBackend:
         if operation == 'position': return self.page_position_result
         if operation == 'outline': return self.page_outline_result
         return self.page_scroll_result
+
+    def copy_text(self, text):
+        self.copied_text = text
+        return True
 
     def current_url(self, handle: Any) -> Optional[str]:
         return handle.url

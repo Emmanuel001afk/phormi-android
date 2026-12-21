@@ -358,10 +358,13 @@ def main() -> int:
                 assert app.jump_position(position_id)['ok'], 'position restore failed'
                 assert second.window.evaluate_js('window.scrollY') > 200, 'position did not restore actual scroll'
                 assert not app.jump_heading('https://wrong.example/', 0)['ok'], 'stale outline was accepted'
+                second.window.evaluate_js("window.__print_called = false; window.print = function(){window.__print_called = true;}; true")
+                assert app.print_page()['ok'], 'print request failed'
+                assert second.window.evaluate_js('window.__print_called') is True, 'print request reached the wrong view'
                 assert app.collection_create('Integration collection')['ok']
                 collection = app.state()['library']['collections'][0]
                 assert app.collection_add_page(collection['id'])['ok'], 'collection save failed'
-                toolbar.evaluate_js("refresh(); true")
+                toolbar.evaluate_js("document.getElementById('environments').click(); refresh(); true")
                 end = time.monotonic() + 10
                 while not toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Integration collection')") and time.monotonic() < end:
                     time.sleep(0.1)

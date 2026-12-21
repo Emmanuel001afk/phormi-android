@@ -121,3 +121,25 @@ class LibraryBrowserTest(unittest.TestCase):
         self.assertIn('location.href !==', script)
         self.assertIn('scrollTo(1,2)', script)
         self.assertIn('querySelectorAll', page_tools.scroll_heading('https://example.com', 0))
+
+
+class DesktopPageActionsTest(unittest.TestCase):
+    def test_print_and_copy_only_use_active_web_page(self):
+        backend, app, _ = make()
+        app.start()
+        self.assertFalse(app.print_page()['ok'])
+        self.assertFalse(app.copy_page_link()['ok'])
+        self.assertTrue(app.open_tab('https://example.com/?q=1').ok)
+        self.assertTrue(app.print_page()['ok'])
+        self.assertEqual(('print', 'https://example.com/?q=1', 0, 0), backend.page_tools[-1][1:])
+        self.assertTrue(app.copy_page_link()['ok'])
+        self.assertEqual('https://example.com/?q=1', backend.copied_text)
+        backend.page_scroll_result = False
+        self.assertFalse(app.print_page()['ok'])
+        app.shutdown()
+
+    def test_print_script_checks_the_exact_address(self):
+        script = page_tools.print_page('https://example.com/";alert(1)//')
+        self.assertIn('location.href !==', script)
+        self.assertIn('\\";alert(1)//', script)
+        self.assertIn('window.print()', script)

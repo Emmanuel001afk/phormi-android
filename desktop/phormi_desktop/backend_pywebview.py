@@ -461,12 +461,25 @@ class PyWebViewBackend:
             script = page_tools.scroll_position(url, x, y)
         elif operation == 'scroll_heading':
             script = page_tools.scroll_heading(url, x)
+        elif operation == 'print':
+            script = page_tools.print_page(url)
         else:
             return None
         try:
             return managed.window.evaluate_js(script)
         except Exception:  # noqa: BLE001 - the view can close or navigate while the tool runs
             return None
+
+    def copy_text(self, text: str) -> bool:
+        """Use Windows' clipboard on its STA GUI thread, never a shell command."""
+        if not self._shell or not isinstance(text, str) or not text:
+            return False
+        try:
+            from System.Windows.Forms import Clipboard  # type: ignore
+            self._shell._invoke(lambda: Clipboard.SetText(text))
+            return True
+        except Exception:  # noqa: BLE001 - clipboard can be locked by another application
+            return False
 
     def current_url(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)

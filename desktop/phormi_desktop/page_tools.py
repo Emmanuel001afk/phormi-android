@@ -19,3 +19,8 @@ def scroll_heading(url: str, index: int) -> str:
     return ("(() => {if (location.href !== " + json.dumps(url, ensure_ascii=True) +
             ") return false; const e = document.querySelectorAll('h1,h2,h3,h4,h5,h6')[" +
             str(int(index)) + "]; if (!e) return false; e.scrollIntoView({block:'start'}); return true;})()")
+
+
+def print_page(url: str) -> str:
+    return ("(() => {if (location.href !== " + json.dumps(url, ensure_ascii=True) +
+            ") return false; window.print(); return true;})()")
