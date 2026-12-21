@@ -31,7 +31,12 @@ def main():
         try:
             if window.evaluate_js('document.body.textContent') != 'ready':
                 end(1, 'baseline WebView2 returned unexpected page content')
-            end(0, 'unmodified pywebview WebView2 loaded and executed JavaScript')
+            child = webview.create_window('Second baseline', html='<html><body>second</body></html>')
+            if not child.events.loaded.wait(30):
+                end(1, 'unmodified pywebview second WebView2 failed to load')
+            if child.evaluate_js('document.body.textContent') != 'second':
+                end(1, 'second WebView2 returned unexpected page content')
+            end(0, 'unmodified pywebview loaded two WebView2 windows and executed JavaScript')
         except BaseException:
             end(1, traceback.format_exc().replace('\n', '%0A'))
     threading.Timer(75, lambda: end(1, 'baseline Windows WebView2 timed out')).start()

@@ -642,6 +642,17 @@ class GhostTest(unittest.TestCase):
         self.assertTrue(second.start().ok)
         second.shutdown()
 
+    def test_normal_window_reports_a_private_session_already_in_use(self) -> None:
+        _, private, _ = make(base=self.base, ghost=True)
+        self.assertTrue(private.start().ok)
+        backend, normal, _ = make(base=self.base)
+        normal.start()
+        result = normal.open_ghost()
+        self.assertFalse(result.ok)
+        self.assertIn("Nothing was erased", result.message)
+        self.assertEqual([], backend.spawned)
+        private.shutdown()
+
     def test_a_leftover_private_directory_is_erased_before_a_fresh_session(self) -> None:
         folder = storage.ghost_folder(self.base)
         Path(folder).mkdir(parents=True, exist_ok=True)

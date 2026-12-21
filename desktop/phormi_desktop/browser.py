@@ -624,6 +624,12 @@ class Browser:
         """Open a private window — or say why this system cannot have one."""
         if not self.capabilities.private_sessions:
             return Outcome(False, self.capabilities.private_reason() or "This webview cannot hold a private session.")
+        # Give an immediate answer for the common case. The child still takes the actual lease,
+        # since another process can start in the gap between this check and its launch.
+        probe = private_lock.PrivateLock(self.session.base_dir)
+        if not probe.acquire():
+            return Outcome(False, "A private window is already using this storage, or it could not be locked. Nothing was erased.")
+        probe.release()
         address, _ = normalize_address(url, self.search_engine)
         return self._open_elsewhere(policy.GHOST, address or self.start_url)
 
