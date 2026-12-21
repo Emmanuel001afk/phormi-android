@@ -136,6 +136,21 @@ class PyWebViewBackend:
         except Exception:  # noqa: BLE001 - unsupported renderers must not break navigation
             return
 
+    def _apply_request_user_agent(self, managed: _Managed, engine: Any, args: Any) -> None:
+        if managed is self._control or self._site_mode_resolver is None:
+            return
+        try:
+            url = str(args.Request.Uri).lower()
+            if url.startswith(('http://', 'https://')):
+                user_agent = str(engine.webview.CoreWebView2.Settings.UserAgent or '')
+                if user_agent:
+                    # NavigationStarting changes the JS user agent for the next navigation,
+                    # but the current main request was already created. Override its header
+                    # before it is sent, including subresources of the current page.
+                    args.Request.Headers.SetHeader('User-Agent', user_agent)
+        except Exception:  # noqa: BLE001 - a non-HTTP or disposed request needs no override
+            return
+
     def set_download_manager(self, manager: Any) -> None:
         self._downloads = manager
 
@@ -265,6 +280,7 @@ class PyWebViewBackend:
         window._phormi_open_request = lambda url: self._dispatch_open_request(managed, url)
         window._phormi_download_starting = lambda engine, sender, args, upstream: self._download_start(managed, engine, sender, args, upstream)
         window._phormi_navigation_starting = lambda engine, args: self._apply_site_mode(managed, engine, args)
+        window._phormi_request_header = lambda engine, args: self._apply_request_user_agent(managed, engine, args)
         managed.html_loading = html is not None and js_api is None
         with self._lock:
             self._managed[id(window)] = managed

@@ -66,6 +66,7 @@ def install_deferred_initialization() -> None:
 
     original_download_starting = cls.on_download_starting
     original_navigation_start = cls.on_navigation_start
+    original_web_resource_request = cls.on_web_resource_request
     private_cookies_cleared = False
 
     def on_webview_ready(self, sender, args):
@@ -118,6 +119,12 @@ def install_deferred_initialization() -> None:
             callback(self, args)
         original_navigation_start(self, sender, args)
 
+    def on_web_resource_request(self, sender, args):
+        original_web_resource_request(self, sender, args)
+        callback = getattr(self.pywebview_window, '_phormi_request_header', None)
+        if callback is not None:
+            callback(self, args)
+
     def on_download_starting(self, sender, args):
         callback = getattr(self.pywebview_window, '_phormi_download_starting', None)
         if callback is None:
@@ -139,4 +146,5 @@ def install_deferred_initialization() -> None:
     cls.on_new_window_request = on_new_window_request
     cls.on_download_starting = on_download_starting
     cls.on_navigation_start = on_navigation_start
+    cls.on_web_resource_request = on_web_resource_request
     cls._phormi_deferred_init = True
