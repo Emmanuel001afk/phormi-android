@@ -16,6 +16,8 @@ class ChromeBridge:
     def __init__(self, browser: Browser) -> None:
         self._browser = browser
 
+    def capsule_export(self, note: str): return self._browser.capsule_export(note)
+    def capsule_import(self, raw: str): return self._browser.capsule_import(raw)
     def collection_create(self, name: str): return self._browser.collection_create(name)
     def collection_delete(self, group_id: str): return self._browser.collection_delete(group_id)
     def collection_add_page(self, group_id: str): return self._browser.collection_add_page(group_id)

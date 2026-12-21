@@ -92,6 +92,12 @@ jobs:
           PHORMI_NO_DIALOG: '1'
           PYTHONIOENCODING: utf-8
         run: python desktop/integration/bounded_check.py
+      - name: Exercise Capsule export and import on WebView2
+        timeout-minutes: 3
+        env:
+          PHORMI_NO_DIALOG: '1'
+          PYTHONIOENCODING: utf-8
+        run: python desktop/integration/bounded_check.py windows_capsules_check.py
       - name: Exercise the private WebView2 lifecycle
         timeout-minutes: 3
         env:

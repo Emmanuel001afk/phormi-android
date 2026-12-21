@@ -19,6 +19,11 @@ jobs:
           PHORMI_NO_DIALOG: '1'
           PYTHONIOENCODING: utf-8
         run: python desktop/integration/bounded_check.py
+      - name: Capsule export and import on WebView2
+        env:
+          PHORMI_NO_DIALOG: '1'
+          PYTHONIOENCODING: utf-8
+        run: python desktop/integration/bounded_check.py windows_capsules_check.py
       - name: Private WebView2 lifecycle
         env:
           PHORMI_NO_DIALOG: '1'

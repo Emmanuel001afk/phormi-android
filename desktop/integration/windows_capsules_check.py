@@ -1,0 +1,98 @@
+"""Exercise the real WebView2 capsule export and trusted-toolbar import on Windows."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from phormi_desktop import browser, capsules, session
+from phormi_desktop.backend_pywebview import PyWebViewBackend
+
+
+class Page(BaseHTTPRequestHandler):
+    def do_GET(self):
+        data = b'<html><head><title>Capsule page</title></head><body>Capsule test</body></html>'
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+    def log_message(self, *args):
+        pass
+
+
+def main() -> int:
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    address = f'http://127.0.0.1:{server.server_port}/first'
+    failures: list[str] = []
+    with tempfile.TemporaryDirectory(prefix='phormi-capsule-check-', ignore_cleanup_errors=True) as folder:
+        config = session.parse_args([session.BASE_DIR_FLAG, folder, session.URL_FLAG, address], renderer='edgechromium')
+        backend = PyWebViewBackend(config)
+        app = browser.Browser(backend, config)
+        assert app.start().ok
+        private, path = session.webview_storage(config)
+        def verify() -> None:
+            try:
+                first = app.tabs[0].handle
+                assert first.ready.wait(30) and first.window.events.loaded.wait(30), 'web page did not load'
+                assert app.control.window.events.loaded.wait(30), 'toolbar did not load'
+                toolbar = app.control.window
+                target = str(Path(folder) / 'test.phormicapsule.json')
+                def choose_file(args):
+                    args.ResultFilePath = target
+                    args.Handled = True
+                backend._download_picker = choose_file
+                toolbar.evaluate_js("window.prompt = function() { return 'Windows test note'; }; togglePanel(true); document.querySelector('[data-section=saved]').click(); true")
+                toolbar.evaluate_js("Array.from(document.querySelectorAll('#section-saved button')).find(b => b.textContent === 'Export open tabs…').click(); true")
+                end = time.monotonic() + 30
+                while time.monotonic() < end:
+                    items = app.downloads.list()
+                    if items and items[0]['state'] == 'completed' and Path(target).is_file():
+                        break
+                    time.sleep(0.1)
+                assert Path(target).is_file(), 'capsule was not downloaded through WebView2'
+                data = capsules.parse(Path(target).read_text(encoding='utf-8'))
+                assert data['note'] == 'Windows test note' and data['tabs'][0]['url'] == address, f'capsule content invalid: {data}'
+                backend._download_picker = None
+                source = json.dumps({'version': 1, 'createdAt': 0, 'activeIndex': 0, 'note': 'Android',
+                                     'tabs': [{'url': address.replace('/first', '/second'), 'title': 'Imported'}]})
+                toolbar.evaluate_js('window.__capsuleImport = null; window.pywebview.api.capsule_import(' +
+                                    json.dumps(source) + ').then(r => {window.__capsuleImport = r;}); true')
+                end = time.monotonic() + 20
+                while toolbar.evaluate_js('window.__capsuleImport === null') and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js('window.__capsuleImport && window.__capsuleImport.ok'), 'capsule import through toolbar failed'
+                assert len(app.tabs) == 2 and app.tabs[-1].url.endswith('/second'), 'imported page was not opened'
+                imported = app.tabs[-1].handle
+                assert imported.ready.wait(30) and imported.window.events.loaded.wait(30), 'imported WebView2 tab did not load'
+                assert 'undefined' == imported.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.capsule_import)"), 'website received capsule bridge'
+                print('::notice::Windows WebView2 capsule file export, Android-format import and bridge isolation passed', flush=True)
+            except BaseException:
+                error = traceback.format_exc()
+                failures.append(error)
+                print('::error::' + error.replace('%', '%25').replace('\n', '%0A').replace('\r', '%0D'), flush=True)
+            finally:
+                backend._download_picker = None
+                try:
+                    app.shutdown()
+                    backend.quit()
+                except Exception:
+                    failures.append(traceback.format_exc())
+        backend.configure_webview()
+        backend.webview.start(func=verify, private_mode=private, storage_path=path)
+        assert backend.wait_for_quit(), 'native closing did not finish'
+    server.shutdown()
+    server.server_close()
+    return 1 if failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -25,7 +25,7 @@ from threading import Lock
 from typing import Any, Callable, Optional, Protocol, Sequence
 from urllib.parse import urlsplit
 
-from . import ask, downloads, library, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
+from . import ask, capsules, downloads, library, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -805,6 +805,36 @@ class Browser:
             url = self.backend.current_url(tab.handle)
             if url:
                 tab.url = url
+
+    def capsule_export(self, note: str) -> dict:
+        self.sync_from_backend()
+        try:
+            raw = capsules.capture([{'url': tab.url, 'title': tab.title} for tab in self.tabs], self.active, note)
+        except capsules.CapsuleError as error:
+            return {'ok': False, 'message': str(error)}
+        return {'ok': True, 'message': 'Choose where to save the capsule file.', 'data': raw}
+
+    def capsule_import(self, raw: str) -> dict:
+        try:
+            capsule = capsules.parse(raw)
+        except capsules.CapsuleError as error:
+            return {'ok': False, 'message': str(error)}
+        pages = capsule['tabs']
+        if len(self.tabs) + len(pages) > capsules.MAX_TABS:
+            return {'ok': False, 'message': 'Close some tabs first. A window can import up to 50 tabs in total.'}
+        opened = []
+        for item in pages:
+            before = len(self.tabs)
+            try:
+                outcome = self.open_tab(item['url'], requested=self.environment_label)
+            except Exception:  # noqa: BLE001 - window creation can fail partway through an import
+                return {'ok': False, 'message': f'Opened {len(opened)} of {len(pages)} tabs before a window failed. Existing tabs were kept.'}
+            if not outcome.ok or len(self.tabs) != before + 1:
+                return {'ok': False, 'message': f'Opened {len(opened)} of {len(pages)} tabs. Existing tabs were kept.'}
+            opened.append(self.tabs[-1].tab_id)
+        self.activate(opened[capsule['activeIndex']])
+        self.persist()
+        return {'ok': True, 'message': f'Opened {len(opened)} capsule tabs in this environment. Existing tabs were kept.'}
 
     def _library_change(self, action, *args) -> dict:
         try:

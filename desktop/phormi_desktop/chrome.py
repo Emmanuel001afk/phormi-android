@@ -858,6 +858,37 @@ function renderPageLibrary(panel) {
   });
 }
 
+function renderCapsules(panel) {
+  panel.appendChild(text('h2', 'Phormi Capsule'));
+  panel.appendChild(text('p', 'Export open tabs as a Phormi Capsule file or import a capsule from Android. It contains addresses, titles and your optional note, not cookies or passwords. Addresses and notes may still contain private information.', 'lede'));
+  panel.appendChild(button('Export open tabs…', function () {
+    var note = window.prompt('Optional note for this capsule', '');
+    if (note === null) { return; }
+    if (state.ghost && !window.confirm('This saves private tab addresses to a file you choose. Continue?')) { return; }
+    call('capsule_export', note).then(function (result) {
+      if (!result || !result.ok || typeof result.data !== 'string') { return; }
+      var url = URL.createObjectURL(new Blob([result.data], {type: 'application/json'}));
+      var link = document.createElement('a'); link.href = url; link.download = 'phormi-capsule.phormicapsule.json';
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    });
+  }));
+  var picker = document.createElement('input'); picker.type = 'file'; picker.accept = '.json,application/json';
+  picker.id = 'capsule-file'; picker.hidden = true;
+  picker.addEventListener('change', function () {
+    var file = picker.files && picker.files[0]; picker.value = '';
+    if (!file) { return; }
+    if (file.size > 256000) { say('The capsule file is too large.', false); return; }
+    if (!window.confirm('Open the capsule’s web addresses as new tabs in this environment? Existing tabs will be kept.')) { return; }
+    var reader = new FileReader();
+    reader.onerror = function () { say('Could not read that capsule file.', false); };
+    reader.onload = function () { call('capsule_import', reader.result); };
+    reader.readAsText(file, 'utf-8');
+  });
+  panel.appendChild(picker);
+  panel.appendChild(button('Import capsule…', function () { picker.click(); }));
+}
+
 function renderPanel() {
   var root = el('panel');
   clear(root);
@@ -982,6 +1013,7 @@ function renderPanel() {
   panel.appendChild(searchRow());
   panel.appendChild(suggestionSettingsRow());
   panel = section('saved');
+  renderCapsules(panel);
   panel.appendChild(text('h2', 'Saved pages'));
   if (!(state.quickAccess || []).length) {
     panel.appendChild(text('p', 'Use the star to save the current page.', 'lede'));
