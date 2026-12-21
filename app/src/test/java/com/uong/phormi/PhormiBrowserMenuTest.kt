@@ -40,8 +40,10 @@ class PhormiBrowserMenuTest {
         val marker = "findViewById<TextView>(R.id.tab_count).setOnClickListener"
         val index = main.indexOf(marker)
         assertTrue("tab count must be clickable", index >= 0)
-        assertTrue("the tab counter opens the tab overview",
-            "TabsOverviewActivity" in main.substring(index, (index + 400).coerceAtMost(main.length)))
+        assertTrue("the tab counter calls the shared overview opener",
+            "openTabOverview()" in main.substring(index, (index + 400).coerceAtMost(main.length)))
+        val opener = main.substring(main.indexOf("private fun openTabOverview()"))
+        assertTrue("the shared opener launches the overview", "TabsOverviewActivity" in opener.substringBefore("\n    }"))
     }
 
     @Test fun `menu layout and activity agree on ids`() {
