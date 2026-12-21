@@ -205,6 +205,7 @@ var askMessages = [];
 var askBusy = false;
 var askIdentity = '';
 var tabPreviews = {};
+var overviewFilter = 'all';
 
 function resizePanel(opened) {
   if (!api()) { return; }
@@ -640,7 +641,10 @@ function renderTabOverview() {
   var grid = el('tab-overview');
   if (!grid) { return; }
   clear(grid);
-  (state.tabs || []).forEach(function (tab) {
+  (state.tabs || []).filter(function (tab) {
+    return overviewFilter === 'all' || (overviewFilter === 'ungrouped' && !tab.groupId)
+      || (tab.groupId && 'group:' + tab.groupId === overviewFilter);
+  }).forEach(function (tab) {
     var card = document.createElement('div');
     card.className = 'overview-card' + (tab.active ? ' active' : '');
     var preview = tabPreviews[String(tab.id)];
@@ -677,6 +681,22 @@ function renderPanel() {
   var panel = el('panel');
   clear(panel);
   panel.appendChild(text('h2', 'Tabs'));
+  var filter = document.createElement('select');
+  filter.id = 'tab-filter';
+  filter.className = 'ctl';
+  filter.setAttribute('aria-label', 'Filter tabs by group');
+  var filterOptions = [{id: 'all', label: 'All tabs'}, {id: 'ungrouped', label: 'Ungrouped'}];
+  (state.groups || []).forEach(function (group) { filterOptions.push({id: 'group:' + group.id, label: group.name}); });
+  if (!filterOptions.some(function (option) { return option.id === overviewFilter; })) { overviewFilter = 'all'; }
+  filterOptions.forEach(function (choice) {
+    var option = document.createElement('option');
+    option.value = choice.id;
+    option.textContent = choice.label;
+    option.selected = choice.id === overviewFilter;
+    filter.appendChild(option);
+  });
+  filter.addEventListener('change', function () { overviewFilter = filter.value; renderTabOverview(); });
+  panel.appendChild(filter);
   var overview = document.createElement('div');
   overview.id = 'tab-overview';
   overview.className = 'tab-overview';

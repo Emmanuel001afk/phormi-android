@@ -164,6 +164,11 @@ def main() -> int:
                     time.sleep(0.1)
                 assert toolbar.evaluate_js("document.querySelector('.tab.grouped').title") == 'Research group'
                 assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Research')")
+                toolbar.evaluate_js("var filter=document.getElementById('tab-filter'); filter.value='ungrouped'; filter.dispatchEvent(new Event('change')); true")
+                assert toolbar.evaluate_js("document.querySelectorAll('#tab-overview .overview-card').length") == 0
+                toolbar.evaluate_js("filter.value=" + json.dumps('group:' + group_id) + "; filter.dispatchEvent(new Event('change')); true")
+                assert toolbar.evaluate_js("document.querySelectorAll('#tab-overview .overview-card').length") == 1
+                toolbar.evaluate_js("filter.value='all'; filter.dispatchEvent(new Event('change')); true")
                 assert 'undefined' == first.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.create_group)")
                 print('DIAGNOSTIC group bridge and UI checked', flush=True)
                 download_file = str(Path(folder) / 'phormi-test.txt')
