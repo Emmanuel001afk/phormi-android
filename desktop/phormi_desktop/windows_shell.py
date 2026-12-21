@@ -23,6 +23,7 @@ class WindowsShell:
         self.error: Exception | None = None
         self.bar_height = layout.CHROME_HEIGHT
         self.panel_height = layout.PANEL_HEIGHT
+        self._initialize_handlers: dict[int, Any] = {}
 
     def _invoke(self, fn: Callable[[], None]) -> None:
         from System import Action  # type: ignore  # imported only on Windows
@@ -75,7 +76,7 @@ class WindowsShell:
                 self.panel_height = int(layout.PANEL_HEIGHT * float(form.DeviceDpi) / 96.0)
                 self.chrome.SetBounds(0, 0, form.ClientSize.Width, self.bar_height)
                 self.chrome.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-                self.chrome.EnsureCoreWebView2Async(None)
+                self._initialize_when_shown(window, form, self.chrome)
 
             self._invoke(apply)
         except Exception as exc:
@@ -105,9 +106,18 @@ class WindowsShell:
                            max(1, self.form.ClientSize.Height - self.bar_height))
             page.Anchor = (AnchorStyles.Top | AnchorStyles.Bottom |
                            AnchorStyles.Left | AnchorStyles.Right)
-            page.webview.EnsureCoreWebView2Async(None)
+            self._initialize_when_shown(window, page, page.webview)
             self.chrome.BringToFront()
         self._invoke(apply)
+
+    def _initialize_when_shown(self, window: Any, form: Any, control: Any) -> None:
+        # A WebView2 controller needs a visible, final HWND. Start it on the native Shown
+        # event after the child is parented, rather than while the temporary Form is hidden.
+        def initialize(sender: Any, args: Any) -> None:
+            if control.CoreWebView2 is None:
+                control.EnsureCoreWebView2Async(None)
+        self._initialize_handlers[id(window)] = initialize
+        form.Shown += initialize
 
     def set_panel(self, visible: bool) -> None:
         if self.panel == visible:
@@ -138,4 +148,5 @@ class WindowsShell:
             page = window.native
             if page in self.pages:
                 self.pages.remove(page)
+            self._initialize_handlers.pop(id(window), None)
         self._invoke(apply)
