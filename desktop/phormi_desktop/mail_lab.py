@@ -167,7 +167,7 @@ class MailLab:
             self._mailbox = None
             return {'ok': True, 'message': 'The provider accepted the mailbox deletion request.'}
         except MailError as error:
-            return {'ok': False, 'message': str(error) + ' The mailbox is still available in this session.'}
+            return {'ok': False, 'message': str(error) + ' Deletion was not confirmed; Phormi kept the local session.'}
         finally:
             self._lock.release()
 

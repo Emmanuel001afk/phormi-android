@@ -36,7 +36,8 @@ drawn as a control that might.
 
 On Windows with WebView2, the two-row desktop toolbar and tab views are hosted in one resizable
 WinForms shell with native window controls. The toolbar itself is trusted HTML, not native WinForms
-buttons. They move, resize, minimize and close together. The previous build used separate top-level
+buttons. They move, resize, minimize and close together. Browser tools have a categorized sidebar
+(or horizontal navigation on narrow windows), while Windows manages the outer frame. The previous build used separate top-level
 windows for the toolbar and each page, which explains why they appeared separated. Other
 pywebview renderers still use that older layout. Each website remains a distinct WebView2 view
 without access to the privileged toolbar bridge; the bridge exposes only an explicit API.
@@ -55,6 +56,7 @@ its full license is in `third_party/pywebview-LICENSE.txt` and is bundled with t
 | `persistence.py`, `tab_groups.py` | Per-profile tabs, named groups, colours, notes and membership; private sessions never persist them. |
 | `history.py`, `downloads.py` | Per-environment history and download records; private sessions never write them. |
 | `library.py`, `page_tools.py` | Per-environment collections, saved scroll positions and page outlines; private libraries are memory-only. |
+| `capsules.py`, `accounts.py`, `mail_lab.py` | Portable tab snapshots, account-provider shortcuts, and explicit session-only disposable mail. |
 | `ask.py`, `news.py`, `suggestions.py`, `reader.py`, `translation.py` | Explicit provider chat, on-demand feeds, privacy-aware autocomplete, local text extraction and consented third-party translation. |
 | `private_lock.py` | Cross-process leases preventing concurrent Ghost or named-environment processes from deleting a live profile. |
 | `windows_shell.py`, `windows_webview.py` | The Windows-only shell and pinned, attributed WebView2 initialization adapter. |
@@ -205,7 +207,10 @@ saved pages; find in page; print requests and Windows clipboard link copying; pe
 progress, pause/resume, cancellation, opening, folder access and removal from the list. Downloads still use a native Save As dialog; removing a record does not delete its file.
 Private download records stay in memory, but files the user downloads remain on disk.
 Collections and saved page positions are per environment; Ghost keeps its own memory-only library.
-The page outline extracts headings locally. Print requests use the page's WebView2 print dialog; the printer or PDF save is controlled by Windows and has not been interactively verified in CI. Saved positions are scroll coordinates, not semantic
+The page outline extracts headings locally. Capsule export creates an Android-compatible version-1
+file containing open web addresses, titles and an optional note; import validates it and opens tabs
+in the current environment without closing existing tabs. URLs and notes may contain private data,
+and exporting from Ghost explicitly saves them outside its private session. Print requests use the page's WebView2 print dialog; the printer or PDF save is controlled by Windows and has not been interactively verified in CI. Saved positions are scroll coordinates, not semantic
 object anchors, and can move when a page's layout changes; open the saved page before jumping.
 
 The address bar suggests saved pages and history. Online suggestions are **off by default**, use
@@ -228,11 +233,12 @@ mobile-device emulation are not implemented. Groups do not yet provide all Andro
 and gesture interactions. Quick Access uses
 pages the user saves, rather than ranking browsing history. Android's custom keyboard, mobile
 fullscreen rotation and embedded Android VPN service do not run in this Windows build. The APK's
-browser-task AI automation and reminders, split-screen browsing, Disposable Email Lab, browser/site
-lock and Security Center controls, built-in Android media/ZIP/code/PDF viewers, keyboard/sticker
-tools, account hub and several mobile settings have not been ported. The Windows collections,
-page outline, and approximate saved scroll positions are desktop alternatives, not full ports of
-the APK's Capsule, Navigation Lens or semantic Object Anchors. Third-party service availability and
+browser-task AI automation and reminders, split-screen browsing, browser/site lock and Security
+Center controls, built-in Android media/ZIP/code/PDF viewers, keyboard/sticker tools, and several
+mobile settings have not been ported. The Windows collections, page outline, and approximate saved
+scroll positions are desktop alternatives, not full ports of the APK's Capsule, Navigation Lens or
+semantic Object Anchors. Capsule files can be imported and exported, but Android's in-app capsule
+storage and management are not fully replicated. Third-party service availability and
 live provider compatibility are not established by the offline or mocked integration tests.
 
 **Platform and profile limits.** This pywebview adapter uses one profile per process. Named
@@ -248,6 +254,18 @@ WebView2 private behavior is checked separately from the ordinary browser tests.
 Windows' installed applications, and uninstalls without touching your data. What it cannot be is
 signed: SmartScreen warns on any unsigned `.exe` from the internet, and signing needs a certificate
 this repository does not have. The published files are the installer, the `.exe` and a zip.
+
+**Website accounts.** The account hub opens fixed provider pages in the current environment or in
+the Windows default browser. It records only recently opened provider names and timestamps, not
+credentials or sign-in status; Ghost keeps this list in memory. External-browser sessions do not
+transfer into Phormi, and some providers block embedded sign-in.
+
+**Disposable email.** Mail.tm and Mail.gw can create a session-only mailbox, fetch up to five
+plain-text messages, and request deletion. This is an explicitly user-initiated third-party service:
+the provider can read messages and may change or stop its API. Passwords and tokens are kept in
+memory, not saved. Closing Phormi forgets access but does not guarantee remote deletion; self-hosted
+servers and durable mailbox recovery are not implemented. Automated checks use a simulated provider,
+not a live mailbox.
 
 **Windows VPN.** The VPN button lists profiles reported by Windows and offers connect/disconnect
 through Windows' own RAS dialog, plus a shortcut to Windows VPN settings for adding and editing
