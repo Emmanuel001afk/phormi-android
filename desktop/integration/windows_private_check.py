@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 import sys
+import json
+import time
 import tempfile
 import threading
 import traceback
@@ -16,9 +18,12 @@ from phormi_desktop.backend_pywebview import PyWebViewBackend
 
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
-        data = b'<html><body>Private session check</body></html>'
+        is_download = self.path.startswith('/download')
+        data = b'Ghost saved file' if is_download else b'<html><body>Private session check</body></html>'
         self.send_response(200)
-        self.send_header('Content-Type', 'text/html')
+        self.send_header('Content-Type', 'application/octet-stream' if is_download else 'text/html')
+        if is_download:
+            self.send_header('Content-Disposition', 'attachment; filename="private-test.txt"')
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -48,6 +53,19 @@ def main() -> int:
                 backend._shell._invoke(inspect)
                 first.window.evaluate_js("document.cookie = 'phormi_private_check=one; path=/'; true")
                 assert 'phormi_private_check=one' in first.window.evaluate_js('document.cookie')
+                saved_file = str(Path(folder) / 'private-test.txt')
+                def choose_test_file(args):
+                    args.ResultFilePath = saved_file
+                    args.Handled = True
+                backend._download_picker = choose_test_file
+                first.window.evaluate_js("var a=document.createElement('a'); a.href=" + json.dumps(address + 'download') + "; document.body.appendChild(a); a.click(); true")
+                end = time.monotonic() + 25
+                while (not app.downloads.list() or app.downloads.list()[0]['state'] == 'in_progress') and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert app.downloads.list() and app.downloads.list()[0]['state'] == 'completed', 'private download did not complete'
+                assert app.downloads.path is None, 'private download list has a disk location'
+                assert Path(saved_file).read_bytes() == b'Ghost saved file'
+                backend._download_picker = None
                 assert app.open_tab(address).ok
                 second = app.tabs[1].handle
                 assert second.ready.wait(30) and second.window.events.loaded.wait(30), 'second private tab did not load'
@@ -76,7 +94,9 @@ def main() -> int:
             failures.append(result.message)
             print('::error::Private cleanup failed: ' + result.message, flush=True)
         else:
-            print('::notice::Ghost private directory was removed after all windows closed', flush=True)
+            assert Path(folder, 'private-test.txt').read_bytes() == b'Ghost saved file', 'cleanup removed the user-saved file'
+            assert not list(Path(folder).rglob('phormi-downloads.json')), 'private download records were written'
+            print('::notice::Ghost directory was removed, while the user-saved download remained and no download list was stored', flush=True)
     server.shutdown()
     server.server_close()
     return 1 if failures else 0
