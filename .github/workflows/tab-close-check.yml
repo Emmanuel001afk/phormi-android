@@ -1,0 +1,63 @@
+name: Tab close verification
+on:
+  push:
+    branches: [arena/7ab9e392-phormi-android]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: rm third_party/ics-openvpn/gradle/wrapper/gradle-wrapper.jar
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: sudo apt-get update && sudo apt-get install -y swig
+      - name: Build and unit tests
+        run: bash tools/run_tab_close_check.sh build
+      - name: Report build errors
+        if: failure()
+        run: |
+          grep -E '^e: |error: |^> Task .*FAILED|^FAILURE:|^Caused by:|Could not ' /tmp/tab-close-build.log | head -50 | while IFS= read -r line; do echo "::error title=Android build::$line"; done || true
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: bash tools/run_tab_close_check.sh android
+      - name: Report interaction failures
+        if: always()
+        run: |
+          grep -E -A 10 ' FAILED|failure\(s\)|AssertionError|Exception:|^e: ' /tmp/tab-close-android.log | head -80 | while IFS= read -r line; do echo "::error title=Tab test::$line"; done || true
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for path in Path('app/build/outputs/androidTest-results').rglob('*.xml'):
+              for case in ET.parse(path).iter('testcase'):
+                  failure = case.find('failure')
+                  if failure is not None:
+                      message = (failure.get('message', '') + ' ' + (failure.text or '')[:2400]).replace('\n', '%0A')
+                      print(f'::error title={case.get("name")}::{message}')
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tab-close-reports
+          path: |
+            app/build/reports/tests/
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/

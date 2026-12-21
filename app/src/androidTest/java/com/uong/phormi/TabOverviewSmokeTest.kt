@@ -154,8 +154,9 @@ class TabOverviewSmokeTest {
             assertTrue(device.wait(Until.hasObject(By.text("Close (2)")), 3000))
             clickResource("btn_close_selected")
             clickResource("button1", "android")
-            val result = scenario.result
-            assertArrayEquals(intArrayOf(12, 14), result.resultData?.getIntArrayExtra("tab_ids")?.sortedArray())
+            scenario.onActivity { assertFalse("Bulk close must leave the overview open", it.isFinishing) }
+            assertEquals(listOf(11, 13), JSONArray(prefs.getString("tab_ids", "[]")).let { a -> (0 until a.length()).map(a::getInt) })
+            assertEquals("example", device.wait(Until.findObject(By.res(context.packageName, "search_tabs")), 5000).text)
         }
     }
 

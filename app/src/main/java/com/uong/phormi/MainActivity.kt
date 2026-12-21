@@ -340,6 +340,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         browserAiForeground = true
         PhormiBrowserPointerBridge.attach(this)
+        PhormiTabOverviewClose.attach(this)
         if (::prefs.isInitialized) {
             applyStartPageAppearance()
             applyBrowserChromeAppearance()
@@ -881,8 +882,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<TextView>(R.id.start_page_action_tabs).setOnClickListener {
-            saveTabsImmediate(true)
-            startActivityForResult(Intent(this, TabsOverviewActivity::class.java), REQ_TABS_OVERVIEW)
+            openTabOverview()
         }
         findViewById<TextView>(R.id.start_page_action_bookmarks).setOnClickListener {
             startActivityForResult(Intent(this, BookmarksActivity::class.java), REQ_MENU)
@@ -912,8 +912,7 @@ class MainActivity : AppCompatActivity() {
         }
         // The circular count is the single combined Tab Overview + Counter control.
         findViewById<TextView>(R.id.tab_count).setOnClickListener {
-            saveTabsImmediate(true)
-            startActivityForResult(Intent(this, TabsOverviewActivity::class.java), REQ_TABS_OVERVIEW)
+            openTabOverview()
         }
 
         findViewById<TextView>(R.id.btn_refresh).setOnClickListener {
@@ -950,6 +949,7 @@ class MainActivity : AppCompatActivity() {
             ?: intent?.dataString?.trim()
         val incomingProfile = intent?.getStringExtra("open_profile")?.trim().takeIf { !it.isNullOrBlank() }
         restoreTabs()
+        PhormiTabOverviewClose.attach(this)
 
         // Handle browser-routing intents here as well as in onNewIntent(). This matters
         // when MainActivity has been recreated rather than receiving an existing-instance intent.
@@ -2945,7 +2945,8 @@ class MainActivity : AppCompatActivity() {
             urlBar.setText("")
             updateRefreshButton()
         } else if (activeTabId == id) {
-            switchToTab((tabs.getOrNull(index - 1) ?: tabs.first()).id)
+            // Prefer the tab to the right, falling back to the previous tab at the end.
+            switchToTab((tabs.getOrNull(index) ?: tabs.last()).id)
         }
         updateTabCount()
         saveTabs()
@@ -2953,6 +2954,16 @@ class MainActivity : AppCompatActivity() {
         // tabs left is a filter that matches nothing and a badge that cannot be reached.
         TabGroupManager(this).prune(tabs.map { it.id })
         refreshGroupLabels()
+    }
+
+    /** Invoked by the overview while this Activity remains behind it. */
+    internal fun closeTabsFromOverview(ids: Collection<Int>): Boolean {
+        val targets = ids.distinct()
+        if (targets.any { id -> tabs.none { it.id == id } }) return false
+        targets.forEach(::closeTab)
+        // The overview reloads immediately and a stopped Activity can be killed at any time.
+        saveTabsImmediate(false)
+        return true
     }
 
     private fun saveTabs() {
@@ -3987,6 +3998,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        PhormiTabOverviewClose.detach(this)
         searchSuggestions.forEach { it.dismissAndCancel() }
         blobDownloads.toList().forEach { it.abort("Download interrupted") }
         blobDownloads.clear()
@@ -4983,11 +4995,17 @@ class MainActivity : AppCompatActivity() {
         ).show()
     }
 
+    private fun openTabOverview() {
+        // Capture the current list before the overview reads it, including from the quick menu.
+        saveTabsImmediate(true)
+        PhormiTabOverviewClose.attach(this)
+        startActivityForResult(Intent(this, TabsOverviewActivity::class.java), REQ_TABS_OVERVIEW)
+    }
+
     /** Route one quick-sheet row: three open a screen of their own, the rest run the dispatcher. */
     private fun runMenuAction(action: String) {
         when (action) {
-            PhormiBrowserMenu.OPEN_TAB_OVERVIEW ->
-                startActivityForResult(Intent(this, TabsOverviewActivity::class.java), REQ_TABS_OVERVIEW)
+            PhormiBrowserMenu.OPEN_TAB_OVERVIEW -> openTabOverview()
             // Same request code the catalogue used, so a tapped history row still opens in a tab.
             PhormiBrowserMenu.OPEN_HISTORY ->
                 startActivityForResult(Intent(this, HistoryActivity::class.java), REQ_MENU)

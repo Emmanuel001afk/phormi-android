@@ -11,7 +11,7 @@ package com.uong.phormi
  *
  * - the sheet is anchored to the button that summoned it, so it appears where the thumb
  *   already is instead of replacing the page;
- * - it is short enough to read in one glance (five page actions plus eleven rows);
+ * - it is short enough to read in one glance (five page actions plus twelve rows);
  * - it closes on an outside tap or Back, and the page stays visible behind it;
  * - everything it leaves out is one tap further in, in the full catalogue (`MenuActivity`),
  *   which still owns all 46 rows.
@@ -141,6 +141,7 @@ object PhormiBrowserMenu {
      */
     fun items(state: State): List<Item> = listOf(
         Item("new_tab", "＋  New tab", "new_tab"),
+        Item("close_tab", "×  Close current tab", "close_tab"),
         Item("ghost", "◌  Ghost mode", "ghost"),
         Item("tabs", "▣  Tab overview", OPEN_TAB_OVERVIEW),
         Item("history", "◴  History", OPEN_HISTORY),

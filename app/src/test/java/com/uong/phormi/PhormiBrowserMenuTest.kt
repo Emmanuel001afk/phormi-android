@@ -86,7 +86,7 @@ class PhormiBrowserMenuTest {
         val items = PhormiBrowserMenu.items(state())
         assertTrue("a glanceable sheet, not a second catalogue", items.size <= 12)
         assertEquals(PhormiBrowserMenu.OPEN_FULL_MENU, items.last().action)
-        for (id in listOf("new_tab", "ghost", "tabs", "history", "downloads", "share", "find", "desktop", "theme"))
+        for (id in listOf("new_tab", "close_tab", "ghost", "tabs", "history", "downloads", "share", "find", "desktop", "theme"))
             assertTrue("the sheet must offer $id", items.any { it.id == id })
         assertEquals("no row may be offered twice", items.size, items.map { it.id }.distinct().size)
     }
