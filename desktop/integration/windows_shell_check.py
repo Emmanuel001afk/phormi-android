@@ -83,7 +83,9 @@ def main() -> int:
                 assert app.open_tab().ok
                 print('DIAGNOSTIC open_tab returned', flush=True)
                 second = app.tabs[-1].handle
+                print(f'DIAGNOSTIC second shown={second.window.events.shown.is_set()} loaded={second.window.events.loaded.is_set()} started={second._shown_started} ready={second.ready.is_set()}', flush=True)
                 assert second.ready.wait(30), 'second page did not become ready'
+                print('DIAGNOSTIC second attached', flush=True)
                 def check_tabs() -> None:
                     assert second.window.native.Parent == shell.form
                     assert second.window.native.Visible

@@ -359,6 +359,11 @@ class PyWebViewBackend:
         (``webview/__init__.py:239-240``).
         """
         private_mode, storage_path = session_module.webview_storage(self.session)
+        if private_mode and self.session.renderer == "edgechromium":
+            # pywebview 6.2.1 otherwise deletes its shared UserDataFolder on *each form close*,
+            # while other Ghost tabs can still be using it. Cleanup belongs after the GUI exits.
+            from webview.platforms import edgechromium
+            edgechromium.EdgeChrome.clear_user_data = lambda self: None
         if self.session.renderer == "edgechromium":
             # pywebview's WebView2 adapter opens a Windows Save As dialog and cancels when
             # declined. Downloads persist even in a private window, like other browsers.

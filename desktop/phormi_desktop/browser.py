@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional, Protocol, Sequence
 
-from . import history as history_module, layout, persistence, policy, session as session_module, settings as settings_module, start_page as start_page_module, storage
+from . import history as history_module, layout, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage
 from .platform import Capabilities
 
 BLANK = "about:blank"
@@ -133,6 +133,7 @@ class Browser:
         # Never construct or write a history store for a private process.
         self.history = None if session.ghost else history_module.History(self.profile_folder)
         self._last_history_url: Optional[str] = None
+        self._ghost_lock: Optional[private_lock.PrivateLock] = None
 
     # --- what this system can do ------------------------------------------------------
     @property
@@ -162,8 +163,14 @@ class Browser:
         if self.session.close_and_delete:
             return self._close_and_delete()
         if self.session.ghost:
+            self._ghost_lock = private_lock.PrivateLock(self.session.base_dir)
+            if not self._ghost_lock.acquire():
+                self._ghost_lock = None
+                return Outcome(False, "Another private session is using this storage, or it could not be locked. Nothing was erased.")
             erase = storage.prepare_private(self.profile_folder, self.session.fresh)
             if not erase.ok:
+                self._ghost_lock.release()
+                self._ghost_lock = None
                 # A private session that cannot start clean does not start: the alternative is a
                 # window labelled private that is reading the last session's cookies.
                 return Outcome(False, erase.reason or "The private directory could not be prepared.")
@@ -541,6 +548,9 @@ class Browser:
         if not self.session.ghost:
             return Outcome(True, "Closed.")
         erase = storage.forget(self.profile_folder)
+        if self._ghost_lock:
+            self._ghost_lock.release()
+            self._ghost_lock = None
         if not erase.ok:
             # Said out loud rather than reported as a clean exit: the user was promised a session
             # that leaves nothing behind.
@@ -806,9 +816,11 @@ class Browser:
         return self._as_dict(self.maximize_window())
 
     def quit_browser(self) -> dict:
-        outcome = self.shutdown()
+        # The GUI loop must end before private storage is erased. __main__ calls shutdown
+        # after webview.start returns; deleting it from this bridge callback is too early.
+        self.on_window_closing()
         self.backend.quit()
-        return self._as_dict(outcome)
+        return self._as_dict(Outcome(True, "Closing."))
 
     @staticmethod
     def _as_dict(outcome: Outcome) -> dict:

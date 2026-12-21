@@ -627,6 +627,21 @@ class GhostTest(unittest.TestCase):
         self.assertTrue(private_mode)
         self.assertTrue(folder.endswith("/app_webview/ghost"), folder)
 
+    def test_two_private_sessions_cannot_erase_each_others_live_directory(self) -> None:
+        _, first, _ = make(base=self.base, ghost=True)
+        self.assertTrue(first.start().ok)
+        folder = Path(first.profile_folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "Cookies").write_text("live", encoding="utf-8")
+        _, second, _ = make(base=self.base, ghost=True)
+        refused = second.start()
+        self.assertFalse(refused.ok)
+        self.assertIn("Nothing was erased", refused.message)
+        self.assertEqual("live", (folder / "Cookies").read_text(encoding="utf-8"))
+        self.assertTrue(first.shutdown().ok)
+        self.assertTrue(second.start().ok)
+        second.shutdown()
+
     def test_a_leftover_private_directory_is_erased_before_a_fresh_session(self) -> None:
         folder = storage.ghost_folder(self.base)
         Path(folder).mkdir(parents=True, exist_ok=True)
