@@ -72,7 +72,7 @@ html, body {
   overflow: hidden; user-select: none; -webkit-user-select: none;
 }
 #bar {
-  display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 8px;
+  display: flex; align-items: center; gap: 6px; height: 56px; padding: 0 8px; overflow-x: auto;
   background: var(--surface); border-bottom: 1px solid var(--border);
 }
 /* A private window has to be recognisable without being read: the same badge the phone uses. */
@@ -394,6 +394,9 @@ function boot() {
   el('environments').addEventListener('click', function () { togglePanel(); });
   el('go').addEventListener('click', go);
   el('home').addEventListener('click', function () { call('home_page'); });
+  ['back', 'forward', 'reload'].forEach(function(action) {
+    el(action).addEventListener('click', function () { call('page_navigation', action); });
+  });
   el('keep').addEventListener('click', function () { call('save_quick_access'); });
   el('minimize').addEventListener('click', function () { call('window_minimize'); });
   el('maximize').addEventListener('click', function () { call('window_maximize'); });
@@ -444,6 +447,9 @@ __CSS__
   <div id="badge">&#9678; Default</div>
   <div id="tabs"></div>
   <button id="new" class="ctl" title="New tab (Ctrl+T)">+ Tab</button>
+  <button id="back" class="ctl" title="Back">&#8592;</button>
+  <button id="forward" class="ctl" title="Forward">&#8594;</button>
+  <button id="reload" class="ctl" title="Reload">&#8635;</button>
   <button id="home" class="ctl" title="Start page">&#8962;</button>
   <input id="address" type="text" spellcheck="false" autocomplete="off"
          placeholder="Type an address, then press Enter">

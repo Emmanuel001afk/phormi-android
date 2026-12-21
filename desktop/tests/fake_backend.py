@@ -84,6 +84,9 @@ class FakeBackend:
     def restore(self, handle: Any) -> None:
         handle.states.append("restore")
 
+    def navigation(self, handle: Any, action: str) -> None:
+        handle.states.append(action)
+
     def current_url(self, handle: Any) -> Optional[str]:
         return handle.url
 

@@ -208,6 +208,14 @@ class PyWebViewBackend:
             else:
                 managed.act(managed.window.restore)
 
+    def navigation(self, handle: Any, action: str) -> None:
+        """Ask the actual page to use its webview history, never the privileged chrome view."""
+        scripts = {"back": "history.back(); null", "forward": "history.forward(); null",
+                   "reload": "location.reload(); null"}
+        managed = self._managed_for(handle)
+        if managed and action in scripts:
+            managed.act(lambda: managed.window.evaluate_js(scripts[action]))
+
     def current_url(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)
         if not managed or not managed.ready.is_set() or managed.html_loading:
@@ -299,6 +307,8 @@ class PyWebViewBackend:
             with self._lock:
                 self._managed.pop(id(managed.window), None)
             return
+        if self._shell and managed is not self._control:
+            managed.act(lambda: self._shell.forget(managed.window))
         managed.act(managed.window.destroy)
         with self._lock:
             self._managed.pop(id(managed.window), None)

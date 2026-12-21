@@ -75,6 +75,7 @@ class Backend(Protocol):
     def minimize(self, handle: Any) -> None: ...
     def maximize(self, handle: Any) -> None: ...
     def restore(self, handle: Any) -> None: ...
+    def navigation(self, handle: Any, action: str) -> None: ...
     def current_url(self, handle: Any) -> Optional[str]: ...
     def title_of(self, handle: Any) -> Optional[str]: ...
     def set_title(self, handle: Any, title: str) -> None: ...
@@ -175,7 +176,8 @@ class Browser:
             self._create_tab(url, self.environment_label, activate=False)
         if not self.tabs:
             self._create_tab(self.start_url, self.environment_label, activate=False)
-        self.active = 0
+        restored_active = self.record.active if not self.session.urls and not self.session.ghost else 0
+        self.active = max(0, min(restored_active, len(self.tabs) - 1))
         self.arrange()
         return Outcome(True, f"{len(self.tabs)} {'tab' if len(self.tabs) == 1 else 'tabs'} open in {self.environment_label}.")
 
@@ -392,7 +394,7 @@ class Browser:
         """The ✕: the same thing the Close button always did, now where a Windows user looks."""
         return self.shutdown()
 
-    def close_tab(self, tab_id: int) -> Outcome:
+    def close_tab(self, tab_id: int, reopen: bool = True) -> Outcome:
         index = next((i for i, tab in enumerate(self.tabs) if tab.tab_id == tab_id), -1)
         if index < 0:
             return Outcome(False, "That tab is not open.")
@@ -400,6 +402,9 @@ class Browser:
         if tab.handle is not None:
             self.backend.destroy(tab.handle)
         remaining = len(self.tabs)
+        if not remaining and reopen:
+            self._create_tab(self.start_url, self.environment_label, activate=True)
+            remaining = len(self.tabs)
         self.active = policy.next_active_index(index, remaining)
         if self.active >= 0:
             self.backend.focus(self.tabs[self.active].handle)
@@ -607,7 +612,7 @@ class Browser:
             return plan, Outcome(False, plan.refusal)
         if normalized == self.environment_label:
             for tab in list(self.tabs):
-                self.close_tab(tab.tab_id)
+                self.close_tab(tab.tab_id, reopen=False)
             erase = storage.forget(folder)
             if not erase.ok:
                 return plan, Outcome(False, storage.platform_failure(normalized, erase.reason))
@@ -745,6 +750,14 @@ class Browser:
             "action": plan.action,
         }
         return payload
+
+    def page_navigation(self, action: str) -> dict:
+        """Navigate the active page's own history, not the privileged toolbar."""
+        tab = self.active_tab()
+        if not tab or tab.handle is None or action not in ("back", "forward", "reload"):
+            return self._as_dict(Outcome(False, "There is no page to navigate."))
+        self.backend.navigation(tab.handle, action)
+        return self._as_dict(Outcome(True, ""))
 
     def home_page(self) -> dict:
         return self._as_dict(self.home())

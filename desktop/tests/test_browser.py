@@ -227,14 +227,24 @@ class ArrangementTest(unittest.TestCase):
         self.assertEqual("https://two.example", app.tabs[app.active].url)
         self.assertTrue(backend.page_windows()[0].visible)
 
-    def test_closing_the_last_tab_leaves_no_page_window_open(self) -> None:
+    def test_closing_the_last_tab_opens_a_fresh_start_page(self) -> None:
         backend, app, _ = make(urls=("https://one.example",))
         app.start()
         outcome = app.close_tab(app.tabs[0].tab_id)
         self.assertTrue(outcome.ok)
-        self.assertEqual("The last tab closed.", outcome.message)
-        self.assertEqual([], app.tabs)
-        self.assertEqual([], backend.page_windows())
+        self.assertEqual(1, len(app.tabs))
+        self.assertEqual(browser.START_PAGE, app.tabs[0].url)
+        self.assertEqual(1, len(backend.page_windows()))
+
+    def test_navigation_controls_target_the_active_page_only(self) -> None:
+        backend, app, _ = make(urls=("https://one.example", "https://two.example"))
+        app.start()
+        app.activate(app.tabs[1].tab_id)
+        for action in ("back", "forward", "reload"):
+            self.assertTrue(app.page_navigation(action)["ok"])
+        self.assertFalse(app.page_navigation("unexpected")["ok"])
+        self.assertEqual(["back", "forward", "reload"], backend.page_windows()[1].states)
+        self.assertEqual([], backend.page_windows()[0].states)
 
 
 class EnvironmentTest(unittest.TestCase):
@@ -485,7 +495,7 @@ class WindowControlTest(unittest.TestCase):
     def test_there_is_nothing_to_maximise_when_there_is_no_page(self) -> None:
         backend, app, _ = make(base=self.base)
         app.start()
-        app.close_tab(app.tabs[0].tab_id)
+        app.close_tab(app.tabs[0].tab_id, reopen=False)
         outcome = app.maximize_window()
         self.assertFalse(outcome.ok)
         self.assertIn("no page to maximise", outcome.message)
