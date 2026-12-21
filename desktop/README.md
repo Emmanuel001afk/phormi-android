@@ -34,21 +34,15 @@ drawn as a control that might.
 
 ## Layout
 
-The shipping pywebview adapter creates separate native windows for its toolbar and page.
-This is why they can appear separated or behave as different windows; it is not an Android-like
-single-window shell. Native WinForms/WebView2 integration may make a unified shell possible, but
-it requires Windows lifecycle, focus, security and resizing work and has not been implemented:
+On Windows with WebView2, the toolbar and tab views are hosted in one resizable WinForms shell.
+They move, resize, minimize and close together. The previous build used separate top-level
+windows for the toolbar and each page, which explains why they appeared separated. Other
+pywebview renderers still use that older layout. Each website remains a distinct WebView2 view
+without access to the privileged toolbar bridge; the bridge exposes only an explicit API.
 
-| Window | What it is | Height |
-| --- | --- | --- |
-| the chrome bar | Phormi's own HTML — tab strip, address field, environments drop-down | 56 px, 476 px while the drop-down is open |
-| the page | the website, in the OS webview | everything below the bar |
-
-The chrome bar is itself a page in the same webview (`phormi_desktop/chrome.py`), which is the
-point: the phone draws its chrome as views around an Android WebView, the desktop draws its chrome
-as HTML around WebView2, and neither carries an engine. It talks to Python over pywebview's
-bridge, so every button lands on a `Browser` method and every answer is the same `{ok, message}`
-shape — a refusal is displayed exactly as it was worded.
+The Windows adapter pins pywebview 6.2.1 and defers WebView2 controller initialization until the
+native parent is ready. It contains an adaptation of pywebview's BSD-licensed initialization;
+its full license is in `third_party/pywebview-LICENSE.txt` and is bundled with the executable.
 
 ## The package
 
@@ -58,6 +52,9 @@ shape — a refusal is displayed exactly as it was worded.
 | `platform.py` | Which webview the OS handed us, and what it may be asked to do — with the pywebview source lines each capability is read from. |
 | `storage.py` | Where a profile's website data lives, and what may be deleted. |
 | `persistence.py` | The profile's own tab list, inside the profile directory. |
+| `history.py` | The per-environment history; private sessions never construct or write it. |
+| `private_lock.py` | Cross-process lease preventing concurrent Ghost processes from deleting a live private profile. |
+| `windows_shell.py`, `windows_webview.py` | The Windows-only shell and pinned, attributed WebView2 initialization adapter. |
 | `settings.py` | The choices that belong to the user rather than to one profile: the search engine and the standing new-tab environment. |
 | `session.py` | What this process is, the command line that starts another profile's process, and whether this process may start at all. |
 | `browser.py` | Tabs, navigation, environments, Ghost — written against an injectable `Backend`, so it is testable with no display. |
@@ -202,19 +199,24 @@ what it omits — and because "we did not write it" and "this platform cannot do
 sentences that a reader is entitled to tell apart. Nothing in the first list was dropped because it
 might not work on a desktop. Every one of them is buildable on WebView2; they are simply unwritten.
 
-**Not written yet.** Possible, absent, and the start page names them rather than drawing buttons
-that fail when clicked: tab groups, the tab overview grid, history, bookmarks ("Saved pages"),
-downloads ("Files"), the AI assistant ("Ask"), News, find-in-page, search suggestions, per-site
-desktop-mode toggle, reader mode, translate, PDF page-position restore, a window menu, and
-keyboard-driven tab reordering. Quick Access *is* here, but it fills from pages you star rather than
-from history, because there is no history yet.
+**Available on Windows.** Home search, back/forward/reload, a tab list, per-environment
+history (up to 200 distinct URLs), saved pages/Quick Access, find-in-page and WebView2's native
+Save As dialog for downloads. The menu opens the tab list, saved pages, history, search settings
+and environments. A private window does not record history or change saved pages. Files the user
+chooses to download remain on disk after a private window closes.
 
-**Cannot be done, and what happens instead.** Two profiles in one process: pywebview writes
-`private_mode` and `storage_path` into module state once per process, so one window is one profile —
-which is the phone's own rule, not a loss. Multi-monitor geometry: the bar takes the primary screen.
-A private session on WKWebView, MSHTML, Qt or CEF: refused in a sentence rather than approximated,
-because on those a "private" window would clear or share the data your normal browsing uses. On
-Windows with WebView2 a private window works properly, so this costs a Windows user nothing.
+**Not written yet.** This is not an exact APK replica. Tab groups, the thumbnail overview grid,
+a full downloads manager, Ask, News, search suggestions, per-site desktop mode, reader mode,
+translation and PDF page-position restore are not implemented. Quick Access uses pages the user
+saves, rather than ranking browsing history. Android's custom keyboard, mobile fullscreen rotation
+and embedded Android VPN service do not run in this Windows build; there is no Windows VPN here.
+
+**Platform and profile limits.** This pywebview adapter uses one profile per process. Named
+environments and Ghost therefore open separately; Windows itself does not impose that restriction.
+Only one Ghost process per Phormi data directory is allowed at a time, protected by an OS file
+lock so a second session cannot erase a live session's storage. Private sessions on WKWebView,
+MSHTML, Qt or CEF are refused rather than sharing or clearing normal browsing data. Windows
+WebView2 private behavior is checked separately from the ordinary browser tests.
 
 **Needs something this repository does not have.** Code signing. There *is* an installer —
 `PhormiDesktop-Setup.exe`, above — and it installs per-user, appears in the Start Menu and in
@@ -226,7 +228,7 @@ this repository does not have. The published files are the installer, the `.exe`
 unprivileged JavaScript port of the same navigation heuristic and provider table as the toolbar;
 its decisions are checked against the Python policy and Android-derived vectors. The home page
 and websites still have no access to the toolbar's privileged Python bridge. Selecting a different
-search engine refreshes open home pages. This does not fix the separate native-window layout above.
+search engine refreshes open home pages.
 
 ## `desktop/windows` — the C# prototype
 

@@ -1,9 +1,9 @@
 """Where the chrome bar and the page window sit.
 
-The operating system's webview gives one view per window, so a browser that draws its own tab
-strip needs two windows: a slim bar that Phormi draws, and the page below it. What makes the pair
-read as one browser is the geometry, and geometry is arithmetic — so it lives here, where a test
-can check it without a screen.
+The platform-neutral layout describes the legacy separate windows. On Windows the backend
+maps the same toolbar and panel heights into a single native shell; the browser itself stays
+independent of WinForms.
+
 """
 
 from __future__ import annotations

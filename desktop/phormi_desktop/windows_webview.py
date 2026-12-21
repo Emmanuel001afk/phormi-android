@@ -64,5 +64,51 @@ def install_deferred_initialization() -> None:
         self.html = edge.DEFAULT_HTML
         # The shell calls EnsureCoreWebView2Async in before_show after fixing the parent.
 
+    private_cookies_cleared = False
+
+    def on_webview_ready(self, sender, args):
+        # Based on pywebview's 6.2.1 handler. Its original clears the shared InPrivate cookie
+        # manager for *every* new control, logging all other Ghost tabs out. Clear once per
+        # private process instead; the exclusive lease also prevents another process using it.
+        nonlocal private_cookies_cleared
+        if not args.IsSuccess:
+            edge.logger.error('WebView2 initialization failed: %s', args.InitializationException)
+            return
+        core = sender.CoreWebView2
+        core.SourceChanged += self.on_source_changed
+        core.NewWindowRequested += self.on_new_window_request
+        core.AddWebResourceRequestedFilter('*', edge.CoreWebView2WebResourceContext.All)
+        core.WebResourceResponseReceived += self.on_web_resource_response
+        core.WebResourceRequested += self.on_web_resource_request
+        if edge._state['ssl'] or edge.webview_settings['IGNORE_SSL_ERRORS']:
+            core.ServerCertificateErrorDetected += self.on_certificate_error
+        core.DownloadStarting += self.on_download_starting
+        settings = core.Settings
+        settings.AreBrowserAcceleratorKeysEnabled = edge._state['debug']
+        settings.AreDefaultContextMenusEnabled = edge._state['debug']
+        settings.AreDefaultScriptDialogsEnabled = True
+        settings.AreDevToolsEnabled = edge._state['debug']
+        settings.IsBuiltInErrorPageEnabled = True
+        settings.IsScriptEnabled = True
+        settings.IsWebMessageEnabled = True
+        settings.IsStatusBarEnabled = edge._state['debug']
+        settings.IsSwipeNavigationEnabled = False
+        settings.IsZoomControlEnabled = True
+        if edge._state['user_agent']:
+            settings.UserAgent = edge._state['user_agent']
+        if edge._state['private_mode'] and not private_cookies_cleared:
+            core.CookieManager.DeleteAllCookies()
+            private_cookies_cleared = True
+        if self.pywebview_window.real_url:
+            self.load_url(self.pywebview_window.real_url)
+        elif self.pywebview_window.html:
+            self.html = self.pywebview_window.html
+            self.load_html(self.pywebview_window.html, '')
+        else:
+            self.load_html(edge.DEFAULT_HTML, '')
+        if edge._state['debug'] and edge.webview_settings['OPEN_DEVTOOLS_IN_DEBUG']:
+            core.OpenDevToolsWindow()
+
     cls.__init__ = initialize
+    cls.on_webview_ready = on_webview_ready
     cls._phormi_deferred_init = True

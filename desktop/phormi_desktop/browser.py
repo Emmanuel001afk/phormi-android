@@ -8,9 +8,9 @@ system's webview to show a page — belongs to the backend.
 
 Two shapes are worth stating before reading the code:
 
-*One window is the chrome, one window per tab is a page.* The OS webview gives one view per
-window and no way to draw a tab strip around somebody else's page, so Phormi draws a slim bar of
-its own (:mod:`phormi_desktop.layout`) and puts the page window underneath it.
+*On Windows, one native shell hosts the chrome and the page views.* Each tab keeps its own
+unprivileged webview; the shell's toolbar has a narrow separate bridge. Other platforms retain
+the older separate-window layout.
 
 *A process is a profile.* pywebview chooses the website-data folder once per process, so a tab
 that belongs to another environment is opened by starting that environment's process — and a
