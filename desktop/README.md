@@ -34,8 +34,9 @@ drawn as a control that might.
 
 ## Layout
 
-On Windows with WebView2, the toolbar and tab views are hosted in one resizable WinForms shell.
-They move, resize, minimize and close together. The previous build used separate top-level
+On Windows with WebView2, the two-row desktop toolbar and tab views are hosted in one resizable
+WinForms shell with native window controls. The toolbar itself is trusted HTML, not native WinForms
+buttons. They move, resize, minimize and close together. The previous build used separate top-level
 windows for the toolbar and each page, which explains why they appeared separated. Other
 pywebview renderers still use that older layout. Each website remains a distinct WebView2 view
 without access to the privileged toolbar bridge; the bridge exposes only an explicit API.
@@ -196,12 +197,10 @@ statement about the program.
 
 ## What is not here, and which kind of "not" each one is
 
-Stated plainly, because a replica that quietly omits half the phone is worse than one that says
-what it omits — and because "we did not write it" and "this platform cannot do it" are different
-sentences that a reader is entitled to tell apart. Nothing in the first list was dropped because it
-might not work on a desktop. Every one of them is buildable on WebView2; they are simply unwritten.
+The Windows interface is designed for desktop use rather than copying the Android interface.
+The lists below distinguish implemented features from platform limitations and unfinished work.
 
-**Available on Windows.** Home search; back/forward/reload; tab groups with colour, task note,
+**Available on Windows.** Windows VPN profile controls; home search; back/forward/reload; tab groups with colour, task note,
 membership, ordering and session restoration; a thumbnail tab overview; per-environment history;
 saved pages; find in page; per-site desktop/mobile user-agent requests; and WebView2 downloads with
 progress, pause/resume, cancellation, opening, folder access and removal from the list. Downloads still use a native Save As dialog; removing a record does not delete its file.
