@@ -104,6 +104,7 @@ class WindowsShell:
                            max(1, self.form.ClientSize.Height - self.bar_height))
             page.Anchor = (AnchorStyles.Top | AnchorStyles.Bottom |
                            AnchorStyles.Left | AnchorStyles.Right)
+            page.webview.EnsureCoreWebView2Async(None)
             self.chrome.BringToFront()
         self._invoke(apply)
 
