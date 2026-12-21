@@ -206,6 +206,11 @@ membership, ordering and session restoration; a thumbnail tab overview; per-envi
 saved pages; find in page; print requests and Windows clipboard link copying; per-site desktop/mobile user-agent requests; and WebView2 downloads with
 progress, pause/resume, cancellation, opening, folder access and removal from the list. Downloads still use a native Save As dialog; removing a record does not delete its file.
 Private download records stay in memory, but files the user downloads remain on disk.
+Completed downloads can be previewed in the tools panel: UTF-8 text/code (first 256 KB),
+common images (up to 4 MB), and small audio/video files (up to 8 MB, codec support depends on
+WebView2). ZIP files up to 50 MB can be listed, and small text members read without extracting
+files; entry count and compression limits apply. Unsupported formats, including PDF, can be opened
+in another application. Text and archive names are displayed as text, not run as markup.
 Collections and saved page positions are per environment; Ghost keeps its own memory-only library.
 The page outline extracts headings locally. Capsule export creates an Android-compatible version-1
 file containing open web addresses, titles and an optional note; import validates it and opens tabs
@@ -234,8 +239,9 @@ and gesture interactions. Quick Access uses
 pages the user saves, rather than ranking browsing history. Android's custom keyboard, mobile
 fullscreen rotation and embedded Android VPN service do not run in this Windows build. The APK's
 browser-task AI automation and reminders, split-screen browsing, browser/site lock and Security
-Center controls, built-in Android media/ZIP/code/PDF viewers, keyboard/sticker tools, and several
-mobile settings have not been ported. The Windows collections, page outline, and approximate saved
+Center controls, the APK's full media/ZIP/code viewers and built-in PDF viewer, keyboard/sticker
+tools, and several mobile settings have not been ported. Download previews are a limited desktop
+alternative, not full-featured viewers. The Windows collections, page outline, and approximate saved
 scroll positions are desktop alternatives, not full ports of the APK's Capsule, Navigation Lens or
 semantic Object Anchors. Capsule files can be imported and exported, but Android's in-app capsule
 storage and management are not fully replicated. Third-party service availability and
