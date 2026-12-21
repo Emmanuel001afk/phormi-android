@@ -583,46 +583,50 @@ class DeleteTest(unittest.TestCase):
         self.assertTrue(backend.quit_called)
         self.assertEqual([], backend.windows, "a delete does not open a window to show itself")
 
-    def test_deleting_this_window_own_environment_erases_its_directory(self) -> None:
-        backend, app, _ = make(
-            base=self.base, flags=(session_module.ENVIRONMENT_FLAG, "Work",)
-        )
-        app.start()
-        folder = app.profile_folder
+    def test_deleting_this_live_environment_is_refused_without_erasing(self) -> None:
+        backend, app, _ = make(base=self.base, flags=(session_module.ENVIRONMENT_FLAG, "Work"))
+        self.assertTrue(app.start().ok)
         app.navigate(app.tabs[0].tab_id, "https://work.example")
         plan, outcome = app.delete_environment("Work")
-        self.assertTrue(outcome.ok, outcome.message)
-        self.assertEqual(1, plan.tabs_to_close)
-        self.assertFalse(Path(folder).exists())
-        self.assertEqual([], app.tabs)
+        self.assertFalse(outcome.ok)
+        self.assertIn("Nothing was erased", outcome.message)
+        self.assertTrue(Path(app.profile_folder).exists())
+        self.assertIn("Nothing was erased", app.delete_plan("Work")["refusal"])
+        self.assertEqual(1, len(app.tabs))
+        app.shutdown()
 
-    def test_a_directory_the_system_will_not_release_is_reported_as_a_platform_refusal(self) -> None:
-        """The platform refusing is a different sentence from Phormi refusing.
+    def test_a_live_environment_cannot_be_deleted_by_another_process(self) -> None:
+        _, live, _ = make(base=self.base, flags=(session_module.ENVIRONMENT_FLAG, "Work"))
+        self.assertTrue(live.start().ok)
+        live.navigate(live.tabs[0].tab_id, "https://work.example")
+        backend, other, _ = make(base=self.base)
+        other.start()
+        _, result = other.delete_environment("Work")
+        self.assertFalse(result.ok)
+        self.assertIn("Nothing was erased", result.message)
+        self.assertEqual([], backend.spawned)
+        self.assertIn("Nothing was erased", other.delete_plan("Work")["refusal"])
+        _, deleting, _ = make(base=self.base, flags=(session_module.ENVIRONMENT_FLAG, "Work", session_module.CLOSE_AND_DELETE_FLAG))
+        self.assertFalse(deleting.start().ok)
+        self.assertTrue(Path(live.profile_folder).exists())
+        live.shutdown()
+        self.assertTrue(deleting.start().ok)
+        self.assertFalse(Path(live.profile_folder).exists())
 
-        A delete of the window's own environment is executed here, so the erase happens in this
-        process: when the filesystem holds on to the folder, the message has to name the system,
-        not send the user off to close tabs that are already closed.
-        """
-        backend, app, _ = make(base=self.base, flags=(session_module.ENVIRONMENT_FLAG, "Work"))
-        app.start()
-        app.navigate(app.tabs[0].tab_id, "https://work.example")
+    def test_a_directory_the_system_will_not_release_is_reported(self) -> None:
+        self._with_tabs("Work", 1)
+        _, deleting, _ = make(base=self.base, flags=(session_module.ENVIRONMENT_FLAG, "Work", session_module.CLOSE_AND_DELETE_FLAG))
         original = storage.forget
-
         def refusing(target):
             return storage.Erase(folder=str(target), ok=False, reason="Access is denied")
-
-        storage.forget = refusing  # type: ignore[assignment]
+        storage.forget = refusing
         try:
-            plan, outcome = app.delete_environment("Work")
+            outcome = deleting.start()
         finally:
-            storage.forget = original  # type: ignore[assignment]
-        self.assertIsNone(plan.refusal, "the plan allowed this delete")
-        self.assertEqual(1, plan.tabs_to_close)
+            storage.forget = original
         self.assertFalse(outcome.ok)
-        self.assertIn("The system still holds files inside Work's folder", outcome.message)
+        self.assertIn("The system still holds files", outcome.message)
         self.assertIn("Access is denied", outcome.message)
-        self.assertNotIn("close", outcome.message.lower().replace("closed", ""), outcome.message)
-        self.assertEqual([], app.tabs, "the tabs were closed even though the folder was not freed")
 
 
 class GhostTest(unittest.TestCase):

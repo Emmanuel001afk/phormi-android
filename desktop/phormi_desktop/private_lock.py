@@ -6,6 +6,7 @@ process crashes. Failure to obtain the lock must never be interpreted as permiss
 from __future__ import annotations
 
 import os
+import hashlib
 from pathlib import Path
 from typing import BinaryIO
 
@@ -45,3 +46,11 @@ class PrivateLock:
 
     def __del__(self) -> None:
         self.release()
+
+
+class EnvironmentLock(PrivateLock):
+    """Serialize use and deletion of a named environment, even across casing on Windows."""
+    def __init__(self, base: str, name: str) -> None:
+        super().__init__(base)
+        key = hashlib.sha256(name.casefold().encode('utf-8')).hexdigest()
+        self.path = Path(base) / ('.phormi-environment-' + key + '.lock')

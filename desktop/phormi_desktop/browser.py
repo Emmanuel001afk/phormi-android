@@ -136,6 +136,7 @@ class Browser:
         self.history = None if session.ghost else history_module.History(self.profile_folder)
         self._last_history_url: Optional[str] = None
         self._ghost_lock: Optional[private_lock.PrivateLock] = None
+        self._environment_lock: Optional[private_lock.EnvironmentLock] = None
 
     # --- what this system can do ------------------------------------------------------
     @property
@@ -162,8 +163,18 @@ class Browser:
         refusal = session_module.start_refusal(self.session)
         if refusal:
             return Outcome(False, refusal)
+        if policy.is_managed(self.environment_label) and self.capabilities.profile_folders:
+            self._environment_lock = private_lock.EnvironmentLock(self.session.base_dir, self.environment_label)
+            if not self._environment_lock.acquire():
+                self._environment_lock = None
+                return Outcome(False, f"{self.environment_label} is in use or could not be locked. Close its window first. Nothing was erased.")
         if self.session.close_and_delete:
-            return self._close_and_delete()
+            try:
+                return self._close_and_delete()
+            finally:
+                if self._environment_lock:
+                    self._environment_lock.release()
+                    self._environment_lock = None
         if self.session.ghost:
             self._ghost_lock = private_lock.PrivateLock(self.session.base_dir)
             if not self._ghost_lock.acquire():
@@ -256,6 +267,11 @@ class Browser:
         a directory this process cannot point a webview at, and pretending otherwise is how a
         tab ends up signed in as somebody else.
         """
+        if policy.is_managed(environment):
+            probe = private_lock.EnvironmentLock(self.session.base_dir, environment)
+            if not probe.acquire():
+                return Outcome(False, f"{environment} is already open or could not be locked. Close its window first.")
+            probe.release()
         command = session_module.command_line(
             self.session, environment=None if environment == policy.GHOST else environment,
             ghost=environment == policy.GHOST, url=url,
@@ -487,12 +503,21 @@ class Browser:
         """
         normalized = policy.normalize(name)
         plan = policy.delete_plan(normalized, self._open_tab_count(normalized))
+        refusal = plan.refusal
+        if refusal is None and normalized == self.environment_label:
+            refusal = "Close this environment window before deleting it. Nothing was erased."
+        elif refusal is None:
+            probe = private_lock.EnvironmentLock(self.session.base_dir, normalized)
+            if not probe.acquire():
+                refusal = f"{normalized} is in use or could not be locked. Close its window first. Nothing was erased."
+            else:
+                probe.release()
         return {
             "name": normalized,
-            "refusal": plan.refusal,
+            "refusal": refusal,
             "tabsToClose": plan.tabs_to_close,
             "warning": plan.warning,
-            "action": plan.action,
+            "action": None if refusal else plan.action,
         }
 
     def _open_tab_count(self, normalized: str) -> int:
@@ -548,6 +573,9 @@ class Browser:
                 self.backend.destroy(self.control)
         self.tabs = []
         self.active = -1
+        if self._environment_lock:
+            self._environment_lock.release()
+            self._environment_lock = None
         if not self.session.ghost:
             return Outcome(True, "Closed.")
         erase = storage.forget(self.profile_folder)
@@ -639,10 +667,9 @@ class Browser:
     def delete_environment(self, name: str) -> tuple[policy.DeletePlan, Outcome]:
         """What deleting an environment takes, and then taking it.
 
-        The plan is the shared policy's, so the sentence the user reads is the sentence the phone
-        shows. Executing it belongs to the process that owns the tabs: on the desktop that is the
-        environment's own process, which is started with ``--close-and-delete`` rather than being
-        asked to give up windows it is not running.
+        The shared policy supplies the cost. A live environment cannot safely be closed by a
+        different process; the user must close it first. The delete process acquires the same
+        exclusive lease before removing stored data.
         """
         normalized = policy.normalize(name)
         folder = self._folder_for(normalized)
@@ -651,12 +678,13 @@ class Browser:
         if plan.refusal:
             return plan, Outcome(False, plan.refusal)
         if normalized == self.environment_label:
-            for tab in list(self.tabs):
-                self.close_tab(tab.tab_id, reopen=False)
-            erase = storage.forget(folder)
-            if not erase.ok:
-                return plan, Outcome(False, storage.platform_failure(normalized, erase.reason))
-            return plan, Outcome(True, f"{normalized} was deleted.")
+            return plan, Outcome(False, "Close this environment window before deleting it. Nothing was erased.")
+        # Refuse a known live owner before starting a delete; the child takes the actual lock
+        # again to close the race between this preflight and process creation.
+        probe = private_lock.EnvironmentLock(self.session.base_dir, normalized)
+        if not probe.acquire():
+            return plan, Outcome(False, f"{normalized} is in use or could not be locked. Close its window first. Nothing was erased.")
+        probe.release()
         command = session_module.command_line(self.session, environment=normalized) + [
             session_module.CLOSE_AND_DELETE_FLAG
         ]
@@ -664,9 +692,7 @@ class Browser:
             return plan, Outcome(False, f"Phormi could not start the window that deletes {normalized}.")
         return plan, Outcome(
             True,
-            f"{plan.action}: {normalized} closes its {policy.count_label(open_tabs)} and deletes itself."
-            if open_tabs
-            else f"{normalized} deletes itself.",
+            f"Deletion of {normalized} was requested. The separate process will refuse if it is still in use.",
             spawned=command,
         )
 

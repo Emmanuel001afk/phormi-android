@@ -53,7 +53,7 @@ its full license is in `third_party/pywebview-LICENSE.txt` and is bundled with t
 | `storage.py` | Where a profile's website data lives, and what may be deleted. |
 | `persistence.py` | The profile's own tab list, inside the profile directory. |
 | `history.py` | The per-environment history; private sessions never construct or write it. |
-| `private_lock.py` | Cross-process lease preventing concurrent Ghost processes from deleting a live private profile. |
+| `private_lock.py` | Cross-process leases preventing concurrent Ghost or named-environment processes from deleting a live profile. |
 | `windows_shell.py`, `windows_webview.py` | The Windows-only shell and pinned, attributed WebView2 initialization adapter. |
 | `settings.py` | The choices that belong to the user rather than to one profile: the search engine and the standing new-tab environment. |
 | `session.py` | What this process is, the command line that starts another profile's process, and whether this process may start at all. |
@@ -213,8 +213,9 @@ and embedded Android VPN service do not run in this Windows build; there is no W
 
 **Platform and profile limits.** This pywebview adapter uses one profile per process. Named
 environments and Ghost therefore open separately; Windows itself does not impose that restriction.
-Only one Ghost process per Phormi data directory is allowed at a time, protected by an OS file
-lock so a second session cannot erase a live session's storage. Private sessions on WKWebView,
+Only one Ghost process per Phormi data directory and one process per named environment are
+allowed at a time. OS file locks prevent another Phormi process from deleting a live profile;
+close a named environment before requesting deletion. Private sessions on WKWebView,
 MSHTML, Qt or CEF are refused rather than sharing or clearing normal browsing data. Windows
 WebView2 private behavior is checked separately from the ordinary browser tests.
 
