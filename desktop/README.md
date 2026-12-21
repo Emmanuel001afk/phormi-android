@@ -51,8 +51,9 @@ its full license is in `third_party/pywebview-LICENSE.txt` and is bundled with t
 | `policy.py` | The rules shared with the Android app: environment names, which environment a new tab belongs to, what a delete costs and how it is worded, the private-directory guard, the search table, the omnibox heuristic. Pure stdlib. |
 | `platform.py` | Which webview the OS handed us, and what it may be asked to do — with the pywebview source lines each capability is read from. |
 | `storage.py` | Where a profile's website data lives, and what may be deleted. |
-| `persistence.py` | The profile's own tab list, inside the profile directory. |
-| `history.py` | The per-environment history; private sessions never construct or write it. |
+| `persistence.py`, `tab_groups.py` | Per-profile tabs, named groups, colours, notes and membership; private sessions never persist them. |
+| `history.py`, `downloads.py` | Per-environment history and download records; private sessions never write them. |
+| `ask.py`, `news.py`, `suggestions.py`, `reader.py`, `translation.py` | Explicit provider chat, on-demand feeds, privacy-aware autocomplete, local text extraction and consented third-party translation. |
 | `private_lock.py` | Cross-process leases preventing concurrent Ghost or named-environment processes from deleting a live profile. |
 | `windows_shell.py`, `windows_webview.py` | The Windows-only shell and pinned, attributed WebView2 initialization adapter. |
 | `settings.py` | The choices that belong to the user rather than to one profile: the search engine and the standing new-tab environment. |
@@ -114,7 +115,7 @@ python3 -m phormi_desktop --environment Work https://example.com
 python3 -m phormi_desktop --ghost                 # a private window, in its own process
 python3 -m phormi_desktop --capabilities          # what this system's webview can do
 python3 -m phormi_desktop --renderer wkwebview --ghost   # refuse, in WKWebView's words
-python3 -m unittest discover -s tests -t .        # 148 checks, no display needed
+python3 -m unittest discover -s tests -t .        # no display needed
 ```
 
 Profiles live under `%APPDATA%\Phormi\profiles\<Name>` on Windows,
@@ -199,17 +200,28 @@ what it omits — and because "we did not write it" and "this platform cannot do
 sentences that a reader is entitled to tell apart. Nothing in the first list was dropped because it
 might not work on a desktop. Every one of them is buildable on WebView2; they are simply unwritten.
 
-**Available on Windows.** Home search, back/forward/reload, a tab list, per-environment
-history (up to 200 distinct URLs), saved pages/Quick Access, find-in-page and WebView2's native
-Save As dialog for downloads. The menu opens the tab list, saved pages, history, search settings
-and environments. A private window does not record history or change saved pages. Files the user
-chooses to download remain on disk after a private window closes.
+**Available on Windows.** Home search; back/forward/reload; tab groups with colour, task note,
+membership, ordering and session restoration; per-environment history; saved pages; find in page;
+and WebView2 downloads with progress, cancellation, opening, folder access and removal from the
+list. Downloads still use a native Save As dialog; removing a record does not delete its file.
+Private download records stay in memory, but files the user downloads remain on disk.
 
-**Not written yet.** This is not an exact APK replica. Tab groups, the thumbnail overview grid,
-a full downloads manager, Ask, News, search suggestions, per-site desktop mode, reader mode,
-translation and PDF page-position restore are not implemented. Quick Access uses pages the user
-saves, rather than ranking browsing history. Android's custom keyboard, mobile fullscreen rotation
-and embedded Android VPN service do not run in this Windows build; there is no Windows VPN here.
+The address bar suggests saved pages and history. Online suggestions are **off by default**, use
+only supported selected search providers, and are never sent in Ghost windows. The reader is a
+local text-extraction view, not a full article-layout engine; the original page remains loaded.
+News fetches BBC feeds only when requested. Ask is a basic chat with a user-configured
+OpenAI-compatible HTTPS endpoint: the key and conversation are session-only, and page text is sent
+only when explicitly selected. It does not perform autonomous browser actions or discover models.
+Translation, after confirmation, sends the current page address (including query parameters) to
+Google Translate in a new tab; it can only work for pages accessible to that service.
+
+**Still incomplete.** This is not an exact APK replica. The thumbnail overview, per-site
+mobile/desktop mode, download pause/resume and PDF page-position restoration are not implemented.
+Groups do not yet provide all Android group filters and gesture interactions. Quick Access uses
+pages the user saves, rather than ranking browsing history. Android's custom keyboard, mobile
+fullscreen rotation and embedded Android VPN service do not run in this Windows build; there is
+no Windows VPN here. Third-party service availability and live provider compatibility are not
+established by the offline or mocked integration tests.
 
 **Platform and profile limits.** This pywebview adapter uses one profile per process. Named
 environments and Ghost therefore open separately; Windows itself does not impose that restriction.
