@@ -23,6 +23,12 @@ def main() -> int:
         config = session.parse_args([session.BASE_DIR_FLAG, folder], renderer='edgechromium')
         backend = PyWebViewBackend(config)
         if backend.renderer() != 'edgechromium':
+            try:
+                import webview
+                print(f"::warning::renderer={webview.renderer!r} screens={webview.screens!r}", flush=True)
+            except Exception:
+                trace = traceback.format_exc()
+                print('::error::' + trace.replace('%', '%25').replace('\n', '%0A').replace('\r', '%0D'), flush=True)
             raise RuntimeError('WebView2 is not available on this Windows runner')
         app = browser.Browser(backend, config)
         assert app.start().ok
