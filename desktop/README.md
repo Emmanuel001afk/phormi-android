@@ -227,8 +227,13 @@ WebView2 operations; a download cannot be resumed after the browser process exit
 mobile-device emulation are not implemented. Groups do not yet provide all Android group filters
 and gesture interactions. Quick Access uses
 pages the user saves, rather than ranking browsing history. Android's custom keyboard, mobile
-fullscreen rotation and embedded Android VPN service do not run in this Windows build. Third-party service availability and live provider compatibility are not
-established by the offline or mocked integration tests.
+fullscreen rotation and embedded Android VPN service do not run in this Windows build. The APK's
+browser-task AI automation and reminders, split-screen browsing, Disposable Email Lab, browser/site
+lock and Security Center controls, built-in Android media/ZIP/code/PDF viewers, keyboard/sticker
+tools, account hub and several mobile settings have not been ported. The Windows collections,
+page outline, and approximate saved scroll positions are desktop alternatives, not full ports of
+the APK's Capsule, Navigation Lens or semantic Object Anchors. Third-party service availability and
+live provider compatibility are not established by the offline or mocked integration tests.
 
 **Platform and profile limits.** This pywebview adapter uses one profile per process. Named
 environments and Ghost therefore open separately; Windows itself does not impose that restriction.
