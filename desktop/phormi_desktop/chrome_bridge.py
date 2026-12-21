@@ -17,6 +17,10 @@ class ChromeBridge:
         self._browser = browser
 
     def state(self): return self._browser.state()
+    def create_group(self, name: str): return self._browser.create_group(name)
+    def edit_group(self, group_id: str, name: str, note: str, color: int): return self._browser.edit_group(group_id, name, note, color)
+    def assign_group(self, tab_id: int, group_id: Optional[str]): return self._browser.assign_group(tab_id, group_id)
+    def group_action(self, group_id: str, action: str): return self._browser.group_action(group_id, action)
     def panel(self, opened: bool): return self._browser.panel(opened)
     def delete_plan(self, name: str): return self._browser.delete_plan(name)
     def new_tab(self, url: Optional[str] = None): return self._browser.new_tab(url)

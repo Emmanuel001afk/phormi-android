@@ -98,6 +98,12 @@ body.ghost #badge { background: var(--coral); border-color: var(--coral); color:
 }
 .tab span { overflow: hidden; text-overflow: ellipsis; }
 .tab.active { background: var(--accent-soft); border-color: var(--accent); }
+.tab.grouped { box-shadow: inset 0 0 0 2px var(--group-color); }
+.group-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.group-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.group-note { white-space: pre-wrap; }
+.group-members { padding: 4px 0 0 20px; }
+.group-members .row { margin-bottom: 4px; }
 .tab button {
   border: 0; background: transparent; color: var(--secondary); font-size: 15px; line-height: 1;
   cursor: pointer; padding: 2px 4px; border-radius: 6px;
@@ -199,12 +205,23 @@ function call(method) {
   });
 }
 
+var groupColors = ['#3659e3', '#ce6054', '#198666', '#a864c1', '#c18a18', '#248aa2'];
+function groupById(id) {
+  return (state.groups || []).find(function (group) { return group.id === id; });
+}
 function renderTabs() {
   var strip = el('tabs');
   clear(strip);
   (state.tabs || []).forEach(function (tab) {
     var node = document.createElement('div');
     node.className = 'tab' + (tab.active ? ' active' : '');
+    var group = groupById(tab.groupId);
+    if (group) {
+      node.classList.add('grouped');
+      node.style.setProperty('--group-color', groupColors[group.color] || groupColors[0]);
+      node.title = group.name + ' group';
+      node.setAttribute('aria-label', tab.label + ', ' + group.name + ' group');
+    }
     node.appendChild(text('span', tab.label));
     var close = document.createElement('button');
     close.textContent = '\u00d7';
@@ -302,6 +319,92 @@ function searchRow() {
   return row;
 }
 
+function renderGroups(panel) {
+  panel.appendChild(text('h2', 'Tab groups'));
+  if (state.ghost) {
+    panel.appendChild(text('p', 'Private tabs are not added to saved groups.', 'lede'));
+    return;
+  }
+  panel.appendChild(text('p', 'Organise tabs by task. Groups belong to this environment.', 'lede'));
+  panel.appendChild(button('New group', function () {
+    var name = window.prompt('Name this group (up to 40 characters)');
+    if (name !== null) { call('create_group', name); }
+  }));
+  (state.groups || []).forEach(function (group) {
+    var card = document.createElement('div');
+    card.className = 'row';
+    var body = document.createElement('div');
+    body.className = 'grow';
+    var heading = document.createElement('div');
+    heading.className = 'group-heading';
+    var dot = document.createElement('span');
+    dot.className = 'group-dot';
+    dot.style.backgroundColor = groupColors[group.color] || groupColors[0];
+    heading.appendChild(dot);
+    heading.appendChild(text('strong', group.name + ' · ' + group.count + (group.count === 1 ? ' tab' : ' tabs')));
+    body.appendChild(heading);
+    if (group.note) { body.appendChild(text('small', group.note, 'group-note')); }
+    var actions = document.createElement('div');
+    actions.className = 'acts';
+    actions.appendChild(button(group.collapsed ? 'Expand' : 'Collapse', function () { call('group_action', group.id, 'collapse'); }));
+    actions.appendChild(button('Edit', function () {
+      var name = window.prompt('Group name', group.name);
+      if (name === null) { return; }
+      var note = window.prompt('Task note (optional)', group.note || '');
+      if (note === null) { return; }
+      var color = window.prompt('Colour: 1 blue, 2 coral, 3 green, 4 purple, 5 gold, 6 teal', String(group.color + 1));
+      if (color === null) { return; }
+      if (!/^[1-6]$/.test(color.trim())) { say('Choose a colour from 1 to 6.', false); return; }
+      call('edit_group', group.id, name, note, Number(color.trim()) - 1);
+    }));
+    actions.appendChild(button('↑', function () { call('group_action', group.id, 'up'); }));
+    actions.appendChild(button('↓', function () { call('group_action', group.id, 'down'); }));
+    actions.appendChild(button('Delete group', function () {
+      if (window.confirm('Delete ' + group.name + '? Its tabs will remain open.')) { call('group_action', group.id, 'delete'); }
+    }));
+    if (group.count) {
+      actions.appendChild(button('Close group tabs', function () {
+        if (window.confirm('Close ' + group.count + ' tabs in ' + group.name + '?')) { call('group_action', group.id, 'close'); }
+      }));
+    }
+    body.appendChild(actions);
+    if (!group.collapsed) {
+      var members = document.createElement('div');
+      members.className = 'group-members';
+      (state.tabs || []).filter(function (tab) { return tab.groupId === group.id; }).forEach(function (tab) {
+        var row = document.createElement('div');
+        row.className = 'row';
+        row.appendChild(text('span', tab.label, 'grow'));
+        row.appendChild(button('Open', function () { togglePanel(false); call('select_tab', tab.id); }));
+        row.appendChild(button('Remove', function () { call('assign_group', tab.id, null); }));
+        members.appendChild(row);
+      });
+      body.appendChild(members);
+    }
+    card.appendChild(body);
+    panel.appendChild(card);
+  });
+}
+
+function groupPicker(tab) {
+  var select = document.createElement('select');
+  select.className = 'ctl';
+  select.setAttribute('aria-label', 'Group for ' + tab.label);
+  var none = document.createElement('option');
+  none.value = '';
+  none.textContent = 'No group';
+  select.appendChild(none);
+  (state.groups || []).forEach(function (group) {
+    var option = document.createElement('option');
+    option.value = group.id;
+    option.textContent = group.name;
+    option.selected = tab.groupId === group.id;
+    select.appendChild(option);
+  });
+  select.addEventListener('change', function () { call('assign_group', tab.id, select.value || null); });
+  return select;
+}
+
 function renderPanel() {
   var panel = el('panel');
   clear(panel);
@@ -310,10 +413,12 @@ function renderPanel() {
     var row = document.createElement('div');
     row.className = 'row' + (tab.active ? ' current' : '');
     row.appendChild(text('span', tab.label, 'grow'));
+    if (!state.ghost && (state.groups || []).length) { row.appendChild(groupPicker(tab)); }
     row.appendChild(button('Open', function () { togglePanel(false); call('select_tab', tab.id); }));
     row.appendChild(button('Close', function () { call('close_selected_tab', tab.id); }));
     panel.appendChild(row);
   });
+  renderGroups(panel);
   panel.appendChild(text('h2', 'Browsing environments'));
   panel.appendChild(text('p', 'Each environment keeps its own cookies, logins and site data. '
     + 'A private window keeps none of it.', 'lede'));
@@ -478,7 +583,7 @@ function boot() {
   // A page's own title arrives after it loads, so the strip is re-read on a slow tick — never
   // while the address field has the keyboard, which would throw away what is being typed.
   setInterval(function () {
-    if (document.activeElement !== field) { refresh(); }
+    if (document.activeElement !== field && !panelOpen) { refresh(); }
   }, 1500);
 }
 

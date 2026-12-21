@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional, Protocol, Sequence
 
-from . import history as history_module, layout, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage
+from . import history as history_module, layout, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, tab_groups
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -47,6 +47,7 @@ class Tab:
     title: str = ""
     handle: Any = None
     environment: str = policy.DEFAULT
+    group_id: Optional[str] = None
 
     @property
     def label(self) -> str:
@@ -130,6 +131,7 @@ class Browser:
         self.notices: list[str] = []
         self.profile_folder = session_module.profile_folder(session)
         self.record = persistence.SessionRecord() if session.ghost else persistence.read(self.profile_folder)
+        self.groups: list[tab_groups.Group] = []
         #: Read by every window, including a private one; written by none that is private.
         self.settings = settings_module.read(session.base_dir)
         # Never construct or write a history store for a private process.
@@ -195,8 +197,15 @@ class Browser:
                 self.notices.append(reason)
         self._create_control_window()
         restored = self._initial_urls()
-        for url in restored:
-            self._create_tab(url, self.environment_label, activate=False)
+        restoring_record = not self.session.urls and not self.session.ghost and bool(self.record.tabs)
+        if restoring_record:
+            self.groups = list(self.record.groups)
+        for index, url in enumerate(restored):
+            tab = self._create_tab(url, self.environment_label, activate=False)
+            if restoring_record:
+                tab.group_id = self.record.tabs[index].group_id
+                if not start_page_module.is_start_page(url):
+                    tab.title = self.record.tabs[index].title
         if not self.tabs:
             self._create_tab(self.start_url, self.environment_label, activate=False)
         restored_active = self.record.active if not self.session.urls and not self.session.ghost else 0
@@ -443,6 +452,7 @@ class Browser:
             return Outcome(False, "That tab is not open.")
         previous_active = self.active
         tab = self.tabs.pop(index)
+        self._retire_empty_group(tab.group_id)
         if tab.handle is not None:
             self.backend.destroy(tab.handle)
         remaining = len(self.tabs)
@@ -542,8 +552,9 @@ class Browser:
         if self.session.ghost:
             return
         self.record.tabs = [
-            persistence.StoredTab(url=tab.url, title=tab.title) for tab in self.tabs
+            persistence.StoredTab(url=tab.url, title=tab.title, group_id=tab.group_id) for tab in self.tabs
         ]
+        self.record.groups = list(self.groups)
         self.record.active = max(self.active, 0)
         persistence.write(self.profile_folder, self.record)
 
@@ -774,18 +785,104 @@ class Browser:
             "quickAccess": list(self.settings.quick_access),
             "notices": list(self.notices),
             "active": self.active_tab().tab_id if self.active_tab() else None,
+            "groups": [dict(id=g.id, name=g.name, color=g.color, note=g.note, collapsed=g.collapsed,
+                            count=sum(tab.group_id == g.id for tab in self.tabs)) for g in self.groups],
             "tabs": [
                 {
                     "id": tab.tab_id,
                     "label": tab.label,
                     "url": tab.url,
                     "environment": tab.environment,
+                    "groupId": tab.group_id,
                     "active": index == self.active,
                     "startPage": start_page_module.is_start_page(tab.url),
                 }
                 for index, tab in enumerate(self.tabs)
             ],
         }
+
+    # --- tab groups (profile-local; never persisted in a private session) ---------------
+    def _group(self, group_id: str) -> Optional[tab_groups.Group]:
+        return next((group for group in self.groups if group.id == group_id), None)
+
+    def _retire_empty_group(self, group_id: Optional[str]) -> None:
+        if group_id and not any(tab.group_id == group_id for tab in self.tabs):
+            self.groups = [group for group in self.groups if group.id != group_id]
+
+    def create_group(self, name: str) -> dict:
+        if self.session.ghost:
+            return self._as_dict(Outcome(False, "Private tabs cannot be added to saved groups."))
+        name = str(name or "")
+        problem = tab_groups.name_problem(name, self.groups)
+        if problem:
+            return self._as_dict(Outcome(False, problem))
+        group = tab_groups.new_group(name, len(self.groups))
+        self.groups.append(group)
+        self.persist()
+        return self._as_dict(Outcome(True, f"Created {group.name}."))
+
+    def edit_group(self, group_id: str, name: str, note: str, color: int) -> dict:
+        group = self._group(group_id)
+        if self.session.ghost or not group:
+            return self._as_dict(Outcome(False, "That group is not available."))
+        name, note = str(name or ""), str(note or "").strip()
+        problem = tab_groups.name_problem(name, self.groups, exclude=group.id)
+        if problem:
+            return self._as_dict(Outcome(False, problem))
+        if len(note) > tab_groups.MAX_NOTE_LENGTH:
+            return self._as_dict(Outcome(False, f"Notes must be {tab_groups.MAX_NOTE_LENGTH} characters or fewer."))
+        if type(color) is not int or not 0 <= color < tab_groups.COLOR_COUNT:
+            return self._as_dict(Outcome(False, "Choose one of the six group colours."))
+        group.name, group.note, group.color = name.strip(), note, color
+        self.persist()
+        return self._as_dict(Outcome(True, f"Updated {group.name}."))
+
+    def assign_group(self, tab_id: int, group_id: Optional[str]) -> dict:
+        if self.session.ghost:
+            return self._as_dict(Outcome(False, "Private tabs cannot be added to saved groups."))
+        tab = next((tab for tab in self.tabs if tab.tab_id == tab_id), None)
+        group = self._group(group_id) if group_id else None
+        if not tab or (group_id and not group):
+            return self._as_dict(Outcome(False, "That tab or group is no longer available."))
+        previous = tab.group_id
+        tab.group_id = group.id if group else None
+        if previous != tab.group_id:
+            self._retire_empty_group(previous)
+        self.persist()
+        return self._as_dict(Outcome(True, f"Added to {group.name}." if group else "Removed from its group."))
+
+    def group_action(self, group_id: str, action: str) -> dict:
+        group = self._group(group_id)
+        if self.session.ghost or not group:
+            return self._as_dict(Outcome(False, "That group is not available."))
+        if action == "delete":
+            for tab in self.tabs:
+                if tab.group_id == group.id:
+                    tab.group_id = None
+            self.groups.remove(group)
+            message = f"Deleted {group.name}; its tabs remain open."
+        elif action == "close":
+            ids = [tab.tab_id for tab in self.tabs if tab.group_id == group.id]
+            for tab_id in ids:
+                self.close_tab(tab_id, reopen=False)
+            if group in self.groups:
+                self.groups.remove(group)
+            if not self.tabs:
+                self._create_tab(self.start_url, self.environment_label, activate=True)
+                self.arrange()
+            message = f"Closed {len(ids)} tabs in {group.name}."
+        elif action in ("up", "down"):
+            index = self.groups.index(group)
+            target = max(0, min(len(self.groups) - 1, index + (-1 if action == "up" else 1)))
+            self.groups.insert(target, self.groups.pop(index))
+            message = f"Moved {group.name}."
+        elif action == "collapse":
+            group.collapsed = not group.collapsed
+            message = f"{'Collapsed' if group.collapsed else 'Expanded'} {group.name}."
+        else:
+            return self._as_dict(Outcome(False, "Unknown group action."))
+        self.persist()
+        return self._as_dict(Outcome(True, message))
 
     # Aliases the chrome page calls, named the way a button reads.
     def new_tab(self, url: Optional[str] = None) -> dict:

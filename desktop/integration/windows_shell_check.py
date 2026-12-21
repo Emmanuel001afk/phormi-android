@@ -11,6 +11,7 @@ import logging
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import sys
 import tempfile
+import time
 import threading
 import traceback
 from pathlib import Path
@@ -102,6 +103,24 @@ def main() -> int:
                     "typeof (window.pywebview && window.pywebview.api && window.pywebview.api.delete_selected_environment)"
                 ), 'untrusted page has privileged bridge'
                 print('DIAGNOSTIC bridge isolation checked', flush=True)
+                # Exercise group actions through the same narrow JS bridge and DOM as the UI.
+                toolbar = app.control.window
+                toolbar.evaluate_js("window.__groupResult = null; window.pywebview.api.create_group('Research').then(function(r) { window.__groupResult = r; }); true")
+                end = time.monotonic() + 10
+                while toolbar.evaluate_js("window.__groupResult === null") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("window.__groupResult && window.__groupResult.ok"), 'creating group through toolbar failed'
+                assert len(app.groups) == 1
+                group_id = app.groups[0].id
+                assert app.assign_group(app.tabs[0].tab_id, group_id)['ok']
+                toolbar.evaluate_js("refresh(); true")
+                end = time.monotonic() + 10
+                while not toolbar.evaluate_js("!!document.querySelector('.tab.grouped')") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("document.querySelector('.tab.grouped').title") == 'Research group'
+                assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Research')")
+                assert 'undefined' == first.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.create_group)")
+                print('DIAGNOSTIC group bridge and UI checked', flush=True)
                 app.panel(True)
                 def check_panel() -> None:
                     assert shell.panel and shell.chrome.Height > first.window.native.Top
