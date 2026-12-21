@@ -28,7 +28,7 @@ class HomeSearchTest(unittest.TestCase):
             template = next(url for name, url in policy.SEARCH_PROVIDERS + policy.BROWSE_ONLY_PROVIDERS
                             if name == engine)
             script += "\nconsole.log(JSON.stringify(" + json.dumps(inputs) + ".map(x => phormiDestination(x, " + json.dumps(template) + "))));"
-            result = subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True)
+            result = subprocess.run(["node", "-e", script], check=True, capture_output=True, text=True, encoding="utf-8")
             expected = [browser.normalize_address(value, engine)[0] for value in inputs]
             self.assertEqual(expected, json.loads(result.stdout), engine)
 

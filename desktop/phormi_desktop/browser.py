@@ -345,7 +345,8 @@ class Browser:
         return stored
 
     def _refresh_start_pages(self) -> None:
-        """Redraw any open start page, since the tiles it shows have changed."""
+        """Redraw open start pages, but not a website reached from one since the last tick."""
+        self.sync_from_backend()
         for tab in self.tabs:
             if tab.handle is not None and start_page_module.is_start_page(tab.url):
                 self.backend.load_html(tab.handle, self._start_page_html())
