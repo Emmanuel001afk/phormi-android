@@ -23,6 +23,7 @@ class PhormiTabCloseBehaviorTest {
     private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
 
     @Before fun seed() {
+        PhormiSiteLockManager.clearAll(context)
         prefs.edit().clear()
             .putString("tab_urls", JSONArray(listOf("https://alpha.test/", "https://bravo.test/", "https://charlie.test/")).toString())
             .putString("tab_titles", JSONArray(listOf("alpha.test", "bravo.test", "charlie.test")).toString())
@@ -69,17 +70,23 @@ class PhormiTabCloseBehaviorTest {
     }
 
     @Test fun selectingAnotherTabAfterClosingCurrentOverridesTheSuggestedNextTab() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { it.findViewById<View>(R.id.tab_count).performClick() }
-            click(By.desc("Close bravo.test"))
-            assertTrue(device.hasObject(By.res(context.packageName, "search_tabs")))
-            assertEquals(13, activeId())
-            click(By.desc("Open alpha.test"))
-            scenario.onActivity { activity ->
-                val active = MainActivity::class.java.getDeclaredField("activeTabId").apply { isAccessible = true }
-                assertEquals("Explicit choice must beat the automatic next tab", 11, active.getInt(activity))
+        // Closing the current tab must not launch a lock prompt behind the overview.
+        PhormiSiteLockManager.lock(context, "charlie.test", Long.MAX_VALUE,
+            PhormiSiteLockManager.SCOPE_TAB, "13")
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { it.findViewById<View>(R.id.tab_count).performClick() }
+                click(By.desc("Close bravo.test"))
+                assertTrue(device.hasObject(By.res(context.packageName, "search_tabs")))
+                assertEquals(13, activeId())
+                assertFalse(device.hasObject(By.textContains("Unlock charlie.test")))
+                click(By.desc("Open alpha.test"))
+                scenario.onActivity { activity ->
+                    val active = MainActivity::class.java.getDeclaredField("activeTabId").apply { isAccessible = true }
+                    assertEquals("Explicit choice must beat the automatic next tab", 11, active.getInt(activity))
+                }
             }
-        }
+        } finally { PhormiSiteLockManager.clearAll(context) }
     }
 
     @Test fun closeCurrentFromBrowserMenuOpensAdjacentTab() {
