@@ -31,6 +31,7 @@ class Annotation(logging.Handler):
 class PageHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith('/slow-download'):
+            print('DIAGNOSTIC slow download request ' + self.headers.get('Range', ''), flush=True)
             total = 8 * 1024 * 1024
             header = self.headers.get('Range', '')
             try:
@@ -182,13 +183,15 @@ def main() -> int:
                 assert Path(download_file).is_file(), 'removing a download record deleted the file'
                 slow_file = str(Path(folder) / 'phormi-slow.bin')
                 def choose_slow_file(args):
+                    print('DIAGNOSTIC slow download picker invoked', flush=True)
                     args.ResultFilePath = slow_file
                     args.Handled = True
                 backend._download_picker = choose_slow_file
-                first.window.evaluate_js("var b=document.createElement('a'); b.href=" + json.dumps(address.rsplit('/', 1)[0] + '/slow-download') + "; document.body.appendChild(b); b.click(); true")
+                first.window.load_url(address.rsplit('/', 1)[0] + '/slow-download')
                 end = time.monotonic() + 20
                 while (not app.downloads.list() or app.downloads.list()[0]['received'] == 0) and time.monotonic() < end:
                     time.sleep(0.1)
+                assert app.downloads.list(), 'slow download was not registered'
                 slow = app.downloads.list()[0]
                 assert slow['state'] == 'in_progress', f'slow download did not start: {slow}'
                 assert app.download_action(slow['id'], 'pause')['ok'], 'pause was refused'

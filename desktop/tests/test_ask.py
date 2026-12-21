@@ -47,6 +47,8 @@ class AskTest(unittest.TestCase):
             self.assertTrue(app.ask_question('https://example.com/chat', 'secret', 'model', 'Next', True)['ok'])
             self.assertEqual('Page content for a test.', request.call_args.args[5])
             self.assertEqual(2, len(request.call_args.args[4]))
+            self.assertTrue(app.ask_question('https://example.com/chat', 'other', 'model', 'Other account', False)['ok'])
+            self.assertEqual([], request.call_args.args[4])
             self.assertTrue(app.ask_question('https://example.org/chat', 'other', 'model', 'Elsewhere', False)['ok'])
             self.assertEqual([], request.call_args.args[4])
             self.assertTrue(app.reset_ask()['ok'])

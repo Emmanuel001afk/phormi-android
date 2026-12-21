@@ -148,7 +148,7 @@ class Browser:
         self.downloads = downloads.Downloads(self.profile_folder, private=session.ghost)
         self._news_cache: list[dict] = []
         self._ask_history: list[dict] = []
-        self._ask_identity: Optional[tuple[str, str]] = None
+        self._ask_identity: Optional[tuple[str, str, str]] = None
         self._ask_lock = Lock()
         self._tab_previews: dict[int, str] = {}
         self._last_history_url: Optional[str] = None
@@ -626,6 +626,8 @@ class Browser:
         self.tabs = []
         self.active = -1
         self._tab_previews.clear()
+        self._ask_history = []
+        self._ask_identity = None
         if self._environment_lock:
             self._environment_lock.release()
             self._environment_lock = None
@@ -1016,7 +1018,7 @@ class Browser:
         if not self._ask_lock.acquire(blocking=False):
             return {"ok": False, "message": "Wait for the current request to finish."}
         try:
-            identity = (endpoint.strip(), model.strip())
+            identity = (endpoint.strip(), model.strip(), key.strip())
             if identity != self._ask_identity:
                 self._ask_history = []
                 self._ask_identity = identity

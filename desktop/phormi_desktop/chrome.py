@@ -486,7 +486,7 @@ function renderAsk(panel) {
   var send = button(askBusy ? 'Waiting for provider…' : 'Ask', function () {
     if (askBusy || !api()) { return; }
     var question = askForm.question;
-    var identity = askForm.endpoint.trim() + '\n' + askForm.model.trim();
+    var identity = JSON.stringify([askForm.endpoint.trim(), askForm.model.trim(), askForm.key.trim()]);
     if (identity !== askIdentity) { askMessages = []; askIdentity = identity; }
     askBusy = true;
     renderPanel();
