@@ -11,6 +11,8 @@ class BackendTeardownTest(unittest.TestCase):
     def test_quit_closes_pages_before_control_and_waits_for_native_close(self):
         config = session.parse_args(['--base-dir', scratch('phormi-close-')], renderer='edgechromium')
         backend = PyWebViewBackend(config)
+        # This unit test uses fake forms, not a real WinForms shell (covered by integration).
+        backend._shell = None
         entered, release = threading.Event(), threading.Event()
         order = []
         class Window:
