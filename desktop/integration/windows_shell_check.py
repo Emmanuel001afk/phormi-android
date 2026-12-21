@@ -121,6 +121,7 @@ def main() -> int:
                     failures.append(traceback.format_exc())
 
         private, path = session.webview_storage(config)
+        backend.configure_webview()
         backend.webview.start(func=verify, private_mode=private, storage_path=path)
     return 1 if failures else 0
 

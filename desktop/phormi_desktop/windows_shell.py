@@ -75,6 +75,7 @@ class WindowsShell:
                 self.panel_height = int(layout.PANEL_HEIGHT * float(form.DeviceDpi) / 96.0)
                 self.chrome.SetBounds(0, 0, form.ClientSize.Width, self.bar_height)
                 self.chrome.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+                self.chrome.EnsureCoreWebView2Async(None)
 
             self._invoke(apply)
         except Exception as exc:
