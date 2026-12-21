@@ -17,7 +17,7 @@ import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from phormi_desktop import browser, session
+from phormi_desktop import browser, news, session
 from phormi_desktop.backend_pywebview import PyWebViewBackend
 
 
@@ -127,6 +127,18 @@ def main() -> int:
                 toolbar.evaluate_js("document.getElementById('address').dispatchEvent(new KeyboardEvent('keydown', {key:'Escape', bubbles:true})); true")
                 assert not toolbar.evaluate_js("document.body.classList.contains('suggesting')"), 'Escape did not close suggestions'
                 print('DIAGNOSTIC local suggestions checked', flush=True)
+                original_fetch = news.fetch_all
+                try:
+                    news.fetch_all = lambda preferences: [{'title': 'Local test headline', 'url': address,
+                                                           'source': 'BBC test', 'category': 'world'}]
+                    toolbar.evaluate_js("Array.from(document.querySelectorAll('#panel button')).find(function(b){return b.textContent === 'Load news';}).click(); true")
+                    end = time.monotonic() + 10
+                    while not toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Local test headline')") and time.monotonic() < end:
+                        time.sleep(0.1)
+                    assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Local test headline')"), 'news UI did not render test headline'
+                finally:
+                    news.fetch_all = original_fetch
+                print('DIAGNOSTIC on-demand news bridge and UI checked', flush=True)
                 app.panel(True)
                 def check_panel() -> None:
                     assert shell.panel and shell.chrome.Height > first.window.native.Top

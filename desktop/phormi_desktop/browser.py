@@ -23,7 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Optional, Protocol, Sequence
 
-from . import history as history_module, layout, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups
+from . import history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -137,6 +137,7 @@ class Browser:
         self.settings = settings_module.read(session.base_dir)
         # Never construct or write a history store for a private process.
         self.history = None if session.ghost else history_module.History(self.profile_folder)
+        self._news_cache: list[dict] = []
         self._last_history_url: Optional[str] = None
         self._ghost_lock: Optional[private_lock.PrivateLock] = None
         self._environment_lock: Optional[private_lock.EnvironmentLock] = None
@@ -921,6 +922,23 @@ class Browser:
             "action": plan.action,
         }
         return payload
+
+    def latest_news(self) -> dict:
+        # Fetch only after the user requests news; no browser history or page content is sent.
+        self._news_cache = news.fetch_all(self.settings.news_preferences)
+        return {"items": self._news_cache, "ok": bool(self._news_cache),
+                "message": "News loaded." if self._news_cache else "News could not be loaded. Check your connection and try again."}
+
+    def cached_news(self) -> dict:
+        return {"items": news.rank(self._news_cache, self.settings.news_preferences)}
+
+    def like_news_category(self, category: str) -> dict:
+        if self.session.ghost:
+            return self._as_dict(Outcome(False, "Private windows do not save news preferences."))
+        if category not in news.CATEGORIES:
+            return self._as_dict(Outcome(False, "That news category is unavailable."))
+        self.settings.news_preferences[category] = min(10000, self.settings.news_preferences.get(category, 0) + 1)
+        return self._as_dict(self._save_settings(f"More {category} stories will be ranked higher."))
 
     def set_online_suggestions(self, enabled: bool) -> dict:
         refusal = self._settings_refusal()

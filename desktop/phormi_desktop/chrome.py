@@ -183,6 +183,9 @@ var suggestionRows = [];
 var suggestionIndex = -1;
 var resizePromise = Promise.resolve();
 var messageTimer = null;
+var newsItems = null;
+var newsLoading = false;
+var newsError = '';
 
 function resizePanel(opened) {
   if (!api()) { return; }
@@ -427,6 +430,58 @@ function groupPicker(tab) {
   return select;
 }
 
+function loadNews() {
+  if (!api() || newsLoading) { return; }
+  newsLoading = true;
+  newsError = '';
+  renderPanel();
+  api().latest_news().then(function (result) {
+    newsItems = result && result.items || [];
+    newsError = result && result.ok ? '' : (result && result.message || 'News could not be loaded.');
+    newsLoading = false;
+    renderPanel();
+  }).catch(function () {
+    newsLoading = false;
+    newsError = 'News could not be loaded. Check your connection and try again.';
+    renderPanel();
+  });
+}
+
+function renderNews(panel) {
+  panel.appendChild(text('h2', 'News'));
+  panel.appendChild(text('p', 'Load headlines from BBC feeds. Your browsing history is not sent.', 'lede'));
+  panel.appendChild(button(newsLoading ? 'Loading…' : (newsItems === null ? 'Load news' : 'Refresh news'), loadNews));
+  if (newsError) { panel.appendChild(text('p', newsError, 'notice')); }
+  (newsItems || []).forEach(function (story) {
+    var row = document.createElement('div');
+    row.className = 'row';
+    var body = document.createElement('div');
+    body.className = 'grow';
+    body.appendChild(text('strong', story.title));
+    body.appendChild(text('small', story.source + ' · ' + story.category));
+    row.appendChild(body);
+    var acts = document.createElement('div');
+    acts.className = 'acts';
+    acts.appendChild(button('Open', function () {
+      var tab = activeTab();
+      if (tab) { togglePanel(false); call('go', tab.id, story.url); }
+    }));
+    if (!state.ghost) {
+      acts.appendChild(button('More like this', function () {
+        api().like_news_category(story.category).then(function (result) {
+          if (result) { say(result.message, result.ok); }
+          return api().cached_news();
+        }).then(function (result) {
+          newsItems = result && result.items || [];
+          renderPanel();
+        }).catch(function () { say('Could not save that news preference.', false); });
+      }));
+    }
+    row.appendChild(acts);
+    panel.appendChild(row);
+  });
+}
+
 function renderPanel() {
   var panel = el('panel');
   clear(panel);
@@ -444,6 +499,7 @@ function renderPanel() {
   panel.appendChild(text('h2', 'Page tools'));
   panel.appendChild(button('Reader view', function () { togglePanel(false); call('toggle_reader'); }));
   panel.appendChild(text('p', 'Extracts text locally; the original page stays open.', 'lede'));
+  renderNews(panel);
   panel.appendChild(text('h2', 'Browsing environments'));
   panel.appendChild(text('p', 'Each environment keeps its own cookies, logins and site data. '
     + 'A private window keeps none of it.', 'lede'));

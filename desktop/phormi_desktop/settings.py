@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -46,6 +46,7 @@ class Settings:
     quick_access: tuple[str, ...] = ()
     #: Off until the user explicitly permits sending typed queries to their search provider.
     online_suggestions: bool = False
+    news_preferences: dict[str, int] = field(default_factory=dict)
 
     def engine(self) -> str:
         """The engine a typed query goes to, defaulting the way the phone defaults."""
@@ -96,6 +97,9 @@ def read(base_dir: Optional[str]) -> Settings:
         quick_access=(tuple(item for item in kept if isinstance(item, str) and policy.incoming_url(item))
                       if isinstance(kept, list) else ()),
         online_suggestions=raw.get("online_suggestions") is True,
+        news_preferences={key: min(value, 10000) for key, value in raw.get("news_preferences", {}).items()
+                          if isinstance(key, str) and type(value) is int and value >= 0}
+                         if isinstance(raw.get("news_preferences"), dict) else {},
     )
 
 
@@ -117,6 +121,7 @@ def write(base_dir: Optional[str], settings: Settings, private: bool = False) ->
                     "search_engine": settings.search_engine,
                     "quick_access": list(settings.quick_access),
                     "online_suggestions": settings.online_suggestions,
+                    "news_preferences": settings.news_preferences,
                 },
                 ensure_ascii=False,
                 indent=2,
