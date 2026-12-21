@@ -89,6 +89,9 @@ class PyWebViewBackend:
         self._webview = module
         self._managed: dict[int, _Managed] = {}
         self._lock = threading.Lock()
+        self._quit_lock = threading.Lock()
+        self._quit_done = threading.Event()
+        self._quit_done.set()
         self._shell = None
         if sys.platform == "win32" and session.renderer == "edgechromium":
             from .windows_shell import WindowsShell
@@ -437,19 +440,36 @@ class PyWebViewBackend:
         private_mode, storage_path = session_module.webview_storage(self.session)
         self.configure_webview()
         self.webview.start(private_mode=private_mode, storage_path=storage_path, debug=self.debug)
+        if not self.wait_for_quit():
+            raise RuntimeError("The window closing operation did not finish.")
+
+    def wait_for_quit(self, timeout: float = 10) -> bool:
+        """Do not finalize Python while a bridge thread is still closing native forms."""
+        return self._quit_done.wait(timeout)
 
     def quit(self) -> None:
-        """Close every window, which is how a pywebview GUI loop ends."""
-        with self._lock:
-            managed = list(self._managed.values())
-        for window in managed:
-            if window.closed:
-                continue
-            try:
-                window.window.destroy()
-            except Exception:  # noqa: BLE001 - a window that will not close is closing anyway
-                continue
-        self._managed.clear()
+        """Close embedded pages before their shell, then signal that native closing finished."""
+        if not self._quit_lock.acquire(blocking=False):
+            return
+        self._quit_done.clear()
+        try:
+            with self._lock:
+                managed = list(self._managed.values())
+            # Closing the parent first can terminate WinForms while a later page still needs
+            # its GUI thread. The control window must always be last.
+            managed.sort(key=lambda window: window is self._control)
+            for window in managed:
+                if window.closed:
+                    continue
+                try:
+                    self.destroy(window)
+                except Exception:  # noqa: BLE001 - other windows still need closing
+                    continue
+            with self._lock:
+                self._managed.clear()
+        finally:
+            self._quit_done.set()
+            self._quit_lock.release()
 
     # --- wiring the entry point needs --------------------------------------------------
     def attach(self, handle: Any, event: str, handler: Callable[[], Any]) -> None:

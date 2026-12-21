@@ -70,10 +70,13 @@ def main() -> int:
                 backend.quit()
         backend.configure_webview()
         backend.webview.start(func=verify, private_mode=private, storage_path=path)
+        assert backend.wait_for_quit(), 'native closing did not finish'
         result = app.shutdown(destroy_windows=False)
         if not result.ok or os.path.exists(path):
             failures.append(result.message)
             print('::error::Private cleanup failed: ' + result.message, flush=True)
+        else:
+            print('::notice::Ghost private directory was removed after all windows closed', flush=True)
     server.shutdown()
     server.server_close()
     return 1 if failures else 0

@@ -229,6 +229,7 @@ def main() -> int:
         private, path = session.webview_storage(config)
         backend.configure_webview()
         backend.webview.start(func=verify, private_mode=private, storage_path=path)
+        assert backend.wait_for_quit(), 'native closing did not finish'
     server.shutdown()
     server.server_close()
     return 1 if failures else 0
