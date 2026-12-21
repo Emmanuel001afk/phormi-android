@@ -54,6 +54,7 @@ class FakeBackend:
         self.page_outline_result = None
         self.page_scroll_result = True
         self.copied_text = None
+        self.external_urls = []
 
     # --- backend protocol -------------------------------------------------------------
     def set_site_mode_resolver(self, resolver) -> None:
@@ -136,6 +137,10 @@ class FakeBackend:
 
     def copy_text(self, text):
         self.copied_text = text
+        return True
+
+    def open_external_url(self, url):
+        self.external_urls.append(url)
         return True
 
     def current_url(self, handle: Any) -> Optional[str]:

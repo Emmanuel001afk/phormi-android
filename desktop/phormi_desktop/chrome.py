@@ -858,6 +858,33 @@ function renderPageLibrary(panel) {
   });
 }
 
+function renderAccounts(panel) {
+  panel.appendChild(text('h2', 'Website accounts'));
+  panel.appendChild(text('p', 'Open a provider in this browsing environment. The list shows opened providers, not whether you are signed in. Some providers block embedded sign-in; you can use your default browser instead. External sign-ins are separate and are not imported into Phormi.', 'lede'));
+  if ((state.recentAccounts || []).length) {
+    panel.appendChild(text('h2', 'Recently opened'));
+    (state.recentAccounts || []).forEach(function (account) {
+      var row = document.createElement('div'); row.className = 'row';
+      var info = document.createElement('div'); info.className = 'grow';
+      info.appendChild(text('strong', account.name));
+      info.appendChild(text('small', 'Opened ' + new Date(account.openedAt).toLocaleString())); row.appendChild(info);
+      var acts = document.createElement('div'); acts.className = 'acts';
+      acts.appendChild(button('Switch account', function () { togglePanel(false); call('open_account', account.id, true, false); }));
+      acts.appendChild(button('Forget', function () { call('forget_account', account.id); }));
+      row.appendChild(acts); panel.appendChild(row);
+    });
+  }
+  panel.appendChild(text('h2', 'Choose a provider'));
+  (state.accountProviders || []).forEach(function (provider) {
+    var row = document.createElement('div'); row.className = 'row';
+    row.appendChild(text('strong', provider.name, 'grow'));
+    var acts = document.createElement('div'); acts.className = 'acts';
+    acts.appendChild(button('Open in Phormi', function () { togglePanel(false); call('open_account', provider.id, false, false); }));
+    acts.appendChild(button('Open externally', function () { call('open_account', provider.id, false, true); }));
+    row.appendChild(acts); panel.appendChild(row);
+  });
+}
+
 function renderCapsules(panel) {
   panel.appendChild(text('h2', 'Phormi Capsule'));
   panel.appendChild(text('p', 'Export open tabs as a Phormi Capsule file or import a capsule from Android. It contains addresses, titles and your optional note, not cookies or passwords. Addresses and notes may still contain private information.', 'lede'));
@@ -903,7 +930,7 @@ function renderPanel() {
   var sections = [
     ['tabs', 'Tabs & groups'], ['downloads', 'Downloads'], ['tools', 'Page tools'],
     ['ask', 'Ask Phormi'], ['news', 'News'], ['environments', 'Environments'],
-    ['saved', 'Saved & history'], ['settings', 'Settings']
+    ['saved', 'Saved & history'], ['accounts', 'Accounts'], ['settings', 'Settings']
   ];
   sections.forEach(function (entry) {
     var item = button(entry[1], function () { panelSection = entry[0]; renderPanel(); });
@@ -987,6 +1014,8 @@ function renderPanel() {
   renderAsk(panel);
   panel = section('news');
   renderNews(panel);
+  panel = section('accounts');
+  renderAccounts(panel);
   panel = section('environments');
   panel.appendChild(text('h2', 'Browsing environments'));
   panel.appendChild(text('p', 'Each environment keeps its own cookies, logins and site data. '

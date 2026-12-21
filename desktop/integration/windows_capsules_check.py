@@ -50,7 +50,13 @@ def main() -> int:
                     args.ResultFilePath = target
                     args.Handled = True
                 backend._download_picker = choose_file
-                toolbar.evaluate_js("window.prompt = function() { return 'Windows test note'; }; togglePanel(true); document.querySelector('[data-section=saved]').click(); true")
+                end = time.monotonic() + 15
+                while not toolbar.evaluate_js("!!document.querySelector('[data-section=saved]')") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("!!document.querySelector('[data-section=saved]')"), 'tools navigation did not initialize'
+                toolbar.evaluate_js("togglePanel(true); document.querySelector('[data-section=accounts]').click(); true")
+                assert toolbar.evaluate_js("!document.getElementById('section-accounts').hidden && document.getElementById('section-accounts').textContent.includes('Google')"), 'accounts section did not render'
+                toolbar.evaluate_js("window.prompt = function() { return 'Windows test note'; }; document.querySelector('[data-section=saved]').click(); true")
                 toolbar.evaluate_js("Array.from(document.querySelectorAll('#section-saved button')).find(b => b.textContent === 'Export open tabs…').click(); true")
                 end = time.monotonic() + 30
                 while time.monotonic() < end:

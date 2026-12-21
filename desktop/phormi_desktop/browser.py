@@ -25,7 +25,7 @@ from threading import Lock
 from typing import Any, Callable, Optional, Protocol, Sequence
 from urllib.parse import urlsplit
 
-from . import ask, capsules, downloads, library, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
+from . import accounts, ask, capsules, downloads, library, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -90,6 +90,7 @@ class Backend(Protocol):
     def page_text(self, handle: Any) -> Optional[str]: ...
     def page_tool(self, handle: Any, operation: str, url: str = '', x: int = 0, y: int = 0) -> Any: ...
     def copy_text(self, text: str) -> bool: ...
+    def open_external_url(self, url: str) -> bool: ...
     def capture_preview(self, handle: Any) -> Optional[str]: ...
     def current_url(self, handle: Any) -> Optional[str]: ...
     def title_of(self, handle: Any) -> Optional[str]: ...
@@ -150,6 +151,7 @@ class Browser:
         self.history = None if session.ghost else history_module.History(self.profile_folder)
         self.downloads = downloads.Downloads(self.profile_folder, private=session.ghost)
         self.library = library.Library(self.profile_folder, private=session.ghost)
+        self.accounts = accounts.Accounts(self.profile_folder, private=session.ghost)
         self._news_cache: list[dict] = []
         self._ask_history: list[dict] = []
         self._ask_identity: Optional[tuple[str, str, str]] = None
@@ -806,6 +808,27 @@ class Browser:
             if url:
                 tab.url = url
 
+    def open_account(self, provider_id: str, switch: bool, external: bool) -> dict:
+        provider = accounts.provider(provider_id)
+        if not provider or type(switch) is not bool or type(external) is not bool:
+            return {'ok': False, 'message': 'Choose an account provider and action.'}
+        url = provider['switch'] if switch else provider['login']
+        if external:
+            ok = self.backend.open_external_url(url)
+            return {'ok': ok, 'message': 'Opened in your default browser; external sign-ins are separate from Phormi.' if ok else 'Could not open the external browser.'}
+        try:
+            outcome = self.open_tab(url, requested=self.environment_label)
+        except Exception:  # noqa: BLE001 - native windows may fail to initialize
+            return {'ok': False, 'message': 'Could not open the provider in Phormi.'}
+        if not outcome.ok:
+            return {'ok': False, 'message': outcome.message}
+        recorded = self.accounts.touch(provider_id)
+        return {'ok': True, 'message': 'Provider opened in this environment; opening it does not prove sign-in.' if recorded else 'Provider opened, but the recent list could not be saved.'}
+
+    def forget_account(self, provider_id: str) -> dict:
+        ok = self.accounts.forget(provider_id)
+        return {'ok': ok, 'message': 'Provider removed from this list; website cookies were not changed.' if ok else 'The recent provider could not be removed.'}
+
     def capsule_export(self, note: str) -> dict:
         self.sync_from_backend()
         try:
@@ -950,6 +973,8 @@ class Browser:
             "history": self.history.list() if self.history else [],
             "downloads": self.downloads.list(),
             "library": self.library.list(),
+            "accountProviders": [{'id': p['id'], 'name': p['name']} for p in accounts.PROVIDERS],
+            "recentAccounts": self.accounts.list(),
             "environment": self.environment_label,
             "badge": policy.BADGE_GLYPH,
             "ghost": self.session.ghost,

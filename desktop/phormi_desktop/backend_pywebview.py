@@ -481,6 +481,19 @@ class PyWebViewBackend:
         except Exception:  # noqa: BLE001 - clipboard can be locked by another application
             return False
 
+    def open_external_url(self, url: str) -> bool:
+        """Open a provider's fixed HTTPS URL in the Windows default browser."""
+        if os.name != 'nt' or not isinstance(url, str):
+            return False
+        from .accounts import PROVIDERS
+        if url not in {p[key] for p in PROVIDERS for key in ('login', 'switch')}:
+            return False
+        try:
+            os.startfile(url)  # type: ignore[attr-defined]
+            return True
+        except OSError:
+            return False
+
     def current_url(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)
         if not managed or not managed.ready.is_set() or managed.html_loading:
