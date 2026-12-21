@@ -325,9 +325,9 @@ def main() -> int:
                 assert toolbar.evaluate_js("!!Array.from(document.querySelectorAll('#tab-overview button')).find(b => b.textContent === 'Split with this')"), 'split action missing'
                 toolbar.evaluate_js("Array.from(document.querySelectorAll('#tab-overview button')).find(b => b.textContent === 'Split with this').click(); true")
                 end = time.monotonic() + 10
-                while app.split_tab_id != app.tabs[0].tab_id and time.monotonic() < end:
+                while toolbar.evaluate_js('state.splitTab') != app.tabs[0].tab_id and time.monotonic() < end:
                     time.sleep(0.1)
-                assert app.split_tab_id == app.tabs[0].tab_id, 'split bridge failed'
+                assert toolbar.evaluate_js('state.splitTab') == app.tabs[0].tab_id, 'split bridge failed to finish'
                 def check_split() -> None:
                     a, b = second.window.native, first.window.native
                     assert a.Visible and b.Visible, 'both split pages must be visible'
