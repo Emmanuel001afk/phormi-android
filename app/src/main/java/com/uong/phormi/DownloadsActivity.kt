@@ -2,6 +2,8 @@ package com.uong.phormi
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -15,6 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import java.util.Locale
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 
 /** Chrome-style in-app download list backed by PhormiDownloadEngine. */
 @androidx.media3.common.util.UnstableApi
@@ -38,6 +41,10 @@ class DownloadsActivity : AppCompatActivity() {
     private lateinit var adapter: BaseAdapter
     private lateinit var empty: TextView
     private lateinit var list: ListView
+    private var detailsDialog: AlertDialog? = null
+    private var detailsId: String? = null
+    private var detailsName: TextView? = null
+    private var detailsStatus: TextView? = null
     private val handler = Handler(Looper.getMainLooper())
     private val poll = object : Runnable {
         override fun run() {
@@ -103,39 +110,11 @@ class DownloadsActivity : AppCompatActivity() {
                 delete.visibility = View.VISIBLE
                 delete.text = if (row.state == "COMPLETED" || row.state == "CANCELLED") "Delete" else "Cancel"
                 delete.contentDescription = if (row.state == "COMPLETED" || row.state == "CANCELLED") "Delete download" else "Cancel download"
-                delete.setOnClickListener {
-                    if (row.legacy && row.id.startsWith("d:")) {
-                        val downloadId = row.id.removePrefix("d:").toLongOrNull()
-                        if (downloadId != null) {
-                            val removed = runCatching {
-                                (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(downloadId)
-                            }.getOrDefault(0)
-                            if (removed <= 0) {
-                                Toast.makeText(this@DownloadsActivity, "Could not delete this download.", Toast.LENGTH_SHORT).show()
-                            }
-                            loadDownloads()
-                        }
-                    } else if (row.state == "COMPLETED" || row.state == "CANCELLED") {
-                        PhormiDownloadEngine.delete(this@DownloadsActivity, row.id)
-                        rows.removeAll { it.id == row.id }
-                        adapter.notifyDataSetChanged()
-                        empty.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
-                        list.visibility = if (rows.isEmpty()) View.GONE else View.VISIBLE
-                    } else {
-                        PhormiDownloadEngine.cancel(this@DownloadsActivity, row.id)
-                    }
-                }
-                view.setOnClickListener {
-                    if (completed) {
-                        if (playable) playRow(row) else openRow(row)
-                    }
-                }
-                view.setOnLongClickListener {
-                    if (!row.legacy && row.state !in setOf("COMPLETED", "CANCELLED")) {
-                        PhormiDownloadEngine.cancel(this@DownloadsActivity, row.id)
-                    }
-                    true
-                }
+                delete.setOnClickListener { confirmRemove(row) }
+                // A row describes a download; it must never cancel one. Completed files have
+                // their existing explicit Play/Open action, alongside their details.
+                view.setOnClickListener { showDetails(row) }
+                view.setOnLongClickListener { showDetails(row); true }
                 return view
             }
         }
@@ -148,6 +127,10 @@ class DownloadsActivity : AppCompatActivity() {
 
     override fun onResume() { super.onResume(); handler.removeCallbacks(poll); handler.post(poll) }
     override fun onPause() { handler.removeCallbacks(poll); super.onPause() }
+    override fun onDestroy() {
+        detailsDialog?.dismiss()
+        super.onDestroy()
+    }
 
     private fun loadDownloads() {
         rows.clear()
@@ -209,10 +192,86 @@ class DownloadsActivity : AppCompatActivity() {
         val paused = rows.count { it.state == "PAUSED" }
         findViewById<TextView>(R.id.downloads_summary).text = when {
             active > 0 -> "$active downloading${if (paused > 0) " · $paused paused" else ""} · Tap a download for details"
-            paused > 0 -> "$paused paused · Resume when ready"
-            else -> "${rows.size} downloads · Nothing downloading right now"
+            paused > 0 -> "$paused paused · Tap a download for details"
+            else -> "${rows.size} downloads · Tap a download for details"
         }
         adapter.notifyDataSetChanged()
+        updateDetails()
+    }
+
+    /** Read-only details: no URL, cookies or other potentially private request headers. */
+    private fun showDetails(row: Row) {
+        detailsDialog?.dismiss()
+        val content = layoutInflater.inflate(R.layout.dialog_download_details, null)
+        val name = content.findViewById<TextView>(R.id.download_details_name)
+        val status = content.findViewById<TextView>(R.id.download_details_status)
+        name.text = row.title
+        status.text = row.status
+        detailsId = row.id
+        detailsName = name
+        detailsStatus = status
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Download details")
+            .setView(content)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Copy filename", null)
+            .create()
+        detailsDialog = dialog
+        dialog.setOnDismissListener {
+            if (detailsDialog === dialog) {
+                detailsDialog = null
+                detailsId = null
+                detailsName = null
+                detailsStatus = null
+            }
+        }
+        dialog.show()
+        // Override the default neutral-button handler so copying does not dismiss details.
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Download filename", name.text))
+            Toast.makeText(this, "Filename copied", Toast.LENGTH_SHORT).show()
+        }
+        updateDetails()
+    }
+
+    private fun updateDetails() {
+        val id = detailsId ?: return
+        val current = rows.firstOrNull { it.id == id }
+        if (current == null) {
+            detailsStatus?.text = "This download is no longer in the list."
+            return
+        }
+        // Avoid resetting a text selection every time progress is polled.
+        detailsName?.let { if (it.text.toString() != current.title) it.text = current.title }
+        detailsStatus?.text = current.status
+    }
+
+    private fun confirmRemove(row: Row) {
+        val deleting = row.state == "COMPLETED" || row.state == "CANCELLED"
+        AlertDialog.Builder(this)
+            .setTitle(if (deleting) "Delete download?" else "Cancel download?")
+            .setMessage(if (deleting) "Delete this download and its file?" else "Stop this download?")
+            .setNegativeButton("Keep", null)
+            .setPositiveButton(if (deleting) "Delete" else "Cancel download") { _, _ ->
+                // Re-check the state: the transfer may have finished while confirmation was open.
+                val current = rows.firstOrNull { it.id == row.id } ?: return@setPositiveButton
+                if (current.legacy && current.id.startsWith("d:")) {
+                    val id = current.id.removePrefix("d:").toLongOrNull() ?: return@setPositiveButton
+                    val removed = runCatching {
+                        (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).remove(id)
+                    }.getOrDefault(0)
+                    if (removed <= 0) Toast.makeText(this, "Could not delete this download.", Toast.LENGTH_SHORT).show()
+                } else if (deleting && current.state in setOf("COMPLETED", "CANCELLED")) {
+                    PhormiDownloadEngine.delete(this, current.id)
+                } else if (!deleting && current.state !in setOf("COMPLETED", "CANCELLED")) {
+                    PhormiDownloadEngine.cancel(this, current.id)
+                } else {
+                    Toast.makeText(this, "Download status changed. Please check it again.", Toast.LENGTH_SHORT).show()
+                }
+                loadDownloads()
+            }
+            .show()
     }
 
     private fun playRow(row: Row) {
