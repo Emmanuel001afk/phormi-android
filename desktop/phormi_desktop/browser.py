@@ -79,6 +79,7 @@ class Backend(Protocol):
     def restore(self, handle: Any) -> None: ...
     def navigation(self, handle: Any, action: str) -> None: ...
     def find_text(self, handle: Any, text: str) -> Optional[bool]: ...
+    def toggle_reader(self, handle: Any) -> Optional[str]: ...
     def current_url(self, handle: Any) -> Optional[str]: ...
     def title_of(self, handle: Any) -> Optional[str]: ...
     def set_title(self, handle: Any, title: str) -> None: ...
@@ -935,6 +936,20 @@ class Browser:
         if found is None:
             return self._as_dict(Outcome(False, "Find in page is unavailable in this webview."))
         return self._as_dict(Outcome(found, "Match found." if found else "No match found."))
+
+    def toggle_reader(self) -> dict:
+        self.sync_from_backend()
+        tab = self.active_tab()
+        if not tab or not policy.incoming_url(tab.url):
+            return self._as_dict(Outcome(False, "Open a web page to use reader view."))
+        result = self.backend.toggle_reader(tab.handle)
+        messages = {
+            "opened": (True, "Reader view opened. The page remains loaded behind it."),
+            "closed": (True, "Reader view closed."),
+            "empty": (False, "This page did not provide readable text."),
+        }
+        ok, message = messages.get(result, (False, "Reader view is unavailable for this page."))
+        return self._as_dict(Outcome(ok, message))
 
     def page_navigation(self, action: str) -> dict:
         """Navigate the active page's own history, not the privileged toolbar."""

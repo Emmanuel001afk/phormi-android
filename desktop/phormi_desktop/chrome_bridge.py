@@ -35,6 +35,7 @@ class ChromeBridge:
     def remove_saved_page(self, url: str): return self._browser.remove_saved_page(url)
     def clear_history(self): return self._browser.clear_history()
     def find_in_page(self, text: str): return self._browser.find_in_page(text)
+    def toggle_reader(self): return self._browser.toggle_reader()
     def page_navigation(self, action: str): return self._browser.page_navigation(action)
     def home_page(self): return self._browser.home_page()
     def save_current_page(self): return self._browser.save_current_page()

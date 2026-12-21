@@ -142,6 +142,10 @@ def main() -> int:
                 assert second.window.events.loaded.wait(30), 'navigated page did not load'
                 assert second.window.evaluate_js('document.title') == 'Integration page'
                 assert backend.find_text(second, 'local test page') is True, 'find in page did not find visible text'
+                assert app.toggle_reader()['ok'], 'reader view did not open'
+                assert second.window.evaluate_js("document.querySelector('#phormi-reader-view-root').shadowRoot.querySelector('p').textContent").find('Phormi local test page') >= 0
+                assert app.toggle_reader()['ok'], 'reader view did not close'
+                assert second.window.evaluate_js("document.getElementById('phormi-reader-view-root') === null")
                 snapshot = app.state()
                 assert address in snapshot['history'], 'visited URL missing from history'
                 assert app.active_tab().label == 'Integration page', 'page title not reflected in tab'

@@ -40,7 +40,7 @@ import threading
 from uuid import uuid4
 from typing import Any, Callable, Optional, Sequence
 
-from . import chrome, layout, platform as platform_policy, session as session_module
+from . import chrome, layout, platform as platform_policy, reader, session as session_module
 
 #: ``DETACHED_PROCESS``: a spawned profile window outlives the window that opened it, and closing
 #: a browser must not take a private session down with it.
@@ -263,6 +263,15 @@ class PyWebViewBackend:
             result = managed.window.evaluate_js("window.find(" + json.dumps(text) + ", false, false, true)")
             return bool(result)
         except Exception:  # noqa: BLE001 - this engine may not implement window.find
+            return None
+
+    def toggle_reader(self, handle: Any) -> Optional[str]:
+        managed = self._managed_for(handle)
+        if not managed or not managed.ready.is_set():
+            return None
+        try:
+            return managed.window.evaluate_js(reader.TOGGLE_SCRIPT)
+        except Exception:  # noqa: BLE001 - PDFs and inaccessible documents cannot be read as HTML
             return None
 
     def current_url(self, handle: Any) -> Optional[str]:

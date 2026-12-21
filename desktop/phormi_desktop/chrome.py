@@ -419,6 +419,9 @@ function renderPanel() {
     panel.appendChild(row);
   });
   renderGroups(panel);
+  panel.appendChild(text('h2', 'Page tools'));
+  panel.appendChild(button('Reader view', function () { togglePanel(false); call('toggle_reader'); }));
+  panel.appendChild(text('p', 'Extracts text locally; the original page stays open.', 'lede'));
   panel.appendChild(text('h2', 'Browsing environments'));
   panel.appendChild(text('p', 'Each environment keeps its own cookies, logins and site data. '
     + 'A private window keeps none of it.', 'lede'));

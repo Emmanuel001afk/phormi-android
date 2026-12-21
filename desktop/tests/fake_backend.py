@@ -89,6 +89,10 @@ class FakeBackend:
         handle.states.append("find:" + text)
         return True
 
+    def toggle_reader(self, handle: Any) -> Optional[str]:
+        handle.states.append("reader")
+        return "opened"
+
     def navigation(self, handle: Any, action: str) -> None:
         handle.states.append(action)
 
