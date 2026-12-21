@@ -18,6 +18,12 @@ from phormi_desktop.backend_pywebview import PyWebViewBackend
 
 
 def main() -> int:
+    def deadline():
+        print('::error::Windows shell integration exceeded its internal deadline', flush=True)
+        os._exit(1)
+    watchdog = threading.Timer(90, deadline)
+    watchdog.daemon = True
+    watchdog.start()
     failures: list[str] = []
     with tempfile.TemporaryDirectory(prefix='phormi-shell-check-') as folder:
         config = session.parse_args([session.BASE_DIR_FLAG, folder], renderer='edgechromium')

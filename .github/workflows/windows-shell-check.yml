@@ -15,6 +15,11 @@ jobs:
           python-version: '3.12'
       - name: Install dependencies
         run: python -m pip install -r desktop/requirements.txt
+      - name: Verify unmodified WebView2 on the runner
+        timeout-minutes: 3
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python desktop/integration/windows_baseline_check.py
       - name: Run real Windows shell integration
         timeout-minutes: 5
         env:
