@@ -207,7 +207,32 @@ button.ctl, select.ctl { min-height: 32px; border-radius: 4px; font-weight: 400;
 body.theme-dark #address { background: #383838; }
 @media (prefers-color-scheme: dark) { body.theme-system #address { background: #383838; } }
 body.native-frame #window-controls { display: none; }
-#panel { box-shadow: 0 4px 10px #0002; }
+#panel { box-shadow: 0 4px 10px #0002; height: min(420px, calc(100vh - 92px)); padding: 0; overflow: hidden; }
+body.panel-open #panel { display: flex; }
+.panel-nav { width: 164px; flex: none; display: flex; flex-direction: column; gap: 3px;
+  padding: 12px 8px; overflow-y: auto; background: var(--background); border-right: 1px solid var(--border); }
+.panel-nav-title { font-size: 12px; font-weight: 600; color: var(--secondary); padding: 0 8px 8px; }
+.panel-nav button.ctl { text-align: left; border-color: transparent; background: transparent; }
+.panel-nav button.ctl.active { background: var(--accent-soft); border-color: var(--border); color: var(--text); }
+#panel-content { flex: 1; min-width: 0; overflow: auto; padding: 18px 22px 28px; }
+.panel-section { max-width: 960px; }
+.panel-section[hidden] { display: none; }
+.panel-section h2 { margin: 18px 0 8px; font-size: 17px; font-weight: 600; }
+.panel-section h2:first-child { margin-top: 0; }
+.panel-section .ctl { margin: 2px; }
+.panel-vpn { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 22px; }
+button.ctl:focus-visible, select.ctl:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 680px) {
+  body.panel-open #panel { flex-direction: column; }
+  .panel-nav { width: 100%; flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 6px;
+    border-right: 0; border-bottom: 1px solid var(--border); }
+  .panel-nav-title { display: none; }
+  .panel-nav button.ctl { flex: none; }
+  #panel-content { padding: 14px; }
+}
+@media (max-width: 850px) { #navigation-row #find, #navigation-row #ghost { display: none !important; } }
+@media (max-width: 650px) { #navigation-row #go { display: none; } }
+
 .outline-heading { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; margin: 3px 0; text-align: left; }
 .collection-item { display: flex; align-items: center; gap: 5px; padding: 5px 0; }
 .collection-item .grow { overflow-wrap: anywhere; }
@@ -238,6 +263,7 @@ var askBusy = false;
 var askIdentity = '';
 var tabPreviews = {};
 var overviewFilter = 'all';
+var panelSection = 'tabs';
 var outlineResult = null;
 var outlineLoading = false;
 var vpnView = false;
@@ -732,6 +758,7 @@ function vpnAction(profile, connect) {
   }).catch(function () { vpnBusy = false; say('Windows VPN request failed.', false); renderPanel(); });
 }
 function renderVpn(panel) {
+  panel.appendChild(button('← Browser tools', function () { vpnView = false; renderPanel(); }));
   panel.appendChild(text('h2', 'Windows VPN'));
   panel.appendChild(text('p', 'Windows manages VPN profiles, sign-in and network routing. Configure a compatible VPN in Windows settings; Android OpenVPN profiles are not imported.', 'lede'));
   var tools = document.createElement('div'); tools.className = 'acts';
@@ -832,9 +859,35 @@ function renderPageLibrary(panel) {
 }
 
 function renderPanel() {
-  var panel = el('panel');
-  clear(panel);
-  if (vpnView) { renderVpn(panel); return; }
+  var root = el('panel');
+  clear(root);
+  if (vpnView) {
+    var vpnPanel = document.createElement('div'); vpnPanel.className = 'panel-vpn';
+    root.appendChild(vpnPanel); renderVpn(vpnPanel); return;
+  }
+  var navigation = document.createElement('nav'); navigation.className = 'panel-nav';
+  navigation.setAttribute('aria-label', 'Browser tools');
+  navigation.appendChild(text('div', 'BROWSER TOOLS', 'panel-nav-title'));
+  var content = document.createElement('div'); content.id = 'panel-content';
+  var sections = [
+    ['tabs', 'Tabs & groups'], ['downloads', 'Downloads'], ['tools', 'Page tools'],
+    ['ask', 'Ask Phormi'], ['news', 'News'], ['environments', 'Environments'],
+    ['saved', 'Saved & history'], ['settings', 'Settings']
+  ];
+  sections.forEach(function (entry) {
+    var item = button(entry[1], function () { panelSection = entry[0]; renderPanel(); });
+    item.dataset.section = entry[0];
+    item.classList.toggle('active', panelSection === entry[0]);
+    if (panelSection === entry[0]) { item.setAttribute('aria-current', 'page'); }
+    navigation.appendChild(item);
+  });
+  root.appendChild(navigation); root.appendChild(content);
+  function section(id) {
+    var node = document.createElement('section'); node.id = 'section-' + id;
+    node.className = 'panel-section'; node.hidden = panelSection !== id;
+    content.appendChild(node); return node;
+  }
+  var panel = section('tabs');
   panel.appendChild(text('h2', 'Tabs'));
   var filter = document.createElement('select');
   filter.id = 'tab-filter';
@@ -858,6 +911,7 @@ function renderPanel() {
   panel.appendChild(overview);
   renderTabOverview();
   renderGroups(panel);
+  panel = section('downloads');
   panel.appendChild(text('h2', 'Downloads'));
   panel.appendChild(text('p', state.ghost ? 'Private download records disappear when this window closes; downloaded files remain.'
     : 'Removing a download from the list does not delete its file.', 'lede'));
@@ -865,10 +919,15 @@ function renderPanel() {
   downloads.id = 'download-list';
   panel.appendChild(downloads);
   renderDownloadList();
+  panel = section('tools');
   renderPageLibrary(panel);
   panel.appendChild(text('h2', 'Page tools'));
   panel.appendChild(button('Print / save PDF…', function () { togglePanel(false); call('print_page'); }));
   panel.appendChild(button('Copy page link', function () { call('copy_page_link'); }));
+  panel.appendChild(button('Find in page', function () {
+    var term = window.prompt('Find in this page');
+    if (term) { togglePanel(false); call('find_in_page', term); }
+  }));
   panel.appendChild(button('Reader view', function () { togglePanel(false); call('toggle_reader'); }));
   panel.appendChild(text('p', 'Extracts text locally; the original page stays open.', 'lede'));
   if (state.siteHost && state.renderer === 'edgechromium') {
@@ -893,8 +952,11 @@ function renderPanel() {
       togglePanel(false); call('translate_page', language.value, true);
     }
   }));
+  panel = section('ask');
   renderAsk(panel);
+  panel = section('news');
   renderNews(panel);
+  panel = section('environments');
   panel.appendChild(text('h2', 'Browsing environments'));
   panel.appendChild(text('p', 'Each environment keeps its own cookies, logins and site data. '
     + 'A private window keeps none of it.', 'lede'));
@@ -905,6 +967,7 @@ function renderPanel() {
     panel.appendChild(environmentRow(name));
   });
 
+  panel = section('settings');
   panel.appendChild(text('h2', 'Appearance'));
   var theme = document.createElement('select'); theme.className = 'ctl';
   theme.setAttribute('aria-label', 'Application theme');
@@ -918,6 +981,7 @@ function renderPanel() {
   panel.appendChild(text('p', state.ghost ? 'Private windows use your saved appearance.' : 'Applies to Phormi’s interface and new-tab page, not website colours.', 'lede'));
   panel.appendChild(searchRow());
   panel.appendChild(suggestionSettingsRow());
+  panel = section('saved');
   panel.appendChild(text('h2', 'Saved pages'));
   if (!(state.quickAccess || []).length) {
     panel.appendChild(text('p', 'Use the star to save the current page.', 'lede'));
@@ -961,6 +1025,7 @@ function renderPanel() {
     });
   }
 
+  panel = el('section-settings');
   var ghost = document.createElement('div');
   ghost.className = 'row';
   var grow = document.createElement('div');
@@ -1106,9 +1171,10 @@ function paint() {
   badge.textContent = (state.badge || '') + ' ' + state.environment;
   renderTabs();
   renderAddress();
-  var panelScroll = el('panel').scrollTop;
+  var scrollArea = el('panel-content') || el('panel');
+  var panelScroll = scrollArea.scrollTop;
   renderPanel();
-  el('panel').scrollTop = panelScroll;
+  (el('panel-content') || el('panel')).scrollTop = panelScroll;
   var ghostButton = el('ghost');
   ghostButton.style.display = state.canHaveGhost && !state.ghost ? '' : 'none';
   // The same button maximises and restores, so it has to say which one it is about to do.

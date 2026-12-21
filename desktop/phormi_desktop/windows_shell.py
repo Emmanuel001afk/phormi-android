@@ -124,7 +124,10 @@ class WindowsShell:
             return
         def apply() -> None:
             self.panel = visible
-            self.chrome.Height = self.bar_height + (self.panel_height if visible else 0)
+            # The tools overlay must fit even on a short or scaled Windows window. The
+            # document uses its actual viewport height to keep the content scrollable.
+            wanted = self.bar_height + (self.panel_height if visible else 0)
+            self.chrome.Height = min(wanted, max(self.bar_height, self.form.ClientSize.Height))
             self.chrome.BringToFront()
         self._invoke(apply)
 

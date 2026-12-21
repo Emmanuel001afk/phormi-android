@@ -144,6 +144,11 @@ def main() -> int:
                 assert preview.startswith('data:image/jpeg;base64,/9j/'), 'WebView2 preview was not a JPEG'
                 toolbar = app.control.window
                 toolbar.evaluate_js("togglePanel(true); true")
+                assert toolbar.evaluate_js("document.querySelectorAll('.panel-nav button').length >= 8"), 'desktop tool navigation missing'
+                assert toolbar.evaluate_js("!document.getElementById('section-tabs').hidden && document.getElementById('section-settings').hidden"), 'initial tools section incorrect'
+                toolbar.evaluate_js("document.querySelector('[data-section=settings]').click(); true")
+                assert toolbar.evaluate_js("!document.getElementById('section-settings').hidden && document.getElementById('section-tabs').hidden"), 'desktop section navigation did not work'
+                toolbar.evaluate_js("document.querySelector('[data-section=tabs]').click(); true")
                 end = time.monotonic() + 10
                 while not toolbar.evaluate_js("!!document.querySelector('#tab-overview img')") and time.monotonic() < end:
                     time.sleep(0.1)
@@ -293,11 +298,16 @@ def main() -> int:
                 finally:
                     windows_vpn.WindowsVpn = original_vpn
                 print('DIAGNOSTIC Windows VPN toolbar bridge and isolation checked (fake provider)', flush=True)
+                def make_short() -> None:
+                    shell.form.Height = 340
+                shell._invoke(make_short)
                 app.panel(True)
                 def check_panel() -> None:
                     assert shell.panel and shell.chrome.Height > first.window.native.Top
+                    assert shell.chrome.Height <= shell.form.ClientSize.Height, 'panel was clipped below the window'
                 shell._invoke(check_panel)
                 app.panel(False)
+                shell._invoke(lambda: setattr(shell.form, 'Height', 760))
                 print('DIAGNOSTIC panel checked, opening another tab', flush=True)
                 assert app.open_tab().ok
                 print('DIAGNOSTIC open_tab returned', flush=True)
