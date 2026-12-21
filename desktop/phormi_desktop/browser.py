@@ -25,7 +25,7 @@ from threading import Lock
 from typing import Any, Callable, Optional, Protocol, Sequence
 from urllib.parse import urlsplit
 
-from . import accounts, ask, capsules, downloads, library, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
+from . import accounts, ask, capsules, downloads, library, mail_lab, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -152,6 +152,7 @@ class Browser:
         self.downloads = downloads.Downloads(self.profile_folder, private=session.ghost)
         self.library = library.Library(self.profile_folder, private=session.ghost)
         self.accounts = accounts.Accounts(self.profile_folder, private=session.ghost)
+        self.mail_lab = mail_lab.MailLab()
         self._news_cache: list[dict] = []
         self._ask_history: list[dict] = []
         self._ask_identity: Optional[tuple[str, str, str]] = None
@@ -808,6 +809,25 @@ class Browser:
             if url:
                 tab.url = url
 
+    def mailbox_create(self, provider_id: str) -> dict:
+        return self.mail_lab.create(provider_id)
+
+    def mailbox_refresh(self) -> dict:
+        return self.mail_lab.refresh()
+
+    def mailbox_delete(self) -> dict:
+        return self.mail_lab.delete()
+
+    def mailbox_forget(self) -> dict:
+        return self.mail_lab.forget()
+
+    def copy_mailbox_address(self) -> dict:
+        address = self.mail_lab.state()['address']
+        if not address:
+            return {'ok': False, 'message': 'Create a mailbox first.'}
+        ok = self.backend.copy_text(address)
+        return {'ok': ok, 'message': 'Mailbox address copied to the Windows clipboard.' if ok else 'The clipboard is unavailable.'}
+
     def open_account(self, provider_id: str, switch: bool, external: bool) -> dict:
         provider = accounts.provider(provider_id)
         if not provider or type(switch) is not bool or type(external) is not bool:
@@ -975,6 +995,7 @@ class Browser:
             "library": self.library.list(),
             "accountProviders": [{'id': p['id'], 'name': p['name']} for p in accounts.PROVIDERS],
             "recentAccounts": self.accounts.list(),
+            "mailbox": self.mail_lab.state(),
             "environment": self.environment_label,
             "badge": policy.BADGE_GLYPH,
             "ghost": self.session.ghost,

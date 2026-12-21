@@ -81,6 +81,42 @@ def main() -> int:
                 assert imported.ready.wait(30) and imported.window.events.loaded.wait(30), 'imported WebView2 tab did not load'
                 assert 'undefined' == imported.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.capsule_import)"), 'website received capsule bridge'
                 print('::notice::Windows WebView2 capsule file export, Android-format import and bridge isolation passed', flush=True)
+                # Mail service is mocked: the runner must never create a real external mailbox.
+                from phormi_desktop import mail_lab
+                original_request = mail_lab.request
+                def fake_mail(provider, method, endpoint, data=None, token=''):
+                    if endpoint == '/domains':
+                        return {'hydra:member': [{'domain': 'mail.example', 'isActive': True, 'isPrivate': False}]}
+                    if endpoint == '/accounts' and method == 'POST':
+                        return {'id': 'test123', 'address': data['address']}
+                    if endpoint == '/token': return {'token': 'test-only-token'}
+                    if endpoint == '/messages': return {'hydra:member': [{'id': 'message1'}]}
+                    if endpoint == '/messages/message1':
+                        return {'from': {'address': 'sender@example.com'}, 'subject': '<img src=x onerror=alert(1)>', 'text': 'Inbox body'}
+                    if endpoint == '/accounts/test123' and method == 'DELETE': return {}
+                    raise AssertionError((provider, method, endpoint))
+                try:
+                    mail_lab.request = fake_mail
+                    toolbar.evaluate_js("window.confirm = function(){return true;}; document.querySelector('[data-section=mail]').click(); Array.from(document.querySelectorAll('#section-mail button')).find(b => b.textContent === 'Create mailbox').click(); true")
+                    end = time.monotonic() + 15
+                    while not toolbar.evaluate_js("state.mailbox && state.mailbox.active") and time.monotonic() < end:
+                        time.sleep(0.1)
+                    assert toolbar.evaluate_js("state.mailbox && state.mailbox.active"), 'mailbox create did not finish'
+                    toolbar.evaluate_js("Array.from(document.querySelectorAll('#section-mail button')).find(b => b.textContent === 'Refresh inbox').click(); true")
+                    end = time.monotonic() + 15
+                    while not toolbar.evaluate_js("document.getElementById('section-mail').textContent.includes('Inbox body')") and time.monotonic() < end:
+                        time.sleep(0.1)
+                    assert toolbar.evaluate_js("document.getElementById('section-mail').textContent.includes('Inbox body')"), 'mail message not rendered'
+                    assert toolbar.evaluate_js("document.querySelector('#section-mail img') === null"), 'mail text was interpreted as HTML'
+                    assert 'undefined' == imported.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.mailbox_create)"), 'website received mailbox bridge'
+                    toolbar.evaluate_js("Array.from(document.querySelectorAll('#section-mail button')).find(b => b.textContent === 'Delete at provider').click(); true")
+                    end = time.monotonic() + 15
+                    while toolbar.evaluate_js("state.mailbox && state.mailbox.active") and time.monotonic() < end:
+                        time.sleep(0.1)
+                    assert not toolbar.evaluate_js("state.mailbox && state.mailbox.active"), 'mailbox deletion did not finish'
+                    print('::notice::Windows mailbox UI, mocked provider lifecycle, text safety and bridge isolation passed', flush=True)
+                finally:
+                    mail_lab.request = original_request
             except BaseException:
                 error = traceback.format_exc()
                 failures.append(error)

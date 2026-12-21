@@ -150,7 +150,7 @@ button.ctl.primary:hover { background: #2A49C4; }
 .ask-fields { display: grid; gap: 6px; margin: 8px 0; }
 .ask-fields input, .ask-fields textarea { width: 100%; padding: 8px; border: 1px solid var(--border);
   border-radius: 8px; background: var(--background); color: var(--text); font: inherit; user-select: text; }
-.ask-answer { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.ask-answer, .mail-message { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 #suggestions { display: none; max-height: 380px; overflow-y: auto; padding: 8px; background: var(--surface); }
 body.suggesting #suggestions { display: block; }
 .suggestion { width: 100%; text-align: left; border: 0; border-radius: 7px; padding: 8px 10px;
@@ -264,6 +264,8 @@ var askIdentity = '';
 var tabPreviews = {};
 var overviewFilter = 'all';
 var panelSection = 'tabs';
+var mailBusy = false;
+var mailMessages = [];
 var outlineResult = null;
 var outlineLoading = false;
 var vpnView = false;
@@ -858,6 +860,58 @@ function renderPageLibrary(panel) {
   });
 }
 
+function mailboxAction(method, argument) {
+  if (mailBusy || !api()) { return; }
+  mailBusy = true; renderPanel();
+  var operation = argument === undefined ? api()[method]() : api()[method](argument);
+  operation.then(function (result) {
+    mailBusy = false;
+    if (result && result.ok && method === 'mailbox_refresh') { mailMessages = result.messages || []; }
+    if (result && result.ok && (method === 'mailbox_delete' || method === 'mailbox_forget' || method === 'mailbox_create')) { mailMessages = []; }
+    if (result) { say(result.message, result.ok); }
+    return refresh();
+  }).catch(function () { mailBusy = false; say('Mailbox operation failed.', false); renderPanel(); });
+}
+function renderMailLab(panel) {
+  var mailbox = state.mailbox || {};
+  panel.appendChild(text('h2', 'Disposable Email Lab'));
+  panel.appendChild(text('p', 'Mail.tm or Mail.gw hosts and can read every message. Do not use disposable mail for sensitive accounts. Nothing is sent until you create a mailbox or refresh it.', 'lede'));
+  panel.appendChild(text('p', 'Access is kept only in this Phormi session. Closing Phormi forgets local access but does not necessarily delete the mailbox at its provider.', 'facts'));
+  if (!mailbox.active) {
+    var select = document.createElement('select'); select.className = 'ctl'; select.setAttribute('aria-label', 'Mailbox provider');
+    [['mailtm', 'Mail.tm'], ['mailgw', 'Mail.gw']].forEach(function (entry) {
+      var option = document.createElement('option'); option.value = entry[0]; option.textContent = entry[1]; select.appendChild(option);
+    });
+    panel.appendChild(select);
+    var create = button(mailBusy ? 'Creating…' : 'Create mailbox', function () {
+      if (window.confirm('Create a mailbox at ' + select.options[select.selectedIndex].textContent + '? That service will handle and can read the mail.')) {
+        mailboxAction('mailbox_create', select.value);
+      }
+    }); create.disabled = mailBusy; panel.appendChild(create); return;
+  }
+  var details = document.createElement('div'); details.className = 'row';
+  var info = document.createElement('div'); info.className = 'grow';
+  info.appendChild(text('strong', mailbox.address)); info.appendChild(text('small', mailbox.provider + ' · session only')); details.appendChild(info);
+  var acts = document.createElement('div'); acts.className = 'acts';
+  var copy = button('Copy address', function () { call('copy_mailbox_address'); }); copy.disabled = mailBusy; acts.appendChild(copy);
+  details.appendChild(acts); panel.appendChild(details);
+  var reload = button(mailBusy ? 'Checking…' : 'Refresh inbox', function () { mailboxAction('mailbox_refresh'); });
+  reload.disabled = mailBusy; panel.appendChild(reload);
+  var remove = button('Delete at provider', function () {
+    if (window.confirm('Ask the provider to delete this mailbox and its messages?')) { mailboxAction('mailbox_delete'); }
+  }); remove.disabled = mailBusy; panel.appendChild(remove);
+  var forget = button('Forget local access', function () {
+    if (window.confirm('Forget this mailbox locally? It may remain at the provider and you will not be able to access it from Phormi.')) { mailboxAction('mailbox_forget'); }
+  }); forget.disabled = mailBusy; panel.appendChild(forget);
+  mailMessages.forEach(function (message) {
+    var row = document.createElement('div'); row.className = 'row';
+    var content = document.createElement('div'); content.className = 'grow';
+    content.appendChild(text('strong', message.subject || '(No subject)'));
+    content.appendChild(text('small', message.from)); content.appendChild(text('p', message.text, 'mail-message'));
+    row.appendChild(content); panel.appendChild(row);
+  });
+}
+
 function renderAccounts(panel) {
   panel.appendChild(text('h2', 'Website accounts'));
   panel.appendChild(text('p', 'Open a provider in this browsing environment. The list shows opened providers, not whether you are signed in. Some providers block embedded sign-in; you can use your default browser instead. External sign-ins are separate and are not imported into Phormi.', 'lede'));
@@ -930,7 +984,7 @@ function renderPanel() {
   var sections = [
     ['tabs', 'Tabs & groups'], ['downloads', 'Downloads'], ['tools', 'Page tools'],
     ['ask', 'Ask Phormi'], ['news', 'News'], ['environments', 'Environments'],
-    ['saved', 'Saved & history'], ['accounts', 'Accounts'], ['settings', 'Settings']
+    ['saved', 'Saved & history'], ['accounts', 'Accounts'], ['mail', 'Disposable email'], ['settings', 'Settings']
   ];
   sections.forEach(function (entry) {
     var item = button(entry[1], function () { panelSection = entry[0]; renderPanel(); });
@@ -1014,6 +1068,8 @@ function renderPanel() {
   renderAsk(panel);
   panel = section('news');
   renderNews(panel);
+  panel = section('mail');
+  renderMailLab(panel);
   panel = section('accounts');
   renderAccounts(panel);
   panel = section('environments');

@@ -16,6 +16,11 @@ class ChromeBridge:
     def __init__(self, browser: Browser) -> None:
         self._browser = browser
 
+    def mailbox_create(self, provider_id: str): return self._browser.mailbox_create(provider_id)
+    def mailbox_refresh(self): return self._browser.mailbox_refresh()
+    def mailbox_delete(self): return self._browser.mailbox_delete()
+    def mailbox_forget(self): return self._browser.mailbox_forget()
+    def copy_mailbox_address(self): return self._browser.copy_mailbox_address()
     def open_account(self, provider_id: str, switch: bool, external: bool): return self._browser.open_account(provider_id, switch, external)
     def forget_account(self, provider_id: str): return self._browser.forget_account(provider_id)
     def capsule_export(self, note: str): return self._browser.capsule_export(note)
