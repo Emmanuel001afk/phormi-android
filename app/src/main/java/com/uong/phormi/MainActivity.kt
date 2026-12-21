@@ -135,6 +135,9 @@ class MainActivity : AppCompatActivity() {
 
     private val tabs = mutableListOf<Tab>()
     private var activeTabId: Int = -1
+    // The next tab is selected in the overview's snapshot, but not opened behind it. This
+    // also keeps a site-lock prompt from being shown by a stopped Activity.
+    private var pendingOverviewTabId: Int? = null
     private var nextTabId = 1
     private var splitMode = false
     private var splitTopTabId = -1
@@ -342,6 +345,10 @@ class MainActivity : AppCompatActivity() {
         PhormiBrowserPointerBridge.attach(this)
         PhormiTabOverviewClose.attach(this)
         if (::prefs.isInitialized) {
+            pendingOverviewTabId?.let { id ->
+                pendingOverviewTabId = null
+                if (tabs.any { it.id == id }) switchToTab(id)
+            }
             applyStartPageAppearance()
             applyBrowserChromeAppearance()
             scheduleTabBudget()
@@ -2919,7 +2926,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun closeTab(id: Int) {
+    private fun closeTab(id: Int, deferOverviewActivation: Boolean = false) {
+        val selectedId = pendingOverviewTabId ?: activeTabId
         hideKeyboardPagePointer()
         tabs.firstOrNull { it.id == id }?.webView?.let { sitePermissions.cancel(it) }
         if (splitMode && (id == splitTopTabId || id == splitBottomTabId)) setSplitMode(false)
@@ -2940,13 +2948,24 @@ class MainActivity : AppCompatActivity() {
         tabs.removeAt(index)
 
         if (tabs.isEmpty()) {
-            createNewTab(NEW_TAB_URL)
-            // Every URL cleared: the address and the refresh state reset with it.
-            urlBar.setText("")
-            updateRefreshButton()
-        } else if (activeTabId == id) {
+            if (deferOverviewActivation) {
+                // Keep the replacement unloaded until the browser is visible again.
+                createNewTab(NEW_TAB_URL, activate = false, deferLoad = true)
+                pendingOverviewTabId = tabs.lastOrNull()?.id
+                activeTabId = -1
+            } else {
+                createNewTab(NEW_TAB_URL)
+                // Every URL cleared: the address and the refresh state reset with it.
+                urlBar.setText("")
+                updateRefreshButton()
+            }
+        } else if (selectedId == id) {
             // Prefer the tab to the right, falling back to the previous tab at the end.
-            switchToTab((tabs.getOrNull(index) ?: tabs.last()).id)
+            val nextId = (tabs.getOrNull(index) ?: tabs.last()).id
+            if (deferOverviewActivation) {
+                activeTabId = -1
+                pendingOverviewTabId = nextId
+            } else switchToTab(nextId)
         }
         updateTabCount()
         saveTabs()
@@ -2960,7 +2979,7 @@ class MainActivity : AppCompatActivity() {
     internal fun closeTabsFromOverview(ids: Collection<Int>): Boolean {
         val targets = ids.distinct()
         if (targets.any { id -> tabs.none { it.id == id } }) return false
-        targets.forEach(::closeTab)
+        targets.forEach { closeTab(it, deferOverviewActivation = true) }
         // The overview reloads immediately and a stopped Activity can be killed at any time.
         saveTabsImmediate(false)
         return true
@@ -3007,7 +3026,8 @@ class MainActivity : AppCompatActivity() {
         if (urls.length() == 0) {
             urls.put(NEW_TAB_URL); titles.put(getString(R.string.new_tab)); lastUsed.put(System.currentTimeMillis()); createdAt.put(System.currentTimeMillis()); profiles.put(DEFAULT_PROFILE_NAME); ids.put(nextTabId++); webViewStates.put(""); searchQueries.put("")
         }
-        val activeIndex = persistTabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
+        val selectedId = pendingOverviewTabId ?: activeTabId
+        val activeIndex = persistTabs.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
         prefs.edit()
             .putString(KEY_TAB_URLS, urls.toString())
             .putString(KEY_TAB_TITLES, titles.toString())
@@ -5048,12 +5068,16 @@ class MainActivity : AppCompatActivity() {
     private fun handleTabsOverviewResult(data: Intent) {
             when (data.getStringExtra("action")) {
                 "new_tab" -> {
+                    pendingOverviewTabId = null
                     createNewTab(NEW_TAB_URL)
                     focusNewTabSearch()
                 }
                 "select" -> {
                     val tabId = data.getIntExtra("tab_id", -1)
-                    tabs.firstOrNull { it.id == tabId }?.let { switchToTab(it.id) }
+                    tabs.firstOrNull { it.id == tabId }?.let {
+                        if (pendingOverviewTabId != null) pendingOverviewTabId = it.id
+                        else switchToTab(it.id)
+                    }
                 }
                 "close" -> {
                     val tabId = data.getIntExtra("tab_id", -1)

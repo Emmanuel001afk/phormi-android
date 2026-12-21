@@ -27,6 +27,16 @@ jobs:
         if: failure()
         run: |
           grep -E '^e: |error: |^> Task .*FAILED|^FAILURE:|^Caused by:|Could not ' /tmp/tab-close-build.log | head -50 | while IFS= read -r line; do echo "::error title=Android build::$line"; done || true
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          for path in Path('app/build/test-results').rglob('*.xml'):
+              for case in ET.parse(path).iter('testcase'):
+                  failure = case.find('failure')
+                  if failure is not None:
+                      message = (failure.get('message', '') + ' ' + (failure.text or '')[:1800]).replace('\n', '%0A')
+                      print(f'::error title={case.get("name")}::{message}')
+          PY
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

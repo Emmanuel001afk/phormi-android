@@ -68,6 +68,20 @@ class PhormiTabCloseBehaviorTest {
         }
     }
 
+    @Test fun selectingAnotherTabAfterClosingCurrentOverridesTheSuggestedNextTab() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.findViewById<View>(R.id.tab_count).performClick() }
+            click(By.desc("Close bravo.test"))
+            assertTrue(device.hasObject(By.res(context.packageName, "search_tabs")))
+            assertEquals(13, activeId())
+            click(By.desc("Open alpha.test"))
+            scenario.onActivity { activity ->
+                val active = MainActivity::class.java.getDeclaredField("activeTabId").apply { isAccessible = true }
+                assertEquals("Explicit choice must beat the automatic next tab", 11, active.getInt(activity))
+            }
+        }
+    }
+
     @Test fun closeCurrentFromBrowserMenuOpensAdjacentTab() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             fun closeCurrent() {
