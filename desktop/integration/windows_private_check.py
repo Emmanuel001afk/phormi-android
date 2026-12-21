@@ -62,6 +62,11 @@ def main() -> int:
                 failures.append(error)
                 print('::error::' + error.replace('%', '%25').replace('\n', '%0A').replace('\r', '%0D'), flush=True)
             finally:
+                # Dispose embedded page forms before the parent control form. Do not run
+                # Browser.shutdown yet: the GUI loop must return before private files are erased.
+                for tab in app.tabs:
+                    if tab.handle is not None:
+                        backend.destroy(tab.handle)
                 backend.quit()
         backend.configure_webview()
         backend.webview.start(func=verify, private_mode=private, storage_path=path)
