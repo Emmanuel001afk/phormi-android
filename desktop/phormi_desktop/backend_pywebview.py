@@ -33,11 +33,15 @@ anything is on screen, and the layout arrives the moment it can.
 from __future__ import annotations
 
 import os
+import json
+import base64
 import subprocess
+import sys
 import threading
+from uuid import uuid4
 from typing import Any, Callable, Optional, Sequence
 
-from . import chrome, layout, platform as platform_policy, session as session_module
+from . import chrome, layout, platform as platform_policy, reader, session as session_module, site_mode
 
 #: ``DETACHED_PROCESS``: a spawned profile window outlives the window that opened it, and closing
 #: a browser must not take a private session down with it.
@@ -52,16 +56,23 @@ class _Managed:
         self.pending: list[Callable[[], None]] = []
         self.ready = threading.Event()
         self.closed = False
+        self.html_loading = False
+        self._pending_lock = threading.Lock()
+        self._shown_lock = threading.Lock()
+        self._shown_started = False
 
     def act(self, operation: Callable[[], None]) -> None:
-        if self.ready.is_set():
+        with self._pending_lock:
+            ready = self.ready.is_set()
+            if not ready:
+                self.pending.append(operation)
+        if ready:
             operation()
-        else:
-            self.pending.append(operation)
 
     def flush(self) -> None:
-        self.ready.set()
-        queued, self.pending = self.pending, []
+        with self._pending_lock:
+            self.ready.set()
+            queued, self.pending = self.pending, []
         for operation in queued:
             try:
                 operation()
@@ -79,6 +90,20 @@ class PyWebViewBackend:
         self._webview = module
         self._managed: dict[int, _Managed] = {}
         self._lock = threading.Lock()
+        self._quit_lock = threading.Lock()
+        self._quit_done = threading.Event()
+        self._quit_done.set()
+        self._shell = None
+        if sys.platform == "win32" and session.renderer == "edgechromium":
+            from .windows_shell import WindowsShell
+            self._shell = WindowsShell()
+        self._control: Optional[_Managed] = None
+        self._open_request_handler: Optional[Callable[[Any, str], None]] = None
+        self._downloads = None
+        self._site_mode_resolver: Optional[Callable[[str], str]] = None
+        self._download_operations: dict[str, tuple] = {}
+        self._download_picker = None  # integration injection; production always uses native Save As
+        self._website_script_enabled = True
 
     # --- import ---------------------------------------------------------------------
     @property
@@ -96,6 +121,159 @@ class PyWebViewBackend:
         return self._webview
 
     # --- backend protocol ------------------------------------------------------------
+    def script_control_available(self) -> bool:
+        # The entry point resolves the renderer after constructing this backend. Initialize
+        # the shell here as well as in create_window so a saved policy is set *before* any
+        # restored tab starts its first navigation.
+        if self._shell is None and sys.platform == 'win32' and self.session.renderer == 'edgechromium':
+            from .windows_shell import WindowsShell
+            self._shell = WindowsShell()
+        return self._shell is not None
+
+    def set_website_script_enabled(self, enabled: bool) -> bool:
+        if not self._shell or type(enabled) is not bool:
+            return False
+        if self._shell.form is None:
+            self._website_script_enabled = enabled
+            return True
+        with self._lock:
+            pages = [managed for managed in self._managed.values() if managed is not self._control]
+        def apply() -> None:
+            applied = []
+            try:
+                for managed in pages:
+                    native = managed.window.native
+                    if native is None or native.IsDisposed or native.webview.CoreWebView2 is None:
+                        continue  # on_webview_ready applies the policy before its first navigation
+                    settings = native.webview.CoreWebView2.Settings
+                    applied.append((settings, bool(settings.IsScriptEnabled)))
+                    settings.IsScriptEnabled = enabled
+                self._website_script_enabled = enabled
+            except Exception:
+                for settings, old in reversed(applied):
+                    try:
+                        settings.IsScriptEnabled = old
+                    except Exception:
+                        pass
+                raise
+        try:
+            self._shell._invoke(apply)
+            return True
+        except Exception:
+            return False
+
+    def set_site_mode_resolver(self, resolver: Callable[[str], str]) -> None:
+        self._site_mode_resolver = resolver
+
+    def _apply_site_mode(self, managed: _Managed, engine: Any, args: Any) -> None:
+        if managed is self._control or self._site_mode_resolver is None:
+            return
+        try:
+            default = engine._phormi_default_user_agent
+            choice = self._site_mode_resolver(str(args.Uri))
+            wanted = site_mode.mobile_user_agent(default) if choice == "mobile" else default
+            settings = engine.webview.CoreWebView2.Settings
+            if str(settings.UserAgent or '') != wanted:
+                settings.UserAgent = wanted
+        except Exception:  # noqa: BLE001 - unsupported renderers must not break navigation
+            return
+
+    def _apply_request_user_agent(self, managed: _Managed, engine: Any, args: Any) -> None:
+        if managed is self._control or self._site_mode_resolver is None:
+            return
+        try:
+            url = str(args.Request.Uri).lower()
+            if url.startswith(('http://', 'https://')):
+                user_agent = str(engine.webview.CoreWebView2.Settings.UserAgent or '')
+                if user_agent:
+                    # NavigationStarting changes the JS user agent for the next navigation,
+                    # but the current main request was already created. Override its header
+                    # before it is sent, including subresources of the current page.
+                    args.Request.Headers.SetHeader('User-Agent', user_agent)
+        except Exception:  # noqa: BLE001 - a non-HTTP or disposed request needs no override
+            return
+
+    def set_download_manager(self, manager: Any) -> None:
+        self._downloads = manager
+
+    def _download_start(self, managed: _Managed, engine: Any, sender: Any, args: Any, upstream: Any) -> None:
+        if self._download_picker is None:
+            upstream(engine, sender, args)
+        else:
+            self._download_picker(args)
+        if args.Cancel or self._downloads is None:
+            return
+        operation = args.DownloadOperation
+        def number(value: Any) -> int:
+            try:
+                return max(0, int(value or 0))
+            except (TypeError, ValueError, OverflowError):
+                return 0
+        item_id = self._downloads.begin(str(args.ResultFilePath), str(operation.Uri),
+                                        number(operation.TotalBytesToReceive))
+        def update(sender: Any, event: Any) -> None:
+            try:
+                native_state = str(operation.State).lower()
+                state = {"inprogress": "in_progress", "completed": "completed",
+                         "interrupted": "interrupted"}.get(native_state, "interrupted")
+                reason = str(operation.InterruptReason) if state == "interrupted" else ""
+                if state == "interrupted" and reason.lower() == "userpaused":
+                    state = "paused"
+                self._downloads.update(item_id, number(operation.BytesReceived),
+                                       number(operation.TotalBytesToReceive), state, reason)
+                if state not in ("in_progress", "paused"):
+                    operation.BytesReceivedChanged -= update
+                    operation.StateChanged -= update
+                    with self._lock:
+                        self._download_operations.pop(item_id, None)
+            except Exception:  # noqa: BLE001 - a released native operation may no longer answer
+                return
+        operation.BytesReceivedChanged += update
+        operation.StateChanged += update
+        # Keep both Python callbacks and the operation alive through the download.
+        with self._lock:
+            self._download_operations[item_id] = (operation, update)
+        update(None, None)
+
+    def control_download(self, item_id: str, action: str) -> bool:
+        with self._lock:
+            pair = self._download_operations.get(item_id)
+        if not pair or not self._shell or action not in ("cancel", "pause", "resume"):
+            return False
+        result = []
+        def control() -> None:
+            operation = pair[0]
+            if action == "resume" and not operation.CanResume:
+                result.append(False)
+                return
+            {"cancel": operation.Cancel, "pause": operation.Pause, "resume": operation.Resume}[action]()
+            result.append(True)
+        try:
+            self._shell._invoke(control)
+            return bool(result and result[0])
+        except Exception:  # noqa: BLE001
+            return False
+
+    def open_download(self, path: str, show_folder: bool = False) -> bool:
+        if os.name != "nt":
+            return False
+        target = os.path.dirname(path) if show_folder else path
+        if not target or not os.path.exists(target):
+            return False
+        try:
+            os.startfile(target)  # type: ignore[attr-defined]
+            return True
+        except OSError:
+            return False
+
+    def set_open_request_handler(self, handler: Callable[[Any, str], None]) -> None:
+        self._open_request_handler = handler
+
+    def _dispatch_open_request(self, managed: _Managed, url: str) -> None:
+        handler = self._open_request_handler
+        if handler and not managed.closed and managed is not self._control:
+            threading.Thread(target=handler, args=(managed, url), daemon=True).start()
+
     def renderer(self) -> Optional[str]:
         return platform_policy.current_renderer()
 
@@ -116,25 +294,71 @@ class PyWebViewBackend:
     def create_window(self, *, title: str, url: Optional[str] = None, html: Optional[str] = None,
                       js_api: Any = None, rect: layout.Rect, frameless: bool = False,
                       on_top: bool = False, resizable: bool = True) -> Any:
-        window = self.webview.create_window(
-            title=title,
-            url=url,
-            html=html,
-            js_api=js_api,
-            x=rect.x,
-            y=rect.y,
-            width=rect.width,
-            height=rect.height,
-            resizable=resizable,
-            frameless=frameless,
-            on_top=on_top,
-            background_color="#FFFDF7",
-        )
+        # The entry point resolves the renderer after constructing this backend.
+        if self._shell is None and sys.platform == "win32" and self.session.renderer == "edgechromium":
+            from .windows_shell import WindowsShell
+            self._shell = WindowsShell()
+        # pywebview creates later windows synchronously before returning them. For the pinned
+        # Windows backend we need before_show installed *before* its native Form is created,
+        # otherwise moving an initialized WebView2 between top-level windows can deadlock.
+        dynamic = bool(self._shell and self._control and
+                       self._control.window.events.shown.is_set())
+        if dynamic:
+            from webview.window import Window
+            window = Window(uid="child_" + uuid4().hex[:8], title=title, url=url,
+                            html=html, js_api=js_api, x=rect.x, y=rect.y,
+                            width=rect.width, height=rect.height, resizable=resizable,
+                            frameless=frameless, on_top=on_top, background_color="#FFFDF7")
+            self.webview.windows.append(window)
+        else:
+            window = self.webview.create_window(
+                title=title, url=url, html=html, js_api=js_api,
+                x=rect.x, y=rect.y, width=rect.width, height=rect.height,
+                resizable=resizable, frameless=frameless, on_top=on_top,
+                background_color="#FFFDF7",
+            )
         managed = _Managed(window)
+        # This private attribute is not exposed through the page's js_api.
+        window._phormi_open_request = lambda url: self._dispatch_open_request(managed, url)
+        if js_api is None:
+            window._phormi_script_policy = lambda core: setattr(core.Settings, 'IsScriptEnabled', self._website_script_enabled)
+        window._phormi_download_starting = lambda engine, sender, args, upstream: self._download_start(managed, engine, sender, args, upstream)
+        window._phormi_navigation_starting = lambda engine, args: self._apply_site_mode(managed, engine, args)
+        window._phormi_request_header = lambda engine, args: self._apply_request_user_agent(managed, engine, args)
+        managed.html_loading = html is not None and js_api is None
         with self._lock:
             self._managed[id(window)] = managed
-        window.events.shown += managed.flush
+        if js_api is not None:
+            self._control = managed
+
+        def on_shown() -> None:
+            # WinForms raises Shown again when a form is reparented or re-shown. Dynamic
+            # pywebview windows may already be shown before create_window returns. Both paths
+            # must run this setup exactly once.
+            with managed._shown_lock:
+                if managed._shown_started:
+                    return
+                managed._shown_started = True
+            managed.flush()
+
+        if self._shell:
+            if js_api is not None:
+                window.events.before_show += lambda: self._shell.attach_chrome(window)
+            else:
+                window.events.before_show += lambda: self._shell.attach_page(window)
+        window.events.shown += on_shown
+        window.events.loaded += lambda: setattr(managed, "html_loading", False)
         window.events.closed += lambda: self._mark_closed(window)
+        if window.events.loaded.is_set():
+            managed.html_loading = False
+        if dynamic:
+            gui = self._control.window.gui
+            if not window._initialize(gui=gui, server=None):
+                self.webview.windows.remove(window)
+                raise RuntimeError("The new browser tab could not initialize")
+            gui.create_window(window)
+        if window.events.shown.is_set():
+            threading.Thread(target=on_shown, daemon=True).start()
         return managed
 
     def _mark_closed(self, window: Any) -> None:
@@ -161,26 +385,162 @@ class PyWebViewBackend:
         """
         managed = self._managed_for(handle)
         if managed:
-            managed.act(lambda: managed.window.load_html(markup))
+            def apply() -> None:
+                managed.html_loading = True
+                managed.window.load_html(markup)
+
+            managed.act(apply)
 
     def minimize(self, handle: Any) -> None:
         managed = self._managed_for(handle)
         if managed:
-            managed.act(managed.window.minimize)
+            if self._shell and self._control:
+                if managed is self._control:
+                    managed.act(managed.window.minimize)
+            else:
+                managed.act(managed.window.minimize)
 
     def maximize(self, handle: Any) -> None:
         managed = self._managed_for(handle)
         if managed:
-            managed.act(managed.window.maximize)
+            if self._shell and self._control:
+                self._control.act(self._control.window.maximize)
+            else:
+                managed.act(managed.window.maximize)
 
     def restore(self, handle: Any) -> None:
         managed = self._managed_for(handle)
         if managed:
-            managed.act(managed.window.restore)
+            if self._shell and self._control:
+                self._control.act(self._control.window.restore)
+            else:
+                managed.act(managed.window.restore)
+
+    def navigation(self, handle: Any, action: str) -> None:
+        """Ask the actual page to use its webview history, never the privileged chrome view."""
+        scripts = {"back": "history.back(); null", "forward": "history.forward(); null",
+                   "reload": "location.reload(); null"}
+        managed = self._managed_for(handle)
+        if managed and action in scripts:
+            managed.act(lambda: managed.window.evaluate_js(scripts[action]))
+
+    def find_text(self, handle: Any, text: str) -> Optional[bool]:
+        managed = self._managed_for(handle)
+        if not managed or not managed.ready.is_set():
+            return None
+        try:
+            # JSON encodes the user's text as a JS string; it cannot become code.
+            result = managed.window.evaluate_js("window.find(" + json.dumps(text) + ", false, false, true)")
+            return bool(result)
+        except Exception:  # noqa: BLE001 - this engine may not implement window.find
+            return None
+
+    def capture_preview(self, handle: Any) -> Optional[str]:
+        """Capture a visible WebView2 page in memory; never write a screenshot to disk."""
+        managed = self._managed_for(handle)
+        if not self._shell or not managed or not managed.ready.is_set() or managed.closed:
+            return None
+        finished = threading.Event()
+        images: list[str] = []
+        try:
+            from System import Action  # type: ignore
+            from System.IO import MemoryStream  # type: ignore
+            from System.Threading.Tasks import Task  # type: ignore
+            from Microsoft.Web.WebView2.Core import CoreWebView2CapturePreviewImageFormat  # type: ignore
+            stream = MemoryStream()
+            def start() -> None:
+                core = managed.window.native.webview.CoreWebView2
+                if core is None:
+                    finished.set()
+                    stream.Dispose()
+                    return
+                task = core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Jpeg, stream)
+                def complete(result: Any) -> None:
+                    try:
+                        if not result.IsFaulted and not result.IsCanceled:
+                            data = bytes(stream.ToArray())
+                            if data and len(data) <= 500_000:
+                                images.append('data:image/jpeg;base64,' + base64.b64encode(data).decode('ascii'))
+                    finally:
+                        stream.Dispose()
+                        finished.set()
+                task.ContinueWith(Action[Task](complete))
+            self._shell._invoke(start)
+            if finished.wait(3) and images:
+                return images[0]
+        except Exception:  # noqa: BLE001 - a hidden, PDF, closing or protected page may not capture
+            return None
+        return None
+
+    def page_text(self, handle: Any) -> Optional[str]:
+        managed = self._managed_for(handle)
+        if not managed or not managed.ready.is_set():
+            return None
+        try:
+            value = managed.window.evaluate_js("document.body ? document.body.innerText.slice(0, 12000) : ''")
+            return value if isinstance(value, str) else None
+        except Exception:  # noqa: BLE001 - a page may close or refuse inspection
+            return None
+
+    def toggle_reader(self, handle: Any) -> Optional[str]:
+        managed = self._managed_for(handle)
+        if not managed or not managed.ready.is_set():
+            return None
+        try:
+            return managed.window.evaluate_js(reader.TOGGLE_SCRIPT)
+        except Exception:  # noqa: BLE001 - PDFs and inaccessible documents cannot be read as HTML
+            return None
+
+    def page_tool(self, handle: Any, operation: str, url: str = '', x: int = 0, y: int = 0) -> Any:
+        """Run one fixed, narrowly scoped page tool; callers cannot supply JavaScript."""
+        from . import page_tools
+        managed = self._managed_for(handle)
+        if not managed or managed is self._control or not managed.ready.is_set() or managed.closed:
+            return None
+        if operation == 'position':
+            script = page_tools.POSITION
+        elif operation == 'outline':
+            script = page_tools.OUTLINE
+        elif operation == 'scroll_position':
+            script = page_tools.scroll_position(url, x, y)
+        elif operation == 'scroll_heading':
+            script = page_tools.scroll_heading(url, x)
+        elif operation == 'print':
+            script = page_tools.print_page(url)
+        else:
+            return None
+        try:
+            return managed.window.evaluate_js(script)
+        except Exception:  # noqa: BLE001 - the view can close or navigate while the tool runs
+            return None
+
+    def copy_text(self, text: str) -> bool:
+        """Use Windows' clipboard on its STA GUI thread, never a shell command."""
+        if not self._shell or not isinstance(text, str) or not text:
+            return False
+        try:
+            from System.Windows.Forms import Clipboard  # type: ignore
+            self._shell._invoke(lambda: Clipboard.SetText(text))
+            return True
+        except Exception:  # noqa: BLE001 - clipboard can be locked by another application
+            return False
+
+    def open_external_url(self, url: str) -> bool:
+        """Open a provider's fixed HTTPS URL in the Windows default browser."""
+        if os.name != 'nt' or not isinstance(url, str):
+            return False
+        from .accounts import PROVIDERS
+        if url not in {p[key] for p in PROVIDERS for key in ('login', 'switch')}:
+            return False
+        try:
+            os.startfile(url)  # type: ignore[attr-defined]
+            return True
+        except OSError:
+            return False
 
     def current_url(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)
-        if not managed or not managed.ready.is_set():
+        if not managed or not managed.ready.is_set() or managed.html_loading:
             return None
         try:
             return managed.window.get_current_url()
@@ -189,12 +549,21 @@ class PyWebViewBackend:
 
     def title_of(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)
-        if not managed or not managed.ready.is_set():
+        if not managed or not managed.ready.is_set() or managed.html_loading:
             return None
-        try:
-            return managed.window.title
-        except Exception:  # noqa: BLE001
-            return None
+        if self._shell and managed is not self._control:
+            title: list[str] = []
+            def read_title() -> None:
+                core = managed.window.native.webview.CoreWebView2
+                if core is not None:
+                    title.append(str(core.DocumentTitle or ""))
+            try:
+                self._shell._invoke(read_title)
+                return title[0] if title else None
+            except Exception:  # noqa: BLE001 - the page can close while being read
+                return None
+        # pywebview's Window.title is the original OS window caption, not the site's title.
+        return None
 
     def set_title(self, handle: Any, title: str) -> None:
         managed = self._managed_for(handle)
@@ -213,10 +582,31 @@ class PyWebViewBackend:
             return
 
         def apply() -> None:
-            managed.window.move(rect.x, rect.y)
-            managed.window.resize(rect.width, rect.height)
+            if self._shell:
+                if managed is self._control:
+                    self._shell.set_panel(rect.height > layout.CHROME_HEIGHT)
+            else:
+                managed.window.move(rect.x, rect.y)
+                managed.window.resize(rect.width, rect.height)
 
         managed.act(apply)
+
+    def supports_split(self) -> bool:
+        return self._shell is not None
+
+    def set_split(self, left: Any, right: Any) -> None:
+        if not self._shell:
+            return
+        # A newly created page may not have a native form until its shown callback.
+        # Apply again as each page becomes ready, always using the latest desired pair.
+        self._split_pair = (left, right)
+        def apply() -> None:
+            first, second = self._split_pair
+            self._shell.set_split(first.window if first else None, second.window if second else None)
+        self._shell.set_split(left.window if left else None, right.window if right else None)
+        for managed in (left, right):
+            if managed:
+                managed.act(apply)
 
     def focus(self, handle: Any) -> None:
         """Bring a page to the front, as far as the platform allows.
@@ -230,6 +620,9 @@ class PyWebViewBackend:
             return
 
         def apply() -> None:
+            if self._shell and managed is not self._control:
+                self._shell.visibility(managed.window, True, focus=True)
+                return
             managed.window.show()
             try:
                 managed.window.evaluate_js("window.focus()")
@@ -241,12 +634,18 @@ class PyWebViewBackend:
     def hide(self, handle: Any) -> None:
         managed = self._managed_for(handle)
         if managed:
-            managed.act(managed.window.hide)
+            if self._shell and managed is not self._control:
+                managed.act(lambda: self._shell.visibility(managed.window, False))
+            else:
+                managed.act(managed.window.hide)
 
     def show(self, handle: Any) -> None:
         managed = self._managed_for(handle)
         if managed:
-            managed.act(managed.window.show)
+            if self._shell and managed is not self._control:
+                managed.act(lambda: self._shell.visibility(managed.window, True))
+            else:
+                managed.act(managed.window.show)
 
     def destroy(self, handle: Any) -> None:
         managed = self._managed_for(handle)
@@ -256,6 +655,8 @@ class PyWebViewBackend:
             with self._lock:
                 self._managed.pop(id(managed.window), None)
             return
+        if self._shell and managed is not self._control:
+            managed.act(lambda: self._shell.forget(managed.window))
         managed.act(managed.window.destroy)
         with self._lock:
             self._managed.pop(id(managed.window), None)
@@ -274,6 +675,19 @@ class PyWebViewBackend:
         except OSError:
             return False
 
+    def configure_webview(self) -> None:
+        """Configure the pinned Windows adapter before creating any native forms."""
+        private_mode, _ = session_module.webview_storage(self.session)
+        if self._shell:
+            from .windows_webview import install_deferred_initialization
+            install_deferred_initialization()
+        if private_mode and self.session.renderer == "edgechromium":
+            # pywebview otherwise erases its shared UserDataFolder on every form close.
+            from webview.platforms import edgechromium
+            edgechromium.EdgeChrome.clear_user_data = lambda self: None
+        if self.session.renderer == "edgechromium":
+            self.webview.settings["ALLOW_DOWNLOADS"] = True
+
     def run(self) -> None:
         """Hand the windows to the operating system's webview and block until they close.
 
@@ -281,20 +695,38 @@ class PyWebViewBackend:
         (``webview/__init__.py:239-240``).
         """
         private_mode, storage_path = session_module.webview_storage(self.session)
+        self.configure_webview()
         self.webview.start(private_mode=private_mode, storage_path=storage_path, debug=self.debug)
+        if not self.wait_for_quit():
+            raise RuntimeError("The window closing operation did not finish.")
+
+    def wait_for_quit(self, timeout: float = 10) -> bool:
+        """Do not finalize Python while a bridge thread is still closing native forms."""
+        return self._quit_done.wait(timeout)
 
     def quit(self) -> None:
-        """Close every window, which is how a pywebview GUI loop ends."""
-        with self._lock:
-            managed = list(self._managed.values())
-        for window in managed:
-            if window.closed:
-                continue
-            try:
-                window.window.destroy()
-            except Exception:  # noqa: BLE001 - a window that will not close is closing anyway
-                continue
-        self._managed.clear()
+        """Close embedded pages before their shell, then signal that native closing finished."""
+        if not self._quit_lock.acquire(blocking=False):
+            return
+        self._quit_done.clear()
+        try:
+            with self._lock:
+                managed = list(self._managed.values())
+            # Closing the parent first can terminate WinForms while a later page still needs
+            # its GUI thread. The control window must always be last.
+            managed.sort(key=lambda window: window is self._control)
+            for window in managed:
+                if window.closed:
+                    continue
+                try:
+                    self.destroy(window)
+                except Exception:  # noqa: BLE001 - other windows still need closing
+                    continue
+            with self._lock:
+                self._managed.clear()
+        finally:
+            self._quit_done.set()
+            self._quit_lock.release()
 
     # --- wiring the entry point needs --------------------------------------------------
     def attach(self, handle: Any, event: str, handler: Callable[[], Any]) -> None:

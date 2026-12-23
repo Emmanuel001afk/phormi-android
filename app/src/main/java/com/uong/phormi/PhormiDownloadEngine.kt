@@ -75,7 +75,8 @@ object PhormiDownloadEngine {
         val total: Long,
         val localUri: String?,
         val error: String?,
-        val createdAt: Long
+        val createdAt: Long,
+        val suggestedFileName: String = title
     )
 
     data class Record(
@@ -92,7 +93,8 @@ object PhormiDownloadEngine {
         val error: String?,
         val createdAt: Long,
         val etag: String? = null,
-        val lastModified: String? = null
+        val lastModified: String? = null,
+        val suggestedFileName: String = title
     )
 
     fun rememberWebRequestHeaders(url: String, headers: Map<String, String>?) {
@@ -180,7 +182,8 @@ object PhormiDownloadEngine {
             total = contentLength.takeIf { it > 0L } ?: -1L,
             localUri = null,
             error = null,
-            createdAt = System.currentTimeMillis()
+            createdAt = System.currentTimeMillis(),
+            suggestedFileName = info.suggestedFileName
         )
         // WebView download callbacks can arrive concurrently. Keep the duplicate check and
         // record creation in the same critical section so two callbacks cannot race past it.
@@ -218,7 +221,7 @@ object PhormiDownloadEngine {
     }
 
     fun items(context: Context): List<Item> = records(context).map {
-        Item(it.id, it.title, it.sourceUrl, it.mimeType, it.category, it.state, it.downloaded, it.total, it.localUri, it.error, it.createdAt)
+        Item(it.id, it.title, it.sourceUrl, it.mimeType, it.category, it.state, it.downloaded, it.total, it.localUri, it.error, it.createdAt, it.suggestedFileName)
     }.sortedByDescending { it.createdAt }
 
     fun pause(context: Context, id: String) {
@@ -373,7 +376,11 @@ object PhormiDownloadEngine {
                 error = o.optString("error").takeIf { it.isNotBlank() },
                 createdAt = o.optLong("createdAt", 0L),
                 etag = o.optString("etag").takeIf { it.isNotBlank() },
-                lastModified = o.optString("lastModified").takeIf { it.isNotBlank() }
+                lastModified = o.optString("lastModified").takeIf { it.isNotBlank() },
+                suggestedFileName = o.optString("suggestedFileName").takeIf { it.isNotBlank() }
+                    ?: PhormiDownloadSupport.recoverSuggestedName(
+                        o.optString("title", "Download"), o.optString("sourceUrl"))
+                    ?: o.optString("title", "Download")
             )
         }
         val result = out.filter { it.id.isNotBlank() }
@@ -448,6 +455,7 @@ object PhormiDownloadEngine {
             array.put(JSONObject()
                 .put("id", r.id)
                 .put("title", r.title)
+                .put("suggestedFileName", r.suggestedFileName)
                 .put("sourceUrl", r.sourceUrl)
                 .put("mimeType", r.mimeType)
                 .put("category", r.category)
@@ -536,7 +544,8 @@ object PhormiDownloadEngine {
         mimeType: String,
         category: String,
         localUri: String,
-        total: Long
+        total: Long,
+        suggestedFileName: String = title
     ) {
         val sourceKey = runCatching {
             if (sourceUrl.length <= 2048) normalizeSourceUrl(sourceUrl)
@@ -558,7 +567,8 @@ object PhormiDownloadEngine {
                 total = total.coerceAtLeast(0L),
                 localUri = localUri,
                 error = null,
-                createdAt = System.currentTimeMillis()
+                createdAt = System.currentTimeMillis(),
+                suggestedFileName = suggestedFileName
             ))
         }
     }

@@ -158,6 +158,16 @@ class StartUpTest(unittest.TestCase):
         self.assertEqual(1, len(second.tabs))
         self.assertEqual("https://example.com/kept", second.tabs[0].url)
 
+    def test_a_restored_session_keeps_its_selected_tab(self) -> None:
+        base = scratch("phormi-restore-active-")
+        _, app, _ = make(base=base, urls=("https://one.example", "https://two.example"))
+        app.start()
+        app.activate(app.tabs[1].tab_id)
+        app.persist()
+        _, restored, _ = make(base=base)
+        restored.start()
+        self.assertEqual("https://two.example", restored.active_tab().url)
+
     def test_a_target_handed_to_the_command_line_is_resolved_like_a_typed_one(self) -> None:
         """Another program's command line is not more trusted than the address bar."""
         backend, app, _ = make(urls=("javascript:alert(1)", "file:///etc/passwd", "best laptop"))
@@ -227,14 +237,41 @@ class ArrangementTest(unittest.TestCase):
         self.assertEqual("https://two.example", app.tabs[app.active].url)
         self.assertTrue(backend.page_windows()[0].visible)
 
-    def test_closing_the_last_tab_leaves_no_page_window_open(self) -> None:
+    def test_closing_the_last_tab_opens_a_fresh_start_page(self) -> None:
         backend, app, _ = make(urls=("https://one.example",))
         app.start()
         outcome = app.close_tab(app.tabs[0].tab_id)
         self.assertTrue(outcome.ok)
-        self.assertEqual("The last tab closed.", outcome.message)
-        self.assertEqual([], app.tabs)
-        self.assertEqual([], backend.page_windows())
+        self.assertEqual(1, len(app.tabs))
+        self.assertEqual(browser.START_PAGE, app.tabs[0].url)
+        self.assertEqual(1, len(backend.page_windows()))
+
+    def test_closing_a_background_tab_keeps_the_active_page(self) -> None:
+        backend, app, _ = make(urls=("https://one.example", "https://two.example", "https://three.example"))
+        app.start()
+        active = app.tabs[2].tab_id
+        app.activate(active)
+        app.close_tab(app.tabs[0].tab_id)
+        self.assertEqual(active, app.active_tab().tab_id)
+
+    def test_find_targets_only_the_active_page(self) -> None:
+        backend, app, _ = make(urls=("https://one.example", "https://two.example"))
+        app.start()
+        app.activate(app.tabs[1].tab_id)
+        self.assertTrue(app.find_in_page("a search string")["ok"])
+        self.assertFalse(app.find_in_page("")["ok"])
+        self.assertEqual(["find:a search string"], backend.page_windows()[1].states)
+        self.assertEqual([], backend.page_windows()[0].states)
+
+    def test_navigation_controls_target_the_active_page_only(self) -> None:
+        backend, app, _ = make(urls=("https://one.example", "https://two.example"))
+        app.start()
+        app.activate(app.tabs[1].tab_id)
+        for action in ("back", "forward", "reload"):
+            self.assertTrue(app.page_navigation(action)["ok"])
+        self.assertFalse(app.page_navigation("unexpected")["ok"])
+        self.assertEqual(["back", "forward", "reload"], backend.page_windows()[1].states)
+        self.assertEqual([], backend.page_windows()[0].states)
 
 
 class EnvironmentTest(unittest.TestCase):
@@ -337,7 +374,7 @@ class StartPageTest(unittest.TestCase):
         page = backend.page_windows()[0]
         self.assertIsNone(page.url, "the start page must not be fetched from anywhere")
         self.assertIsNotNone(page.html)
-        self.assertIn("A little more room to explore.", page.html)
+        self.assertIn("Your desktop browser", page.html)
         self.assertIn("Quick access", page.html)
         self.assertFalse(browser.START_PAGE.startswith("http"))
 
@@ -485,7 +522,7 @@ class WindowControlTest(unittest.TestCase):
     def test_there_is_nothing_to_maximise_when_there_is_no_page(self) -> None:
         backend, app, _ = make(base=self.base)
         app.start()
-        app.close_tab(app.tabs[0].tab_id)
+        app.close_tab(app.tabs[0].tab_id, reopen=False)
         outcome = app.maximize_window()
         self.assertFalse(outcome.ok)
         self.assertIn("no page to maximise", outcome.message)
@@ -546,46 +583,50 @@ class DeleteTest(unittest.TestCase):
         self.assertTrue(backend.quit_called)
         self.assertEqual([], backend.windows, "a delete does not open a window to show itself")
 
-    def test_deleting_this_window_own_environment_erases_its_directory(self) -> None:
-        backend, app, _ = make(
-            base=self.base, flags=(session_module.ENVIRONMENT_FLAG, "Work",)
-        )
-        app.start()
-        folder = app.profile_folder
+    def test_deleting_this_live_environment_is_refused_without_erasing(self) -> None:
+        backend, app, _ = make(base=self.base, flags=(session_module.ENVIRONMENT_FLAG, "Work"))
+        self.assertTrue(app.start().ok)
         app.navigate(app.tabs[0].tab_id, "https://work.example")
         plan, outcome = app.delete_environment("Work")
-        self.assertTrue(outcome.ok, outcome.message)
-        self.assertEqual(1, plan.tabs_to_close)
-        self.assertFalse(Path(folder).exists())
-        self.assertEqual([], app.tabs)
+        self.assertFalse(outcome.ok)
+        self.assertIn("Nothing was erased", outcome.message)
+        self.assertTrue(Path(app.profile_folder).exists())
+        self.assertIn("Nothing was erased", app.delete_plan("Work")["refusal"])
+        self.assertEqual(1, len(app.tabs))
+        app.shutdown()
 
-    def test_a_directory_the_system_will_not_release_is_reported_as_a_platform_refusal(self) -> None:
-        """The platform refusing is a different sentence from Phormi refusing.
+    def test_a_live_environment_cannot_be_deleted_by_another_process(self) -> None:
+        _, live, _ = make(base=self.base, flags=(session_module.ENVIRONMENT_FLAG, "Work"))
+        self.assertTrue(live.start().ok)
+        live.navigate(live.tabs[0].tab_id, "https://work.example")
+        backend, other, _ = make(base=self.base)
+        other.start()
+        _, result = other.delete_environment("Work")
+        self.assertFalse(result.ok)
+        self.assertIn("Nothing was erased", result.message)
+        self.assertEqual([], backend.spawned)
+        self.assertIn("Nothing was erased", other.delete_plan("Work")["refusal"])
+        _, deleting, _ = make(base=self.base, flags=(session_module.ENVIRONMENT_FLAG, "Work", session_module.CLOSE_AND_DELETE_FLAG))
+        self.assertFalse(deleting.start().ok)
+        self.assertTrue(Path(live.profile_folder).exists())
+        live.shutdown()
+        self.assertTrue(deleting.start().ok)
+        self.assertFalse(Path(live.profile_folder).exists())
 
-        A delete of the window's own environment is executed here, so the erase happens in this
-        process: when the filesystem holds on to the folder, the message has to name the system,
-        not send the user off to close tabs that are already closed.
-        """
-        backend, app, _ = make(base=self.base, flags=(session_module.ENVIRONMENT_FLAG, "Work"))
-        app.start()
-        app.navigate(app.tabs[0].tab_id, "https://work.example")
+    def test_a_directory_the_system_will_not_release_is_reported(self) -> None:
+        self._with_tabs("Work", 1)
+        _, deleting, _ = make(base=self.base, flags=(session_module.ENVIRONMENT_FLAG, "Work", session_module.CLOSE_AND_DELETE_FLAG))
         original = storage.forget
-
         def refusing(target):
             return storage.Erase(folder=str(target), ok=False, reason="Access is denied")
-
-        storage.forget = refusing  # type: ignore[assignment]
+        storage.forget = refusing
         try:
-            plan, outcome = app.delete_environment("Work")
+            outcome = deleting.start()
         finally:
-            storage.forget = original  # type: ignore[assignment]
-        self.assertIsNone(plan.refusal, "the plan allowed this delete")
-        self.assertEqual(1, plan.tabs_to_close)
+            storage.forget = original
         self.assertFalse(outcome.ok)
-        self.assertIn("The system still holds files inside Work's folder", outcome.message)
+        self.assertIn("The system still holds files", outcome.message)
         self.assertIn("Access is denied", outcome.message)
-        self.assertNotIn("close", outcome.message.lower().replace("closed", ""), outcome.message)
-        self.assertEqual([], app.tabs, "the tabs were closed even though the folder was not freed")
 
 
 class GhostTest(unittest.TestCase):
@@ -598,6 +639,51 @@ class GhostTest(unittest.TestCase):
         private_mode, folder = session_module.webview_storage(app.session)
         self.assertTrue(private_mode)
         self.assertTrue(folder.endswith("/app_webview/ghost"), folder)
+
+    def test_two_private_sessions_cannot_erase_each_others_live_directory(self) -> None:
+        _, first, _ = make(base=self.base, ghost=True)
+        self.assertTrue(first.start().ok)
+        folder = Path(first.profile_folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "Cookies").write_text("live", encoding="utf-8")
+        _, second, _ = make(base=self.base, ghost=True)
+        refused = second.start()
+        self.assertFalse(refused.ok)
+        self.assertIn("Nothing was erased", refused.message)
+        self.assertEqual("live", (folder / "Cookies").read_text(encoding="utf-8"))
+        self.assertTrue(first.shutdown().ok)
+        self.assertTrue(second.start().ok)
+        second.shutdown()
+
+    def test_private_cleanup_retries_while_holding_its_lease(self) -> None:
+        from unittest import mock
+        _, first, _ = make(base=self.base, ghost=True)
+        self.assertTrue(first.start().ok)
+        _, rival, _ = make(base=self.base, ghost=True)
+        original = storage.forget
+        calls = []
+        def delayed(folder):
+            calls.append(folder)
+            self.assertFalse(rival.start().ok)
+            if len(calls) == 1:
+                return storage.Erase(folder=folder, ok=False, reason="Still in use")
+            return original(folder)
+        with mock.patch.object(storage, "forget", side_effect=delayed), mock.patch.object(storage.time, "sleep"):
+            self.assertTrue(first.shutdown().ok)
+        self.assertEqual(2, len(calls))
+        self.assertTrue(rival.start().ok)
+        rival.shutdown()
+
+    def test_normal_window_reports_a_private_session_already_in_use(self) -> None:
+        _, private, _ = make(base=self.base, ghost=True)
+        self.assertTrue(private.start().ok)
+        backend, normal, _ = make(base=self.base)
+        normal.start()
+        result = normal.open_ghost()
+        self.assertFalse(result.ok)
+        self.assertIn("Nothing was erased", result.message)
+        self.assertEqual([], backend.spawned)
+        private.shutdown()
 
     def test_a_leftover_private_directory_is_erased_before_a_fresh_session(self) -> None:
         folder = storage.ghost_folder(self.base)
@@ -720,6 +806,20 @@ class StateTest(unittest.TestCase):
         app.start()
         self.assertEqual(f"Phormi — {policy.BADGE_GLYPH} Ghost", backend.chrome_window().title)
 
+    def test_chrome_bridge_exposes_only_explicit_methods_not_native_objects(self) -> None:
+        backend, app, _ = make()
+        app.start()
+        bridge = backend.chrome_window().js_api
+        names = {name for name in dir(bridge) if not name.startswith("_")}
+        self.assertEqual({"set_website_scripts", "reminder_create", "reminder_remove", "split_with_tab", "end_split", "preview_download", "preview_archive_entry", "copy_mailbox_address", "mailbox_create", "mailbox_refresh", "mailbox_delete", "mailbox_forget", "open_account", "forget_account", "capsule_export", "capsule_import", "choose_theme", "print_page", "copy_page_link", "collection_create", "collection_delete", "collection_add_page", "collection_remove_page", "collection_open_page", "save_position", "remove_position", "open_position_page", "jump_position", "page_outline", "jump_heading", "vpn_profiles", "vpn_settings", "vpn_request", "state", "tab_overview", "create_group", "edit_group", "assign_group", "group_action", "toggle_reader", "translate_page", "set_online_suggestions", "online_suggestions", "latest_news", "cached_news", "like_news_category", "ask_question", "reset_ask", "download_state", "download_action", "choose_site_mode", "panel", "delete_plan", "new_tab", "select_tab",
+                          "close_selected_tab", "go", "ghost_window", "environment_window",
+                          "standing_environment", "search_engine_choice", "delete_selected_environment",
+                          "remove_saved_page", "clear_history", "find_in_page", "page_navigation",
+                          "home_page", "save_current_page", "window_minimize", "window_maximize",
+                          "quit_browser"}, names)
+        self.assertNotIn("backend", names)
+        self.assertEqual(app.state(), bridge.state())
+
     def test_the_chrome_page_can_call_the_browser_over_its_bridge(self) -> None:
         backend, app, _ = make()
         app.start()
@@ -820,3 +920,52 @@ class SettingsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SplitViewTest(unittest.TestCase):
+    def test_split_switch_close_and_keep_pages_open(self):
+        backend, app, _ = make()
+        self.assertTrue(app.start().ok)
+        first = app.tabs[0]
+        self.assertTrue(app.open_tab('https://example.com').ok)
+        second = app.tabs[-1]
+        self.assertTrue(app.split_with_tab(first.tab_id)['ok'])
+        self.assertEqual((second.handle, first.handle), backend.split)
+        self.assertTrue(first.handle.visible and second.handle.visible)
+        self.assertEqual(first.tab_id, app.state()['splitTab'])
+        self.assertTrue(app.activate(first.tab_id).ok)
+        self.assertEqual((first.handle, second.handle), backend.split)
+        self.assertTrue(app.open_tab('https://example.org').ok)
+        third = app.tabs[-1]
+        self.assertEqual((third.handle, second.handle), backend.split)
+        self.assertFalse(first.handle.visible)
+        self.assertTrue(app.close_tab(second.tab_id).ok)
+        self.assertEqual((None, None), backend.split)
+        self.assertIsNone(app.state()['splitTab'])
+        self.assertTrue(third.handle.visible)
+        self.assertEqual(2, len(app.tabs))
+        app.shutdown()
+
+    def test_refusal_end_and_closing_active(self):
+        backend, app, _ = make()
+        app.start()
+        first = app.tabs[0]
+        self.assertFalse(app.split_with_tab(first.tab_id)['ok'])
+        self.assertFalse(app.split_with_tab(True)['ok'])
+        self.assertFalse(app.split_with_tab(9999)['ok'])
+        app.open_tab('https://example.com')
+        second = app.tabs[-1]
+        backend.split_supported = False
+        self.assertFalse(app.split_with_tab(first.tab_id)['ok'])
+        backend.split_supported = True
+        self.assertTrue(app.split_with_tab(first.tab_id)['ok'])
+        self.assertTrue(app.end_split()['ok'])
+        self.assertFalse(first.handle.visible)
+        self.assertTrue(second.handle.visible)
+        self.assertEqual(2, len(app.tabs))
+        app.split_with_tab(first.tab_id)
+        app.close_tab(second.tab_id)
+        self.assertIsNone(app.state()['splitTab'])
+        self.assertEqual((None, None), backend.split)
+        self.assertTrue(first.handle.visible)
+        app.shutdown()

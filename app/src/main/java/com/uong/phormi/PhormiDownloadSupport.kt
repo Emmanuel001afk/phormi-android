@@ -1,5 +1,6 @@
 package com.uong.phormi
 
+import android.net.Uri
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import java.net.URL
@@ -12,7 +13,9 @@ object PhormiDownloadSupport {
         val fileName: String,
         val mimeType: String,
         val headers: Map<String, String>,
-        val category: String
+        val category: String,
+        /** Server-suggested name, retained separately from the filesystem-length save name. */
+        val suggestedFileName: String
     )
 
     fun resolve(
@@ -29,7 +32,8 @@ object PhormiDownloadSupport {
         val initialMime = serverMime ?: urlMime ?: "application/octet-stream"
         val explicitName = contentDispositionFileName(contentDisposition)
         val suggested = explicitName ?: URLUtil.guessFileName(cleanUrl, contentDisposition, initialMime)
-        val fileName = sanitizeFileName(improveGenericName(suggested, cleanUrl, initialMime, explicitName != null))
+        val suggestedFileName = sanitizeSuggestedName(improveGenericName(suggested, cleanUrl, initialMime, explicitName != null))
+        val fileName = suggestedFileName.take(180).ifBlank { "phormi_download" }
         val filenameMime = guessMime(fileName)
         val resolvedMime = if (serverMime.equals("application/octet-stream", true) && filenameMime != null) filenameMime
             else initialMime
@@ -37,7 +41,7 @@ object PhormiDownloadSupport {
         if (!userAgent.isNullOrBlank()) headers["User-Agent"] = userAgent
         if (!referer.isNullOrBlank()) headers["Referer"] = referer
         if (!cookies.isNullOrBlank()) headers["Cookie"] = cookies
-        return RequestInfo(cleanUrl, fileName, resolvedMime, headers, category(fileName, resolvedMime))
+        return RequestInfo(cleanUrl, fileName, resolvedMime, headers, category(fileName, resolvedMime), suggestedFileName)
     }
 
     /** Handles both filename="..." and RFC 5987 filename*=UTF-8''... forms. */
@@ -83,9 +87,23 @@ object PhormiDownloadSupport {
         return result
     }
 
-    private fun sanitizeFileName(name: String): String {
+    private fun sanitizeSuggestedName(name: String): String {
         val cleaned = name.replace(Regex("[\\\\/:*?\"<>|\\r\\n]+"), "_").trim()
-        return cleaned.take(180).ifBlank { "phormi_download" }
+        // Bound untrusted response metadata, but keep substantially more than the save-name
+        // limit so long series/episode names remain readable in Download details.
+        return cleaned.take(4096).ifBlank { "phormi_download" }
+    }
+
+    /**
+     * Older records stored only the first 180 characters. Recover a longer name only when
+     * the URL path's sanitized basename exactly starts with that stored name. Do not inspect
+     * query parameters or claim a recovery when a server supplied a different filename.
+     */
+    internal fun recoverSuggestedName(savedName: String, sourceUrl: String): String? {
+        if (savedName.length != 180 || !PhormiDownloadRequestPolicy.isHttpUrl(sourceUrl)) return null
+        val basename = runCatching { Uri.parse(sourceUrl).lastPathSegment }.getOrNull() ?: return null
+        val candidate = sanitizeSuggestedName(basename)
+        return candidate.takeIf { it.length > savedName.length && it.startsWith(savedName) }
     }
 
     fun category(fileName: String, mime: String): String {

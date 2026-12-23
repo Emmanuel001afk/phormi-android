@@ -512,7 +512,7 @@ require(chrome_source, "state.environmentReason",
         "the chrome page must show why environments are unavailable")
 require(chrome_source, "state.ghostReason",
         "the chrome page must show why a private window is unavailable")
-require(chrome_source, "#3659E3", "the chrome page must use the brand palette from colors.xml")
+require(chrome_source, "#0067C0", "the desktop toolbar must use its Windows-style accent")
 
 # -----------------------------------------------------------------------------------------
 build_script = read(DESKTOP / "build_exe.py")
@@ -946,14 +946,10 @@ maximise = block(browser_source, "def maximize_window")
 require(maximise, "self.backend.restore(",
         "the same control must give the window its size back, or maximise is a one-way door")
 
-require(start_page_source, 'SUBTITLE = "A little more room to explore."',
-        "the start page must keep the phone's own words from activity_start_page.xml")
+require(start_page_source, 'SUBTITLE = "Your desktop browser"',
+        "the start page must identify the desktop experience")
 require(start_page_source, "chrome.css_variables()",
-        "the start page must take its colours from the one table the bar uses, so the two cannot "
-        "drift into different Phormis")
-require(start_page_source, "NOT_HERE_YET",
-        "what the phone's start page has and this one does not must be named on the page, not "
-        "drawn as a button that fails when it is clicked")
+        "the start page must share the desktop toolbar palette")
 forbid_code(start_page_source, "pywebview.api",
             "the start page must not call the bridge: it sits in a window that will later hold "
             "somebody else's website")
@@ -972,7 +968,7 @@ for method in ("load_html", "minimize", "maximize", "restore"):
 require(chrome_source, 'id="window-controls"',
         "the bar must carry the window controls where a Windows user looks for them")
 for control, call in (("minimize", "window_minimize"), ("maximize", "window_maximize"),
-                      ("home", "home_page"), ("keep", "save_quick_access")):
+                      ("home", "home_page"), ("keep", "save_current_page")):
     require(chrome_source, f'id="{control}"', f"the bar must draw a {control} control")
     require(chrome_source, f"call('{call}')", f"the {control} control must reach {call}")
 

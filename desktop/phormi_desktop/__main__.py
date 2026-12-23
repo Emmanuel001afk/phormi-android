@@ -149,6 +149,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     session = dataclasses.replace(backend.session, renderer=renderer)
     backend.session = session
 
+    # An override is useful for capability reports and refusal smoke checks, but it must never
+    # manufacture isolation on a live renderer that cannot provide it. Close-and-delete does
+    # not start a renderer and remains independently guarded by the deletion policy.
+    if override and not session.close_and_delete and not session_module.start_refusal(session):
+        from . import platform as platform_policy
+        actual = platform_policy.capabilities(backend.renderer())
+        claimed = session.capabilities
+        if ((claimed.profile_folders and not actual.profile_folders)
+                or (claimed.private_sessions and not actual.private_sessions)):
+            _say("Phormi could not verify the requested renderer's isolation. "
+                 "Nothing was erased and normal browsing is unchanged.", False)
+            return 1
+
     app = browser.Browser(backend, session)
     started = app.start()
     _say(started.message, started.ok)

@@ -1,6 +1,6 @@
 # Phormi for desktop
 
-The desktop replica of the Android browser, rendering through the operating system's own webview —
+The Windows desktop browser, rendering through the operating system's own webview —
 **WebView2** on Windows, WebKitGTK on Linux, WKWebView on macOS — reached through **pywebview**,
 which asks the platform for a webview instead of shipping one. That is the same arrangement the
 phone has with Android WebView, and it is the reason this build is small: no browser engine is
@@ -34,19 +34,17 @@ drawn as a control that might.
 
 ## Layout
 
-The OS webview gives one view per window and no way to draw a tab strip around somebody else's
-page, so the browser is two windows:
+On Windows with WebView2, the two-row desktop toolbar and tab views are hosted in one resizable
+WinForms shell with native window controls. The toolbar itself is trusted HTML, not native WinForms
+buttons. They move, resize, minimize and close together. Browser tools have a categorized sidebar
+(or horizontal navigation on narrow windows), while Windows manages the outer frame. The previous build used separate top-level
+windows for the toolbar and each page, which explains why they appeared separated. Other
+pywebview renderers still use that older layout. Each website remains a distinct WebView2 view
+without access to the privileged toolbar bridge; the bridge exposes only an explicit API.
 
-| Window | What it is | Height |
-| --- | --- | --- |
-| the chrome bar | Phormi's own HTML — tab strip, address field, environments drop-down | 56 px, 476 px while the drop-down is open |
-| the page | the website, in the OS webview | everything below the bar |
-
-The chrome bar is itself a page in the same webview (`phormi_desktop/chrome.py`), which is the
-point: the phone draws its chrome as views around an Android WebView, the desktop draws its chrome
-as HTML around WebView2, and neither carries an engine. It talks to Python over pywebview's
-bridge, so every button lands on a `Browser` method and every answer is the same `{ok, message}`
-shape — a refusal is displayed exactly as it was worded.
+The Windows adapter pins pywebview 6.2.1 and defers WebView2 controller initialization until the
+native parent is ready. It contains an adaptation of pywebview's BSD-licensed initialization;
+its full license is in `third_party/pywebview-LICENSE.txt` and is bundled with the executable.
 
 ## The package
 
@@ -55,7 +53,13 @@ shape — a refusal is displayed exactly as it was worded.
 | `policy.py` | The rules shared with the Android app: environment names, which environment a new tab belongs to, what a delete costs and how it is worded, the private-directory guard, the search table, the omnibox heuristic. Pure stdlib. |
 | `platform.py` | Which webview the OS handed us, and what it may be asked to do — with the pywebview source lines each capability is read from. |
 | `storage.py` | Where a profile's website data lives, and what may be deleted. |
-| `persistence.py` | The profile's own tab list, inside the profile directory. |
+| `persistence.py`, `tab_groups.py` | Per-profile tabs, named groups, colours, notes and membership; private sessions never persist them. |
+| `history.py`, `downloads.py` | Per-environment history and download records; private sessions never write them. |
+| `library.py`, `page_tools.py` | Per-environment collections, saved scroll positions and page outlines; private libraries are memory-only. |
+| `capsules.py`, `accounts.py`, `mail_lab.py` | Portable tab snapshots, account-provider shortcuts, and explicit session-only disposable mail. |
+| `ask.py`, `news.py`, `suggestions.py`, `reader.py`, `translation.py` | Explicit provider chat, on-demand feeds, privacy-aware autocomplete, local text extraction and consented third-party translation. |
+| `private_lock.py` | Cross-process leases preventing concurrent Ghost or named-environment processes from deleting a live profile. |
+| `windows_shell.py`, `windows_webview.py` | The Windows-only shell and pinned, attributed WebView2 initialization adapter. |
 | `settings.py` | The choices that belong to the user rather than to one profile: the search engine and the standing new-tab environment. |
 | `session.py` | What this process is, the command line that starts another profile's process, and whether this process may start at all. |
 | `browser.py` | Tabs, navigation, environments, Ghost — written against an injectable `Backend`, so it is testable with no display. |
@@ -64,7 +68,8 @@ shape — a refusal is displayed exactly as it was worded.
 | `notify.py` | How a sentence reaches the user when a windowed `.exe` has no console — and how it knows when nobody is there to read one. |
 | `backend_pywebview.py` | The only module that imports `webview`. |
 | `launcher.py` | The entry point **of the `.exe` only**. A packager runs the script it is given with no parent package, so the package's own `__main__.py` cannot be that script: its relative imports would fail inside the bundle while working everywhere else. This imports the package by name and catches a failure to import it at all. |
-| `start_page.py` | The page a new tab opens onto: the phone's `activity_start_page.xml` as local markup — logo, "Phormi", "A little more room to explore.", Quick Access. Loaded as HTML, never fetched, and given no bridge, because a window that will later hold somebody else's website must not be able to reach Python from it. |
+| `start_page.py` | The desktop new-tab page and local home search. Loaded as HTML, never fetched, and given no bridge, because the page window later holds websites. |
+| `windows_vpn.py` | Reads Windows VPN profiles and opens Windows-managed VPN controls; never stores VPN passwords. |
 | `__main__.py` | The entry point of `python -m phormi_desktop`: resolve the webview, decide whether the process may start, create windows, run, then forget a private directory. |
 
 Everything that decides anything is importable without a display, which is why the suite runs on a
@@ -115,7 +120,7 @@ python3 -m phormi_desktop --environment Work https://example.com
 python3 -m phormi_desktop --ghost                 # a private window, in its own process
 python3 -m phormi_desktop --capabilities          # what this system's webview can do
 python3 -m phormi_desktop --renderer wkwebview --ghost   # refuse, in WKWebView's words
-python3 -m unittest discover -s tests -t .        # 148 checks, no display needed
+python3 -m unittest discover -s tests -t .        # no display needed
 ```
 
 Profiles live under `%APPDATA%\Phormi\profiles\<Name>` on Windows,
@@ -150,14 +155,12 @@ line is not a decision.
 CI: `.github/workflows/desktop-exe.yml` runs the rules and the audit on Ubuntu, then builds,
 smokes and publishes the binary on `windows-latest`.
 
-### What CI cannot prove
+### What CI can and cannot prove
 
-No job here opens a real window: the Windows runner has no interactive desktop, and a GUI launch
-that hangs is worse than a check that is missing. So the packaged binary is verified by behaviour
-that needs no display, and the windowed path (geometry, showing and hiding page windows, the bridge
-to the chrome page) is verified against a recording backend in `desktop/tests/fake_backend.py`
-rather than against a live webview. Running the `.exe` on a real machine is still the last step,
-and it is a step a human has to take.
+Windows CI exercises the source WinForms/WebView2 shell, website/toolbar bridge isolation,
+private lifecycle and selected browser interactions. The frozen executable is smoke-tested
+without a display. These automated checks are not an interactive visual review of the frozen GUI,
+a live VPN test, or proof that every website and provider works.
 
 ## Installing it on Windows
 
@@ -195,24 +198,68 @@ statement about the program.
 
 ## What is not here, and which kind of "not" each one is
 
-Stated plainly, because a replica that quietly omits half the phone is worse than one that says
-what it omits — and because "we did not write it" and "this platform cannot do it" are different
-sentences that a reader is entitled to tell apart. Nothing in the first list was dropped because it
-might not work on a desktop. Every one of them is buildable on WebView2; they are simply unwritten.
+The Windows interface is designed for desktop use rather than copying the Android interface.
+The lists below distinguish implemented features from platform limitations and unfinished work.
 
-**Not written yet.** Possible, absent, and the start page names them rather than drawing buttons
-that fail when clicked: tab groups, the tab overview grid, history, bookmarks ("Saved pages"),
-downloads ("Files"), the AI assistant ("Ask"), News, find-in-page, search suggestions, per-site
-desktop-mode toggle, reader mode, translate, PDF page-position restore, a window menu, and
-keyboard-driven tab reordering. Quick Access *is* here, but it fills from pages you star rather than
-from history, because there is no history yet.
+**Available on Windows.** Windows VPN profile controls; system, light and dark app appearance; home search; back/forward/reload; tab groups with colour, task note,
+membership, ordering and session restoration; a thumbnail tab overview; per-environment history;
+saved pages; side-by-side split browsing; find in page; print requests and Windows clipboard link copying; per-site desktop/mobile user-agent requests; and WebView2 downloads with
+progress, pause/resume, cancellation, opening, folder access and removal from the list. Downloads still use a native Save As dialog; removing a record does not delete its file.
+Private download records stay in memory, but files the user downloads remain on disk.
+Completed downloads can be previewed in the tools panel: UTF-8 text/code (first 256 KB),
+common images (up to 4 MB), and small audio/video files (up to 8 MB, codec support depends on
+WebView2). ZIP files up to 50 MB can be listed, and small text members read without extracting
+files; entry count and compression limits apply. Unsupported formats, including PDF, can be opened
+in another application. Text and archive names are displayed as text, not run as markup.
+Collections and saved page positions are per environment; Ghost keeps its own memory-only library.
+The page outline extracts headings locally. Capsule export creates an Android-compatible version-1
+file containing open web addresses, titles and an optional note; import validates it and opens tabs
+in the current environment without closing existing tabs. URLs and notes may contain private data,
+and exporting from Ghost explicitly saves them outside its private session. Print requests use the page's WebView2 print dialog; the printer or PDF save is controlled by Windows and has not been interactively verified in CI. Saved positions are scroll coordinates, not semantic
+object anchors, and can move when a page's layout changes; open the saved page before jumping.
 
-**Cannot be done, and what happens instead.** Two profiles in one process: pywebview writes
-`private_mode` and `storage_path` into module state once per process, so one window is one profile —
-which is the phone's own rule, not a loss. Multi-monitor geometry: the bar takes the primary screen.
-A private session on WKWebView, MSHTML, Qt or CEF: refused in a sentence rather than approximated,
-because on those a "private" window would clear or share the data your normal browsing uses. On
-Windows with WebView2 a private window works properly, so this costs a Windows user nothing.
+The address bar suggests saved pages and history. Online suggestions are **off by default**, use
+only supported selected search providers, and are never sent in Ghost windows. The reader is a
+local text-extraction view, not a full article-layout engine; the original page remains loaded.
+News fetches BBC feeds only when requested. Ask is a basic chat with a user-configured
+OpenAI-compatible HTTPS endpoint: the key and conversation are session-only, and page text is sent
+only when explicitly selected. It does not perform autonomous browser actions or discover models.
+Translation, after confirmation, sends the current page address (including query parameters) to
+Google Translate in a new tab; it can only work for pages accessible to that service.
+
+The tab overview captures visible WebView2 tabs in memory only, keeping at most 24 previews.
+An unvisited or uncapturable tab shows a title placeholder. Windows defaults to desktop requests;
+choosing mobile for a host changes the user agent, but does not emulate phone dimensions, touch,
+or mobile client hints. Download pause/resume applies to live
+WebView2 operations; a download cannot be resumed after the browser process exits.
+
+To use split browsing, open two tabs in the same window, open **Tools → Tabs**, and choose
+**Split with this** on the other tab. Both pages remain live; the selected tab is on the left and
+is controlled by the shared address bar and toolbar. Select a tab in the tab strip to change which
+page the toolbar controls. **End split** leaves both tabs open. Split layout is temporary and is
+not restored on restart. The two pages use the same environment/profile; split does not combine
+separate environments or provide isolation between the pages beyond ordinary browser behavior.
+
+**Still incomplete.** This is not an exact APK replica. PDF page-position restoration and full
+mobile-device emulation are not implemented. Groups do not yet provide all Android group filters
+and gesture interactions. Quick Access uses
+pages the user saves, rather than ranking browsing history. Android's custom keyboard, mobile
+fullscreen rotation and embedded Android VPN service do not run in this Windows build. The APK's
+browser-task AI automation, browser/site lock and the remaining Security Center controls, the APK's full media/ZIP/code viewers and built-in PDF viewer, keyboard/sticker
+tools, and several mobile settings have not been ported. Download previews are a limited desktop
+alternative, not full-featured viewers. The Windows collections, page outline, and approximate saved
+scroll positions are desktop alternatives, not full ports of the APK's Capsule, Navigation Lens or
+semantic Object Anchors. Capsule files can be imported and exported, but Android's in-app capsule
+storage and management are not fully replicated. Third-party service availability and
+live provider compatibility are not established by the offline or mocked integration tests.
+
+**Platform and profile limits.** This pywebview adapter uses one profile per process. Named
+environments and Ghost therefore open separately; Windows itself does not impose that restriction.
+Only one Ghost process per Phormi data directory and one process per named environment are
+allowed at a time. OS file locks prevent another Phormi process from deleting a live profile;
+close a named environment before requesting deletion. Private sessions on WKWebView,
+MSHTML, Qt or CEF are refused rather than sharing or clearing normal browsing data. Windows
+WebView2 private behavior is checked separately from the ordinary browser tests.
 
 **Needs something this repository does not have.** Code signing. There *is* an installer —
 `PhormiDesktop-Setup.exe`, above — and it installs per-user, appears in the Start Menu and in
@@ -220,11 +267,47 @@ Windows' installed applications, and uninstalls without touching your data. What
 signed: SmartScreen warns on any unsigned `.exe` from the internet, and signing needs a certificate
 this repository does not have. The published files are the installer, the `.exe` and a zip.
 
-**Not a defect, a difference.** The start page has no search box of its own. The phone needs one
-because the phone has no permanent address bar; the desktop bar is always on screen above the page.
-A second box here could only be a plain HTML form, which would send a typed `example.com` to a
-search engine instead of through `policy.resolve_navigation` — and that rule is the reason the two
-platforms answer the same question the same way. So the page says where the address bar is.
+**Website scripts.** The Security panel can enable or disable document JavaScript on Windows
+WebView2, per environment. Changes take effect on each tab's next navigation, so reload every open
+page; scripts already running can continue until then. New tabs use the chosen setting before their
+first navigation. Disabling scripts can break sites and the local home-page search; the toolbar
+remains available. Phormi's own page tools may still inject scripts, and this control does not block
+cookies, clear site data, or lock the browser. Ghost changes are memory-only. This is one Security
+Center control, not a full port of Android's Security Center.
+
+**Reminders.** Tools → Reminders saves local review-only reminders per browsing environment;
+Ghost reminders are memory-only. A badge appears when a reminder is due while Phormi is open, and
+an overdue reminder appears when the environment is reopened. Phormi does not run instructions
+automatically. Unlike Android reminders, there are no Windows notifications or alerts while the
+application is closed. Reminder text may be sensitive and normal-environment reminders are stored
+on disk; they are not synchronized.
+
+**Website accounts.** The account hub opens fixed provider pages in the current environment or in
+the Windows default browser. It records only recently opened provider names and timestamps, not
+credentials or sign-in status; Ghost keeps this list in memory. External-browser sessions do not
+transfer into Phormi, and some providers block embedded sign-in.
+
+**Disposable email.** Mail.tm and Mail.gw can create a session-only mailbox, fetch up to five
+plain-text messages, and request deletion. This is an explicitly user-initiated third-party service:
+the provider can read messages and may change or stop its API. Passwords and tokens are kept in
+memory, not saved. Closing Phormi forgets access but does not guarantee remote deletion; self-hosted
+servers and durable mailbox recovery are not implemented. Automated checks use a simulated provider,
+not a live mailbox.
+
+**Windows VPN.** The VPN button lists profiles reported by Windows and offers connect/disconnect
+through Windows' own RAS dialog, plus a shortcut to Windows VPN settings for adding and editing
+profiles. Profile credentials and routing remain under Windows' control. Windows must have a
+compatible VPN profile configured; this does not import Android/OpenVPN profiles, provide a VPN
+server, implement a kill switch, or guarantee leak protection. Refresh shows Windows-reported
+status; opening a dialog alone does not confirm a connection. Shared profiles are listed where
+Windows permits access; ambiguous names are managed via Settings. Automated tests do not establish
+compatibility with every provider or prove a live VPN connection.
+
+**Home search.** The local new-tab page has an address/search field. It uses an
+unprivileged JavaScript port of the same navigation heuristic and provider table as the toolbar;
+its decisions are checked against the Python policy and Android-derived vectors. The home page
+and websites still have no access to the toolbar's privileged Python bridge. Selecting a different
+search engine refreshes open home pages.
 
 ## `desktop/windows` — the C# prototype
 

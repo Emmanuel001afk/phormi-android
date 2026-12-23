@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from . import tab_groups
+
 SESSION_FILE_NAME = "phormi-session.json"
 
 
@@ -31,6 +33,7 @@ SESSION_FILE_NAME = "phormi-session.json"
 class StoredTab:
     url: str
     title: str = ""
+    group_id: Optional[str] = None
 
 
 @dataclass
@@ -39,6 +42,7 @@ class SessionRecord:
 
     tabs: list[StoredTab] = field(default_factory=list)
     active: int = 0
+    groups: list[tab_groups.Group] = field(default_factory=list)
 
     def tab_count(self) -> int:
         return len(self.tabs)
@@ -65,13 +69,20 @@ def read(profile_folder: Optional[str]) -> SessionRecord:
         return SessionRecord()
     if not isinstance(raw, dict):
         return SessionRecord()
-    tabs = [
-        StoredTab(url=str(item.get("url", "")), title=str(item.get("title", "")))
-        for item in raw.get("tabs", [])
-        if isinstance(item, dict)
-    ]
+    groups = tab_groups.parse_groups(raw.get("groups"))
+    ids = {group.id for group in groups}
+    raw_tabs = raw.get("tabs", [])
+    if not isinstance(raw_tabs, list):
+        raw_tabs = []
+    tabs = []
+    for item in raw_tabs:
+        if not isinstance(item, dict):
+            continue
+        group_id = item.get("group_id")
+        tabs.append(StoredTab(url=str(item.get("url", "")), title=str(item.get("title", "")),
+                              group_id=group_id if isinstance(group_id, str) and group_id in ids else None))
     active = raw.get("active", 0)
-    return SessionRecord(tabs=tabs, active=active if isinstance(active, int) else 0)
+    return SessionRecord(tabs=tabs, active=active if isinstance(active, int) else 0, groups=groups)
 
 
 def write(profile_folder: Optional[str], record: SessionRecord) -> bool:
@@ -82,8 +93,9 @@ def write(profile_folder: Optional[str], record: SessionRecord) -> bool:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
-            "tabs": [{"url": tab.url, "title": tab.title} for tab in record.tabs],
+            "tabs": [{"url": tab.url, "title": tab.title, "group_id": tab.group_id} for tab in record.tabs],
             "active": record.active,
+            "groups": tab_groups.serialize_groups(record.groups),
         }
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         return True

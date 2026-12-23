@@ -24,6 +24,11 @@ import android.widget.Toast
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.WebViewOutcomeReceiver
+import androidx.webkit.WebViewStartUpConfig
+import androidx.webkit.WebViewStartUpResult
+import androidx.webkit.WebViewStartupException
+import java.util.concurrent.Executors
 
 /**
  * Separate private-browsing task with session-only tabs.
@@ -57,18 +62,11 @@ class GhostActivity : Activity() {
     private lateinit var selectAllButton: TextView
     private lateinit var closeSelectedButton: TextView
     private var ghostProfileName: String? = null
+    private var pendingRestore: Bundle? = null
+    private var startupComplete = false
 
-    /**
-     * How this session is kept apart from normal browsing, and therefore how it is forgotten.
-     *
-     * [PhormiGhostPolicy.ISOLATION_PROFILE] where WebView supports multi-profile: a named
-     * private profile inside this process's own data directory, deleted on exit. Otherwise
-     * [PhormiGhostPolicy.ISOLATION_DATA_DIRECTORY]: the data directory this process already
-     * runs in is itself the private part - it is not shared with the browser - so the session
-     * uses its default profile and the directory is erased instead. Multi-profile is a
-     * property of the installed WebView rather than of the device, and requiring it turned
-     * Ghost mode off on devices that could have had a perfectly private one.
-     */
+    // Only named private profiles are currently allowed. See finishStartup's fail-closed
+    // fallback: a running Chromium provider must not have its data directory deleted.
     private var isolation: String = PhormiGhostPolicy.ISOLATION_PROFILE
     private val pendingHttpWarnings = mutableSetOf<String>()
 
@@ -131,31 +129,78 @@ class GhostActivity : Activity() {
             refuse(unavailable)
             return
         }
+        // Draw a cancellable surface before touching WebView. Native/provider initialization
+        // is asynchronous where supported rather than blocking Activity.onCreate.
+        pendingRestore = savedInstanceState?.takeUnless { it.getBoolean(KEY_STARTUP_FRESH, false) }?.let(::Bundle)
+        showStartup()
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        val activity = java.lang.ref.WeakReference(this)
+        val config = WebViewStartUpConfig.Builder(startupExecutor).build()
+        runCatching {
+            WebViewCompat.startUpWebView(applicationContext, config,
+                object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
+                    override fun onResult(result: WebViewStartUpResult) {
+                        val owner = activity.get() ?: return
+                        if (owner.isFinishing || owner.isDestroyed) return
+                        android.util.Log.i("PhormiGhostStartup", "WebView startup completed in ${android.os.SystemClock.elapsedRealtime() - startedAt} ms")
+                        owner.finishStartup()
+                    }
+                    override fun onError(error: WebViewStartupException) {
+                        val owner = activity.get() ?: return
+                        if (!owner.isFinishing && !owner.isDestroyed) owner.refuse(
+                            "Ghost mode could not start the system WebView. Update Android System WebView and try again. Normal browsing data was not changed.")
+                    }
+                })
+        }.onFailure {
+            refuse("Ghost mode could not start the system WebView. Update Android System WebView and try again. Normal browsing data was not changed.")
+        }
+    }
+
+    private fun showStartup() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(dp(24), dp(24), dp(24), dp(24)); setBackgroundColor(windowBgColor)
+        }
+        root.addView(android.widget.ProgressBar(this), LinearLayout.LayoutParams(dp(48), dp(48)))
+        root.addView(TextView(this).apply {
+            text = "Opening Ghost mode…"; textSize = 18f; gravity = Gravity.CENTER
+            setTextColor(textColor); setPadding(0, dp(16), 0, dp(8))
+        }, LinearLayout.LayoutParams(-1, -2))
+        root.addView(TextView(this).apply {
+            text = "Setting up the private browser. This may take a moment on first use."
+            textSize = 13f; gravity = Gravity.CENTER; setTextColor(mutedTextColor)
+        }, LinearLayout.LayoutParams(-1, -2))
+        root.addView(android.widget.Button(this).apply {
+            text = "Cancel"; isAllCaps = false; setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(16) })
+        setContentView(root)
+    }
+
+    private fun finishStartup() {
+        if (isFinishing || isDestroyed || startupComplete) return
+        val savedInstanceState = pendingRestore
         isolation = PhormiGhostPolicy.isolation(
             WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
         )
         val savedProfile = savedInstanceState?.getString(KEY_PROFILE)?.takeIf { it.isNotBlank() }
         if (isolation == PhormiGhostPolicy.ISOLATION_PROFILE) {
-            runCatching {
-                // A Ghost profile is session-only, so one still on disk belongs to a session that
-                // ended - including one the system killed before it could clean up after itself.
+            val staleCleaned = runCatching {
+                // Profiles that remain after a crash need a further cleanup attempt. A fresh
+                // random profile still prevents a new session inheriting their data.
                 PhormiGhostPolicy.staleProfiles(ProfileStore.getInstance().getAllProfileNames(), savedProfile)
-                    .forEach { ProfileStore.getInstance().deleteProfile(it) }
+                    .map { ProfileStore.getInstance().deleteProfile(it) }.all { it }
+            }.getOrDefault(false)
+            if (!staleCleaned) {
+                Toast.makeText(this, "Some previous Ghost data could not be removed.", Toast.LENGTH_LONG).show()
             }
             ghostProfileName = savedProfile
                 ?: PhormiGhostPolicy.newProfileName(java.util.UUID.randomUUID().toString())
-            runCatching { ProfileStore.getInstance().getOrCreateProfile(ghostProfileName!!) }
-        } else if (savedInstanceState == null && !forgetPrivateStorage()) {
-            // A session that is continuing keeps its storage: erasing it mid-session would log
-            // the user out of the private window they are still in, and in this mode there is
-            // no profile name in the saved state to tell a continuation from a fresh start. A
-            // fresh session may not inherit what an earlier one left, because that is the one
-            // promise the label makes.
-            refuse(
-                "Ghost mode could not erase the private storage an earlier session left " +
-                    "behind, so it cannot promise this one starts clean. Nothing was erased " +
-                    "and normal browsing is unchanged."
-            )
+        } else {
+            // The previous fallback targeted app_webview/ghost, but Chromium actually uses
+            // app_webview_ghost. Deleting that real directory after provider startup is unsafe:
+            // it is locked and may contain live files. Refuse rather than reuse old private data.
+            refuse("Ghost mode requires a WebView version with private profile support. " +
+                "Update Android System WebView and try again. Normal browsing is unchanged.")
             return
         }
         buildUi()
@@ -169,6 +214,8 @@ class GhostActivity : Activity() {
             savedUrls.forEach { createTab(it.ifBlank { BLANK }) }
             tabs.getOrNull(savedActive.coerceIn(0, tabs.lastIndex))?.let { switchTo(it.id) }
         }
+        startupComplete = true
+        pendingRestore = null
     }
 
     /** Say why Ghost will not open, and open nothing. */
@@ -176,36 +223,6 @@ class GhostActivity : Activity() {
         android.app.AlertDialog.Builder(this).setTitle("Ghost mode unavailable")
             .setMessage(reason)
             .setPositiveButton("Close") { _, _ -> finish() }.setOnCancelListener { finish() }.show()
-    }
-
-    /**
-     * Erase the private data directory: the whole of this session's storage when there is no
-     * profile inside it to delete.
-     *
-     * Only the directory the policy names for this process's own suffix is touched, and only
-     * when the suffix was really set and the directory is really there. The default profile's
-     * cookies, storage and geolocation grants live in a different directory and are not this
-     * screen's to erase - that was the old fallback, and it destroyed the user's normal session
-     * to clean up a private one.
-     *
-     * @return true when nothing private is left on disk, including when there never was any.
-     */
-    private fun forgetPrivateStorage(): Boolean {
-        if (android.os.Build.VERSION.SDK_INT < PhormiGhostPolicy.MIN_SDK_FOR_ISOLATION) return false
-        // The suffix is write-only in the public API - WebView has a setter and no getter - so
-        // the name comes from the policy this process read when it set the suffix, and the proof
-        // that it was really set comes from the process that set it. Without both, the path would
-        // be a guess, and a guess is not a licence to delete a directory tree.
-        if (!PhormiRepairApplication.ghostStorageReady) return false
-        val path = PhormiGhostPolicy.privateDataDirectory(
-            applicationInfo.dataDir,
-            PhormiGhostPolicy.DATA_SUFFIX
-        ) ?: return false
-        val directory = java.io.File(path)
-        if (!directory.exists()) return true
-        if (!directory.isDirectory) return false
-        directory.deleteRecursively()
-        return !directory.exists()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -786,6 +803,12 @@ class GhostActivity : Activity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        if (!startupComplete) {
+            if (pendingRestore == null) outState.putBoolean(KEY_STARTUP_FRESH, true)
+            else pendingRestore?.let(outState::putAll)
+            super.onSaveInstanceState(outState)
+            return
+        }
         outState.putStringArrayList(KEY_URLS, ArrayList(tabs.map { it.address.ifBlank { BLANK } }))
         outState.putInt(KEY_ACTIVE, tabs.indexOfFirst { it.id == activeId }.coerceAtLeast(0))
         outState.putBoolean(KEY_SELECTION, selectionMode)
@@ -825,20 +848,16 @@ class GhostActivity : Activity() {
      * Forget this session's private storage, which is the whole of what it wrote.
      *
      * There is nothing to forget when Ghost never opened. A session that had a profile deletes
-     * it; one that did not erases the private data directory it was using, and says so if that
-     * fails rather than leaving the user to assume a private window cleaned up after itself.
+     * it. Without profile support Ghost refuses to start, rather than deleting live WebView
+     * files or inheriting an earlier session's private storage.
      */
     private fun forgetSession() {
         val name = ghostProfileName
         ghostProfileName = null
-        if (name != null) runCatching { ProfileStore.getInstance().deleteProfile(name) }
-        if (isolation == PhormiGhostPolicy.ISOLATION_DATA_DIRECTORY && !forgetPrivateStorage()) {
-            Toast.makeText(
-                applicationContext,
-                "Ghost mode could not erase its private storage. The next Ghost session erases " +
-                    "it before it opens.",
-                Toast.LENGTH_LONG
-            ).show()
+        if (name != null && !runCatching { ProfileStore.getInstance().deleteProfile(name) }.getOrDefault(false)) {
+            Toast.makeText(applicationContext,
+                "Ghost data could not be removed yet. Phormi will retry next time Ghost opens.",
+                Toast.LENGTH_LONG).show()
         }
     }
 
@@ -870,6 +889,10 @@ class GhostActivity : Activity() {
     }
 
     private companion object {
+        val startupExecutor = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "phormi-ghost-webview-startup").apply { isDaemon = true }
+        }
+        const val KEY_STARTUP_FRESH = "ghost_startup_fresh"
         const val KEY_PROFILE = "ghost_profile"
         const val KEY_URLS = "ghost_urls"
         const val KEY_ACTIVE = "ghost_active"

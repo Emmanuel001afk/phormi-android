@@ -33,6 +33,7 @@ internal class PhormiBlobDownload(
     private var file: File? = null
     private var output: OutputStream? = null
     private var name = ""
+    private var suggestedFileName = ""
     private var mime = "application/octet-stream"
     private var expected = -1L
     private var written = 0L
@@ -124,6 +125,7 @@ internal class PhormiBlobDownload(
                 suggestedMime?.takeUnless { it.isBlank() || it == "application/octet-stream" } ?: blobMime,
                 null, null, null)
             name = info.fileName
+            suggestedFileName = info.suggestedFileName
             mime = info.mimeType
             expected = size
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -182,7 +184,7 @@ internal class PhormiBlobDownload(
                 android.media.MediaScannerConnection.scanFile(context, arrayOf(file!!.absolutePath), arrayOf(mime), null)
             }
             PhormiDownloadEngine.recordExternalCompleted(context, url, name, mime,
-                PhormiDownloadSupport.category(name, mime), saved.toString(), written)
+                PhormiDownloadSupport.category(name, mime), saved.toString(), written, suggestedFileName)
             ended = true
             complete(null)
             true
