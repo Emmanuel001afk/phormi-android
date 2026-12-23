@@ -103,6 +103,7 @@ class PyWebViewBackend:
         self._site_mode_resolver: Optional[Callable[[str], str]] = None
         self._download_operations: dict[str, tuple] = {}
         self._download_picker = None  # integration injection; production always uses native Save As
+        self._website_script_enabled = True
 
     # --- import ---------------------------------------------------------------------
     @property
@@ -120,6 +121,41 @@ class PyWebViewBackend:
         return self._webview
 
     # --- backend protocol ------------------------------------------------------------
+    def script_control_available(self) -> bool:
+        return self._shell is not None
+
+    def set_website_script_enabled(self, enabled: bool) -> bool:
+        if not self._shell or type(enabled) is not bool:
+            return False
+        if self._shell.form is None:
+            self._website_script_enabled = enabled
+            return True
+        with self._lock:
+            pages = [managed for managed in self._managed.values() if managed is not self._control]
+        def apply() -> None:
+            applied = []
+            try:
+                for managed in pages:
+                    native = managed.window.native
+                    if native is None or native.IsDisposed or native.webview.CoreWebView2 is None:
+                        continue  # on_webview_ready applies the policy before its first navigation
+                    settings = native.webview.CoreWebView2.Settings
+                    applied.append((settings, bool(settings.IsScriptEnabled)))
+                    settings.IsScriptEnabled = enabled
+                self._website_script_enabled = enabled
+            except Exception:
+                for settings, old in reversed(applied):
+                    try:
+                        settings.IsScriptEnabled = old
+                    except Exception:
+                        pass
+                raise
+        try:
+            self._shell._invoke(apply)
+            return True
+        except Exception:
+            return False
+
     def set_site_mode_resolver(self, resolver: Callable[[str], str]) -> None:
         self._site_mode_resolver = resolver
 
@@ -278,6 +314,8 @@ class PyWebViewBackend:
         managed = _Managed(window)
         # This private attribute is not exposed through the page's js_api.
         window._phormi_open_request = lambda url: self._dispatch_open_request(managed, url)
+        if js_api is None:
+            window._phormi_script_policy = lambda core: setattr(core.Settings, 'IsScriptEnabled', self._website_script_enabled)
         window._phormi_download_starting = lambda engine, sender, args, upstream: self._download_start(managed, engine, sender, args, upstream)
         window._phormi_navigation_starting = lambda engine, args: self._apply_site_mode(managed, engine, args)
         window._phormi_request_header = lambda engine, args: self._apply_request_user_agent(managed, engine, args)

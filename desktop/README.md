@@ -245,7 +245,7 @@ mobile-device emulation are not implemented. Groups do not yet provide all Andro
 and gesture interactions. Quick Access uses
 pages the user saves, rather than ranking browsing history. Android's custom keyboard, mobile
 fullscreen rotation and embedded Android VPN service do not run in this Windows build. The APK's
-browser-task AI automation, browser/site lock and Security Center controls, the APK's full media/ZIP/code viewers and built-in PDF viewer, keyboard/sticker
+browser-task AI automation, browser/site lock and the remaining Security Center controls, the APK's full media/ZIP/code viewers and built-in PDF viewer, keyboard/sticker
 tools, and several mobile settings have not been ported. Download previews are a limited desktop
 alternative, not full-featured viewers. The Windows collections, page outline, and approximate saved
 scroll positions are desktop alternatives, not full ports of the APK's Capsule, Navigation Lens or
@@ -266,6 +266,14 @@ WebView2 private behavior is checked separately from the ordinary browser tests.
 Windows' installed applications, and uninstalls without touching your data. What it cannot be is
 signed: SmartScreen warns on any unsigned `.exe` from the internet, and signing needs a certificate
 this repository does not have. The published files are the installer, the `.exe` and a zip.
+
+**Website scripts.** The Security panel can enable or disable document JavaScript on Windows
+WebView2, per environment. Changes take effect on each tab's next navigation, so reload every open
+page; scripts already running can continue until then. New tabs use the chosen setting before their
+first navigation. Disabling scripts can break sites and the local home-page search; the toolbar
+remains available. Phormi's own page tools may still inject scripts, and this control does not block
+cookies, clear site data, or lock the browser. Ghost changes are memory-only. This is one Security
+Center control, not a full port of Android's Security Center.
 
 **Reminders.** Tools → Reminders saves local review-only reminders per browsing environment;
 Ghost reminders are memory-only. A badge appears when a reminder is due while Phormi is open, and

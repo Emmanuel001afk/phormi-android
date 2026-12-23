@@ -16,6 +16,7 @@ class ChromeBridge:
     def __init__(self, browser: Browser) -> None:
         self._browser = browser
 
+    def set_website_scripts(self, enabled: bool): return self._browser.set_website_scripts(enabled)
     def reminder_create(self, text: str, due: float): return self._browser.reminder_create(text, due)
     def reminder_remove(self, item_id: str): return self._browser.reminder_remove(item_id)
     def mailbox_create(self, provider_id: str): return self._browser.mailbox_create(provider_id)

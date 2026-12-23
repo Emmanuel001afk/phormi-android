@@ -1101,7 +1101,7 @@ function renderPanel() {
   var sections = [
     ['tabs', 'Tabs & groups'], ['downloads', 'Downloads'], ['tools', 'Page tools'],
     ['ask', 'Ask Phormi'], ['reminders', 'Reminders'], ['news', 'News'], ['environments', 'Environments'],
-    ['saved', 'Saved & history'], ['accounts', 'Accounts'], ['mail', 'Disposable email'], ['settings', 'Settings']
+    ['saved', 'Saved & history'], ['accounts', 'Accounts'], ['mail', 'Disposable email'], ['security', 'Security'], ['settings', 'Settings']
   ];
   sections.forEach(function (entry) {
     var item = button(entry[1], function () { panelSection = entry[0]; renderPanel(); });
@@ -1205,6 +1205,22 @@ function renderPanel() {
     panel.appendChild(environmentRow(name));
   });
 
+  panel = section('security');
+  panel.appendChild(text('h2', 'Security & privacy'));
+  panel.appendChild(text('p', 'Website JavaScript controls document scripts in this environment. Changes apply on the next navigation: reload each open tab. Scripts already running on an existing page may continue until it reloads.', 'lede'));
+  panel.appendChild(text('p', 'Disabling JavaScript can break websites and the home-page search. Use the address bar instead. Phormi page tools can still inject their own scripts. This setting does not block cookies, clear site data, or lock the browser.', 'lede'));
+  if (state.scriptPolicyError) { panel.appendChild(text('p', state.scriptPolicyError, 'notice')); }
+  if (!state.scriptControlAvailable) {
+    panel.appendChild(text('p', 'This control requires the Windows WebView2 shell.', 'notice'));
+  } else {
+    panel.appendChild(text('p', 'Website JavaScript is ' + (state.websiteScripts ? 'enabled.' : 'disabled for future navigations.')
+      + (state.ghost ? ' This private-window choice is not saved.' : ' This choice is saved for this environment.'), 'lede'));
+    var scripts = button(state.websiteScripts ? 'Disable website JavaScript' : 'Enable website JavaScript', function () {
+      call('set_website_scripts', !state.websiteScripts);
+    });
+    scripts.disabled = !!state.scriptPolicyError;
+    panel.appendChild(scripts);
+  }
   panel = section('settings');
   panel.appendChild(text('h2', 'Appearance'));
   var theme = document.createElement('select'); theme.className = 'ctl';

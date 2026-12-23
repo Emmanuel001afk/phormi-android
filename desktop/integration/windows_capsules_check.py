@@ -19,7 +19,7 @@ from phormi_desktop.backend_pywebview import PyWebViewBackend
 
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
-        data = b'<html><head><title>Capsule page</title></head><body>Capsule test</body></html>'
+        data = b'<html><head><title>Capsule page</title><script>window.__siteScriptRan = true;</script></head><body>Capsule test</body></html>'
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(data)))
@@ -183,6 +183,34 @@ def main() -> int:
                 assert toolbar.evaluate_js("state.reminders.items.length === 0"), 'reminder removal did not finish'
                 assert toolbar.evaluate_js("document.getElementById('reminders-due').hidden"), 'reminder badge did not clear'
                 print('::notice::Windows in-app reminder UI, due badge, text safety and bridge isolation passed', flush=True)
+                # Apply WebView2's document-script setting through the real trusted toolbar.
+                toolbar.evaluate_js("document.querySelector('[data-section=security]').click(); true")
+                assert toolbar.evaluate_js("document.getElementById('section-security').textContent.includes('Website JavaScript')"), 'security section missing'
+                toolbar.evaluate_js("Array.from(document.querySelectorAll('#section-security button')).find(b => b.textContent === 'Disable website JavaScript').click(); true")
+                end = time.monotonic() + 15
+                while toolbar.evaluate_js("state.websiteScripts !== false") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("state.websiteScripts === false"), 'script setting did not save'
+                assert app.open_tab(address + '?disabled').ok
+                test_page = app.tabs[-1].handle
+                assert test_page.ready.wait(25) and test_page.window.events.loaded.wait(25), 'script-disabled page did not load'
+                assert test_page.window.evaluate_js("typeof window.__siteScriptRan") == 'undefined', 'page script ran despite being disabled'
+                assert test_page.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.set_website_scripts)") == 'undefined', 'website received security bridge'
+                toolbar.evaluate_js("refresh(); true")
+                end = time.monotonic() + 10
+                while not toolbar.evaluate_js("!!Array.from(document.querySelectorAll('#section-security button')).find(b => b.textContent === 'Enable website JavaScript')") and time.monotonic() < end:
+                    time.sleep(0.1)
+                toolbar.evaluate_js("Array.from(document.querySelectorAll('#section-security button')).find(b => b.textContent === 'Enable website JavaScript').click(); true")
+                end = time.monotonic() + 15
+                while toolbar.evaluate_js("state.websiteScripts !== true") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("state.websiteScripts === true"), 'script setting did not restore'
+                test_page.window.load_url(address + '?enabled')
+                end = time.monotonic() + 15
+                while test_page.window.evaluate_js("window.__siteScriptRan === true") is not True and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert test_page.window.evaluate_js("window.__siteScriptRan === true") is True, 'page scripts did not run after re-enabling'
+                print('::notice::Windows website script setting, new navigation and bridge isolation passed', flush=True)
             except BaseException:
                 error = traceback.format_exc()
                 failures.append(error)

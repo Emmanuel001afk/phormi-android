@@ -97,6 +97,14 @@ def install_deferred_initialization() -> None:
         settings.IsStatusBarEnabled = edge._state['debug']
         settings.IsSwipeNavigationEnabled = False
         settings.IsZoomControlEnabled = True
+        policy = getattr(self.pywebview_window, '_phormi_script_policy', None)
+        if policy is not None:
+            try:
+                policy(core)
+            except Exception:
+                # Do not navigate if a requested policy cannot be applied to this WebView.
+                edge.logger.exception('Unable to apply website script policy; navigation was stopped')
+                return
         if edge._state['user_agent']:
             settings.UserAgent = edge._state['user_agent']
         self._phormi_default_user_agent = str(settings.UserAgent or '')

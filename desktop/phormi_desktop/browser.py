@@ -25,7 +25,7 @@ from threading import Lock
 from typing import Any, Callable, Optional, Protocol, Sequence
 from urllib.parse import urlsplit
 
-from . import accounts, ask, capsules, downloads, file_preview, library, mail_lab, history as history_module, layout, news, persistence, policy, private_lock, reminders, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
+from . import accounts, ask, capsules, downloads, file_preview, library, mail_lab, history as history_module, layout, news, persistence, policy, private_lock, reminders, security, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -71,6 +71,8 @@ class Backend(Protocol):
     def set_open_request_handler(self, handler: Callable[[Any, str], None]) -> None: ...
     def set_download_manager(self, manager: Any) -> None: ...
     def set_site_mode_resolver(self, resolver: Callable[[str], str]) -> None: ...
+    def script_control_available(self) -> bool: ...
+    def set_website_script_enabled(self, enabled: bool) -> bool: ...
     def control_download(self, item_id: str, action: str) -> bool: ...
     def open_download(self, path: str, show_folder: bool = False) -> bool: ...
     def renderer(self) -> Optional[str]: ...
@@ -155,6 +157,7 @@ class Browser:
         self.downloads = downloads.Downloads(self.profile_folder, private=session.ghost)
         self.library = library.Library(self.profile_folder, private=session.ghost)
         self.reminders = reminders.Reminders(self.profile_folder, private=session.ghost)
+        self.script_policy = security.ScriptPolicy(self.profile_folder, private=session.ghost)
         self.accounts = accounts.Accounts(self.profile_folder, private=session.ghost)
         self.mail_lab = mail_lab.MailLab()
         self._news_cache: list[dict] = []
@@ -191,6 +194,9 @@ class Browser:
         refusal = session_module.start_refusal(self.session)
         if refusal:
             return Outcome(False, refusal)
+        if self.backend.script_control_available():
+            if not self.backend.set_website_script_enabled(self.script_policy.enabled):
+                return Outcome(False, 'Website script settings could not be applied. No browser window was opened.')
         if policy.is_managed(self.environment_label) and self.capabilities.profile_folders:
             self._environment_lock = private_lock.EnvironmentLock(self.session.base_dir, self.environment_label)
             if not self._environment_lock.acquire():
@@ -920,6 +926,22 @@ class Browser:
             return {"ok": False, "message": str(error)}
         return {"ok": True, "message": message}
 
+    def set_website_scripts(self, enabled: bool) -> dict:
+        if type(enabled) is not bool:
+            return {'ok': False, 'message': 'Choose whether website scripts are enabled.'}
+        if not self.backend.script_control_available():
+            return {'ok': False, 'message': 'Website script control requires Windows WebView2.'}
+        if self.script_policy.error:
+            return {'ok': False, 'message': self.script_policy.error}
+        old = self.script_policy.enabled
+        if not self.backend.set_website_script_enabled(enabled):
+            return {'ok': False, 'message': 'The script setting could not be applied to every tab. Check open tabs and retry.'}
+        if not self.script_policy.save(enabled):
+            restored = self.backend.set_website_script_enabled(old)
+            return {'ok': False, 'message': ('The setting could not be saved and was restored.' if restored else
+                    'The setting could not be saved or fully restored. Close and reopen this window.')}
+        return {'ok': True, 'message': 'Setting saved. Reload each tab for the change to take effect.'}
+
     def reminder_create(self, text: str, due: float) -> dict:
         try:
             return {'ok': True, 'message': self.reminders.create(text, due)}
@@ -1040,6 +1062,9 @@ class Browser:
             "downloads": self.downloads.list(),
             "library": self.library.list(),
             "reminders": self.reminders.list(),
+            "scriptControlAvailable": self.backend.script_control_available(),
+            "websiteScripts": self.script_policy.enabled,
+            "scriptPolicyError": self.script_policy.error,
             "accountProviders": [{'id': p['id'], 'name': p['name']} for p in accounts.PROVIDERS],
             "recentAccounts": self.accounts.list(),
             "mailbox": self.mail_lab.state(),

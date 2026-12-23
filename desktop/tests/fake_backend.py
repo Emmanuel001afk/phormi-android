@@ -57,8 +57,20 @@ class FakeBackend:
         self.external_urls = []
         self.split = (None, None)
         self.split_supported = True
+        self.scripts_available = True
+        self.scripts_enabled = True
+        self.script_apply_success = True
 
     # --- backend protocol -------------------------------------------------------------
+    def script_control_available(self) -> bool:
+        return self.scripts_available
+
+    def set_website_script_enabled(self, enabled: bool) -> bool:
+        if not self.scripts_available or not self.script_apply_success:
+            return False
+        self.scripts_enabled = enabled
+        return True
+
     def set_site_mode_resolver(self, resolver) -> None:
         self.site_mode_resolver = resolver
 
