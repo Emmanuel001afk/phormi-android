@@ -52,7 +52,7 @@ def main() -> int:
                 assert not app.state()['websiteScripts'], 'saved script setting was not restored'
                 assert first.window.evaluate_js("typeof window.__siteScriptRan") == 'undefined', 'saved script setting was not applied before first navigation'
                 assert app.set_website_scripts(True)['ok'], 'could not re-enable scripts'
-                first.window.load_url(address)
+                first.window.load_url(address + '?startup-policy-enabled')
                 end = time.monotonic() + 15
                 while first.window.evaluate_js("window.__siteScriptRan === true") is not True and time.monotonic() < end:
                     time.sleep(0.1)
@@ -80,7 +80,7 @@ def main() -> int:
                     time.sleep(0.1)
                 assert Path(target).is_file(), 'capsule was not downloaded through WebView2'
                 data = capsules.parse(Path(target).read_text(encoding='utf-8'))
-                assert data['note'] == 'Windows test note' and data['tabs'][0]['url'] == address, f'capsule content invalid: {data}'
+                assert data['note'] == 'Windows test note' and data['tabs'][0]['url'] == address + '?startup-policy-enabled', f'capsule content invalid: {data}'
                 backend._download_picker = None
                 # Open a completed downloaded JSON file through the actual toolbar bridge.
                 toolbar.evaluate_js("document.querySelector('[data-section=downloads]').click(); true")
