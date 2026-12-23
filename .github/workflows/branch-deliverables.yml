@@ -33,7 +33,16 @@ jobs:
           python3 tools/audit_tabs.py
           python3 tools/audit_chrome_keyboard.py
           python3 tools/audit_menu.py
+      - name: Set monotonic Android version
+        id: version
+        run: |
+          code="$(date +%s)"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "name=1.0.$code" >> "$GITHUB_OUTPUT"
       - name: Android tests and APKs
+        env:
+          PHORMI_VERSION_CODE: ${{ steps.version.outputs.code }}
+          PHORMI_VERSION_NAME: ${{ steps.version.outputs.name }}
         run: gradle testDebugUnitTest assembleDebug assembleRelease --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
