@@ -79,3 +79,19 @@ class SecurityPolicyTest(unittest.TestCase):
             ghost_backend.scripts_available = False
             self.assertFalse(ghost.set_website_scripts(True)['ok'])
             ghost.shutdown()
+
+
+class LazyWindowsBackendTest(unittest.TestCase):
+    def test_saved_script_policy_can_be_set_after_renderer_resolution_before_windows(self):
+        import dataclasses
+        from phormi_desktop import session
+        from phormi_desktop.backend_pywebview import PyWebViewBackend
+        initial = session.parse_args([], renderer=None)
+        with patch('phormi_desktop.backend_pywebview.sys.platform', 'win32'):
+            backend = PyWebViewBackend(initial, module=object())
+            self.assertIsNone(backend._shell)
+            backend.session = dataclasses.replace(initial, renderer='edgechromium')
+            self.assertTrue(backend.script_control_available())
+            self.assertTrue(backend.set_website_script_enabled(False))
+            self.assertFalse(backend._website_script_enabled)
+            self.assertIsNone(backend._shell.form)

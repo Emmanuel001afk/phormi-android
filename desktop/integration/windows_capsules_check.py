@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from phormi_desktop import browser, capsules, session
+from phormi_desktop import browser, capsules, security, session
 from phormi_desktop.backend_pywebview import PyWebViewBackend
 
 
@@ -36,7 +36,11 @@ def main() -> int:
     failures: list[str] = []
     with tempfile.TemporaryDirectory(prefix='phormi-capsule-check-', ignore_cleanup_errors=True) as folder:
         config = session.parse_args([session.BASE_DIR_FLAG, folder, session.URL_FLAG, address], renderer='edgechromium')
-        backend = PyWebViewBackend(config)
+        # Match the production entry point: the renderer is resolved after backend creation.
+        startup_policy = security.ScriptPolicy(session.profile_folder(config))
+        assert startup_policy.save(False), 'could not create saved disabled-script policy'
+        backend = PyWebViewBackend(session.parse_args([session.BASE_DIR_FLAG, folder], renderer=None))
+        backend.session = config
         app = browser.Browser(backend, config)
         assert app.start().ok
         private, path = session.webview_storage(config)
@@ -45,6 +49,15 @@ def main() -> int:
                 first = app.tabs[0].handle
                 assert first.ready.wait(30) and first.window.events.loaded.wait(30), 'web page did not load'
                 assert app.control.window.events.loaded.wait(30), 'toolbar did not load'
+                assert not app.state()['websiteScripts'], 'saved script setting was not restored'
+                assert first.window.evaluate_js("typeof window.__siteScriptRan") == 'undefined', 'saved script setting was not applied before first navigation'
+                assert app.set_website_scripts(True)['ok'], 'could not re-enable scripts'
+                first.window.load_url(address + '?startup-policy-enabled')
+                end = time.monotonic() + 15
+                while first.window.evaluate_js("window.__siteScriptRan === true") is not True and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert first.window.evaluate_js("window.__siteScriptRan === true") is True, 'site script did not run after re-enabling'
+                print('::notice::Saved website script policy applied before the first Windows navigation', flush=True)
                 toolbar = app.control.window
                 target = str(Path(folder) / 'test.phormicapsule.json')
                 def choose_file(args):

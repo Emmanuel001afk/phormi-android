@@ -122,6 +122,12 @@ class PyWebViewBackend:
 
     # --- backend protocol ------------------------------------------------------------
     def script_control_available(self) -> bool:
+        # The entry point resolves the renderer after constructing this backend. Initialize
+        # the shell here as well as in create_window so a saved policy is set *before* any
+        # restored tab starts its first navigation.
+        if self._shell is None and sys.platform == 'win32' and self.session.renderer == 'edgechromium':
+            from .windows_shell import WindowsShell
+            self._shell = WindowsShell()
         return self._shell is not None
 
     def set_website_script_enabled(self, enabled: bool) -> bool:
