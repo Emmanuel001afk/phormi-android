@@ -52,7 +52,7 @@ def main() -> int:
                 assert not app.state()['websiteScripts'], 'saved script setting was not restored'
                 assert first.window.evaluate_js("typeof window.__siteScriptRan") == 'undefined', 'saved script setting was not applied before first navigation'
                 assert app.set_website_scripts(True)['ok'], 'could not re-enable scripts'
-                first.window.load_url(address + '?startup-policy-enabled')
+                first.window.load_url(address)
                 end = time.monotonic() + 15
                 while first.window.evaluate_js("window.__siteScriptRan === true") is not True and time.monotonic() < end:
                     time.sleep(0.1)
