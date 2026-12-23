@@ -1,0 +1,81 @@
+name: Branch deliverable verification
+on:
+  push:
+    branches: [ 'arena/7ab9e392-phormi-android' ]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Remove unused upstream Gradle wrapper
+        run: rm -f third_party/ics-openvpn/gradle/wrapper/gradle-wrapper.jar
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Android audits
+        run: |
+          python3 tools/audit_project.py
+          python3 tools/audit_repairs.py
+          python3 tools/audit_app_icon.py
+          python3 tools/audit_app_ui.py
+          python3 tools/audit_search.py
+          python3 tools/audit_desktop.py
+          python3 tools/audit_desktop_exe.py
+          python3 tools/audit_tabs.py
+          python3 tools/audit_chrome_keyboard.py
+          python3 tools/audit_menu.py
+      - name: Android tests and APKs
+        run: gradle testDebugUnitTest assembleDebug assembleRelease --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Phormi-Android-APKs
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r desktop/requirements.txt
+      - name: Desktop unit tests and audits
+        run: |
+          python -m unittest discover -s desktop/tests -t desktop -q
+          python tools/audit_desktop.py
+          python tools/audit_desktop_exe.py
+      - name: Real WebView2 shell
+        env:
+          PHORMI_NO_DIALOG: '1'
+          PYTHONIOENCODING: utf-8
+        run: python desktop/integration/bounded_check.py
+      - name: Capsule and downloads WebView2
+        env:
+          PHORMI_NO_DIALOG: '1'
+          PYTHONIOENCODING: utf-8
+        run: python desktop/integration/bounded_check.py windows_capsules_check.py
+      - name: Private session lifecycle
+        env:
+          PHORMI_NO_DIALOG: '1'
+          PYTHONIOENCODING: utf-8
+        run: python desktop/integration/bounded_check.py windows_private_check.py
+      - run: python desktop/build_exe.py --skip-build --skip-smoke
+      - run: python desktop/build_exe.py --skip-tests --skip-smoke
+      - run: python desktop/build_exe.py --skip-tests --skip-build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhormiDesktop-Windows
+          path: desktop/dist/PhormiDesktop.exe
+          if-no-files-found: error
