@@ -153,6 +153,36 @@ def main() -> int:
                     print('::notice::Windows mailbox UI, mocked provider lifecycle, text safety and bridge isolation passed', flush=True)
                 finally:
                     mail_lab.request = original_request
+                # A reminder is rendered as text and only signals for review, never runs code.
+                toolbar.evaluate_js("document.querySelector('[data-section=reminders]').click(); true")
+                toolbar.evaluate_js("""var reminderInput = document.getElementById('reminder-text');
+                  reminderInput.value = '<img src=x onerror=alert(1)> reminder';
+                  reminderInput.dispatchEvent(new Event('input'));
+                  var d = new Date(Date.now() + 6000);
+                  var local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0,19);
+                  var reminderDate = document.getElementById('reminder-date'); reminderDate.value = local;
+                  reminderDate.dispatchEvent(new Event('input'));
+                  Array.from(document.querySelectorAll('#section-reminders button')).find(b => b.textContent === 'Save reminder').click(); true""")
+                end = time.monotonic() + 15
+                while not toolbar.evaluate_js("state.reminders && state.reminders.items.length === 1") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("state.reminders && state.reminders.items.length === 1"), 'reminder did not save'
+                assert toolbar.evaluate_js("document.querySelector('#section-reminders img') === null"), 'reminder was interpreted as HTML'
+                assert 'undefined' == imported.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.reminder_create)"), 'website received reminders bridge'
+                toolbar.evaluate_js("togglePanel(false); true")
+                end = time.monotonic() + 15
+                while not toolbar.evaluate_js("!document.getElementById('reminders-due').hidden") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("!document.getElementById('reminders-due').hidden"), 'due reminder badge did not appear'
+                toolbar.evaluate_js("document.getElementById('reminders-due').click(); true")
+                assert toolbar.evaluate_js("!document.getElementById('section-reminders').hidden && document.getElementById('section-reminders').textContent.includes('Ready for review')"), 'due reminder was not displayed'
+                toolbar.evaluate_js("Array.from(document.querySelectorAll('#section-reminders button')).find(b => b.textContent === 'Remove').click(); true")
+                end = time.monotonic() + 15
+                while toolbar.evaluate_js("state.reminders.items.length") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("state.reminders.items.length === 0"), 'reminder removal did not finish'
+                assert toolbar.evaluate_js("document.getElementById('reminders-due').hidden"), 'reminder badge did not clear'
+                print('::notice::Windows in-app reminder UI, due badge, text safety and bridge isolation passed', flush=True)
             except BaseException:
                 error = traceback.format_exc()
                 failures.append(error)

@@ -25,7 +25,7 @@ from threading import Lock
 from typing import Any, Callable, Optional, Protocol, Sequence
 from urllib.parse import urlsplit
 
-from . import accounts, ask, capsules, downloads, file_preview, library, mail_lab, history as history_module, layout, news, persistence, policy, private_lock, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
+from . import accounts, ask, capsules, downloads, file_preview, library, mail_lab, history as history_module, layout, news, persistence, policy, private_lock, reminders, session as session_module, settings as settings_module, start_page as start_page_module, storage, suggestions, tab_groups, translation, site_mode
 from .platform import Capabilities
 from .chrome_bridge import ChromeBridge
 
@@ -154,6 +154,7 @@ class Browser:
         self.history = None if session.ghost else history_module.History(self.profile_folder)
         self.downloads = downloads.Downloads(self.profile_folder, private=session.ghost)
         self.library = library.Library(self.profile_folder, private=session.ghost)
+        self.reminders = reminders.Reminders(self.profile_folder, private=session.ghost)
         self.accounts = accounts.Accounts(self.profile_folder, private=session.ghost)
         self.mail_lab = mail_lab.MailLab()
         self._news_cache: list[dict] = []
@@ -919,6 +920,18 @@ class Browser:
             return {"ok": False, "message": str(error)}
         return {"ok": True, "message": message}
 
+    def reminder_create(self, text: str, due: float) -> dict:
+        try:
+            return {'ok': True, 'message': self.reminders.create(text, due)}
+        except reminders.ReminderError as error:
+            return {'ok': False, 'message': str(error)}
+
+    def reminder_remove(self, item_id: str) -> dict:
+        try:
+            return {'ok': True, 'message': self.reminders.remove(item_id)}
+        except reminders.ReminderError as error:
+            return {'ok': False, 'message': str(error)}
+
     def collection_create(self, name: str) -> dict:
         return self._library_change(self.library.create, name)
 
@@ -1026,6 +1039,7 @@ class Browser:
             "history": self.history.list() if self.history else [],
             "downloads": self.downloads.list(),
             "library": self.library.list(),
+            "reminders": self.reminders.list(),
             "accountProviders": [{'id': p['id'], 'name': p['name']} for p in accounts.PROVIDERS],
             "recentAccounts": self.accounts.list(),
             "mailbox": self.mail_lab.state(),

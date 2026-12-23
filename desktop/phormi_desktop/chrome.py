@@ -205,6 +205,7 @@ body.ghost button.win:hover { background: #24346F; color: var(--on-accent); }
 .tab.active { background: var(--surface); border-color: var(--border); border-bottom-color: var(--surface); }
 .tab.split { border-bottom: 2px solid var(--accent); }
 #badge { padding: 4px 8px; border-radius: 4px; font-weight: 400; background: transparent; }
+#reminders-due[hidden] { display: none; }
 button.ctl, select.ctl { min-height: 32px; border-radius: 4px; font-weight: 400; }
 #navigation-row button.ctl { padding: 0 9px; }
 #address { min-height: 34px; border-radius: 4px; background: #F7F7F7; }
@@ -273,6 +274,7 @@ var mailMessages = [];
 var downloadPreview = null;
 var downloadPreviewId = null;
 var previewBusy = false;
+var reminderForm = {text: '', due: ''};
 var outlineResult = null;
 var outlineLoading = false;
 var vpnView = false;
@@ -757,6 +759,59 @@ function pollDownloads() {
   }).catch(function () {});
 }
 
+function reminderDueCount() {
+  var reminders = state.reminders || {};
+  return (reminders.items || []).filter(function (item) { return item.due * 1000 <= Date.now(); }).length;
+}
+function updateReminderBadge() {
+  var count = reminderDueCount();
+  var badge = el('reminders-due');
+  if (!badge) { return; }
+  badge.hidden = count === 0;
+  badge.textContent = 'Reminders (' + count + ')';
+  badge.setAttribute('aria-label', count + ' reminders ready for review');
+  var nav = document.querySelector('[data-section=reminders]');
+  if (nav) { nav.textContent = count ? 'Reminders (' + count + ')' : 'Reminders'; }
+}
+function renderReminders(panel) {
+  var reminders = state.reminders || {items: []};
+  panel.appendChild(text('h2', 'Reminders'));
+  panel.appendChild(text('p', 'Review reminders in Phormi while this window is open. There are no Windows notifications or alerts while Phormi is closed; overdue reminders appear when you reopen this environment. No task runs automatically.'
+    + (state.ghost ? ' Private reminders are forgotten when this window closes.' : ' Reminders are saved in this browsing environment.'), 'lede'));
+  if (reminders.message) { panel.appendChild(text('p', reminders.message, 'notice')); }
+  var fields = document.createElement('div'); fields.className = 'ask-fields';
+  var textLabel = document.createElement('label');
+  textLabel.appendChild(text('span', 'What would you like to remember?'));
+  var input = document.createElement('textarea'); input.id = 'reminder-text'; input.maxLength = 2000;
+  input.value = reminderForm.text;
+  input.addEventListener('input', function () { reminderForm.text = input.value; });
+  textLabel.appendChild(input); fields.appendChild(textLabel);
+  var dateLabel = document.createElement('label');
+  dateLabel.appendChild(text('span', 'Date and time (local)'));
+  var due = document.createElement('input'); due.id = 'reminder-date'; due.type = 'datetime-local'; due.step = '1';
+  due.value = reminderForm.due;
+  due.addEventListener('input', function () { reminderForm.due = due.value; });
+  dateLabel.appendChild(due); fields.appendChild(dateLabel); panel.appendChild(fields);
+  panel.appendChild(button('Save reminder', function () {
+    var when = new Date(reminderForm.due).getTime() / 1000;
+    if (!reminderForm.due || !Number.isFinite(when)) { say('Choose a valid local date and time.', false); return; }
+    call('reminder_create', reminderForm.text, when).then(function (result) {
+      if (result && result.ok) { reminderForm = {text: '', due: ''}; renderPanel(); }
+    });
+  }));
+  if (!(reminders.items || []).length && reminders.ok !== false) { panel.appendChild(text('p', 'No reminders yet.', 'lede')); }
+  (reminders.items || []).forEach(function (item) {
+    var row = document.createElement('div'); row.className = 'row';
+    var body = document.createElement('div'); body.className = 'grow';
+    body.appendChild(text('strong', item.text));
+    body.appendChild(text('small', (item.due * 1000 <= Date.now() ? 'Ready for review · ' : 'Scheduled · ')
+      + new Date(item.due * 1000).toLocaleString()));
+    row.appendChild(body);
+    row.appendChild(button('Remove', function () { call('reminder_remove', item.id); }));
+    panel.appendChild(row);
+  });
+}
+
 function renderTabOverview() {
   var grid = el('tab-overview');
   if (!grid) { return; }
@@ -1045,7 +1100,7 @@ function renderPanel() {
   var content = document.createElement('div'); content.id = 'panel-content';
   var sections = [
     ['tabs', 'Tabs & groups'], ['downloads', 'Downloads'], ['tools', 'Page tools'],
-    ['ask', 'Ask Phormi'], ['news', 'News'], ['environments', 'Environments'],
+    ['ask', 'Ask Phormi'], ['reminders', 'Reminders'], ['news', 'News'], ['environments', 'Environments'],
     ['saved', 'Saved & history'], ['accounts', 'Accounts'], ['mail', 'Disposable email'], ['settings', 'Settings']
   ];
   sections.forEach(function (entry) {
@@ -1131,6 +1186,8 @@ function renderPanel() {
   }));
   panel = section('ask');
   renderAsk(panel);
+  panel = section('reminders');
+  renderReminders(panel);
   panel = section('news');
   renderNews(panel);
   panel = section('mail');
@@ -1237,6 +1294,7 @@ function renderPanel() {
   facts.appendChild(text('span', 'One window is one profile: a tab that belongs to another '
     + 'environment opens that environment\u2019s own window.'));
   panel.appendChild(facts);
+  updateReminderBadge();
 }
 
 function suggestionSettingsRow() {
@@ -1353,6 +1411,7 @@ function paint() {
   badge.textContent = (state.badge || '') + ' ' + state.environment;
   renderTabs();
   renderAddress();
+  updateReminderBadge();
   var scrollArea = el('panel-content') || el('panel');
   var panelScroll = scrollArea.scrollTop;
   renderPanel();
@@ -1399,6 +1458,7 @@ function boot() {
     if (vpnView) { vpnView = false; if (!panelOpen) { togglePanel(true); } renderPanel(); }
     else { togglePanel(); }
   });
+  el('reminders-due').addEventListener('click', function () { vpnView = false; panelSection = 'reminders'; togglePanel(true); renderPanel(); updateReminderBadge(); });
   el('vpn').addEventListener('click', function () {
     if (panelOpen && vpnView) { togglePanel(false); return; }
     vpnView = true; if (!panelOpen) { togglePanel(true); } renderPanel(); loadVpn();
@@ -1454,6 +1514,7 @@ function boot() {
   // A page's own title arrives after it loads, so the strip is re-read on a slow tick — never
   // while the address field has the keyboard, which would throw away what is being typed.
   setInterval(function () {
+    updateReminderBadge();
     if (panelOpen) { pollDownloads(); }
     else if (document.activeElement !== field) { refresh(); }
   }, 1500);
@@ -1492,6 +1553,7 @@ __CSS__
   <button id="find" class="ctl" title="Find in page">Find</button>
   <button id="keep" class="ctl" title="Keep this page on the start page">&#9734;</button>
   <button id="ghost" class="ctl" title="Private window (Ctrl+Shift+N)">Ghost</button>
+  <button id="reminders-due" class="ctl" title="Reminders ready for review" hidden>Reminders</button>
   <button id="vpn" class="ctl" title="Windows VPN">VPN</button>
   <button id="environments" class="ctl" title="Tabs, settings and environments">&#8943;</button>
   <span id="window-controls">
