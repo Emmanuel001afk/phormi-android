@@ -264,7 +264,8 @@ def main() -> int:
                 print('DIAGNOSTIC Ask bridge, text rendering and isolation checked', flush=True)
                 # Exercise the real trusted-toolbar bridge and Windows-shaped VPN panel using a
                 # deterministic fake: CI has no configured VPN or permission to connect one.
-                from phormi_desktop import windows_vpn
+                from phormi_desktop import windows_vpn, vpn_directory
+                original_directory = vpn_directory.fetch_directory
                 original_vpn = windows_vpn.WindowsVpn
                 actual_vpn = original_vpn().profiles()
                 assert actual_vpn.ok, 'Windows VPN profile query failed: ' + actual_vpn.message
@@ -294,9 +295,25 @@ def main() -> int:
                         time.sleep(0.1)
                     assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Connected')"), 'VPN status not refreshed'
                     assert 'undefined' == first.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.vpn_request)")
+                    vpn_directory.fetch_directory = lambda: {'ok': True, 'message': 'Preview only', 'sources': [
+                        {'source': 'test', 'ok': True, 'count': 1}], 'servers': [{
+                        'country': 'Testland', 'countryCode': 'TT', 'ip': '198.51.100.2', 'host': 'test',
+                        'ping': 12, 'speed': 100, 'sessions': 1, 'operator': '<script>bad</script>',
+                        'logPolicy': 'unknown', 'sources': ['test']}]}
+                    toolbar.evaluate_js("var previousConfirm = window.confirm; window.confirm = function(){return true}; Array.from(document.querySelectorAll('#panel button')).find(b => b.textContent === 'Fetch public servers').click(); window.confirm = previousConfirm; true")
+                    end = time.monotonic() + 10
+                    while not toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Testland')") and time.monotonic() < end:
+                        time.sleep(0.1)
+                    assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Testland')"), 'Public directory preview not displayed'
+                    assert toolbar.evaluate_js("document.querySelector('#panel script') === null"), 'Directory metadata was interpreted as HTML'
+                    assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('not implemented')"), 'Missing honest VPN connection warning'
+                    toolbar.evaluate_js("var x = document.querySelector('#panel input[type=search]'); x.value='nomatch'; x.dispatchEvent(new Event('input')); true")
+                    assert toolbar.evaluate_js("!document.getElementById('panel').textContent.includes('Testland')"), 'Public directory filter did not work'
+                    assert 'undefined' == first.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.vpn_directory)")
                     toolbar.evaluate_js("document.getElementById('vpn').click(); true")
                 finally:
                     windows_vpn.WindowsVpn = original_vpn
+                    vpn_directory.fetch_directory = original_directory
                 print('DIAGNOSTIC Windows VPN toolbar bridge and isolation checked (fake provider)', flush=True)
                 def make_short() -> None:
                     shell.form.Height = 340

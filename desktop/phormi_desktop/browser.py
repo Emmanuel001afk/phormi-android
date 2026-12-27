@@ -1047,6 +1047,10 @@ class Browser:
             {"name": p.name, "server": p.server, "type": p.vpn_type,
              "status": p.status, "shared": p.shared} for p in result.profiles]}
 
+    def vpn_directory(self) -> dict:
+        from .vpn_directory import fetch_directory
+        return fetch_directory()
+
     def vpn_settings(self) -> dict:
         from .windows_vpn import WindowsVpn
         result = WindowsVpn().open_settings()

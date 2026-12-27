@@ -70,6 +70,7 @@ its full license is in `third_party/pywebview-LICENSE.txt` and is bundled with t
 | `launcher.py` | The entry point **of the `.exe` only**. A packager runs the script it is given with no parent package, so the package's own `__main__.py` cannot be that script: its relative imports would fail inside the bundle while working everywhere else. This imports the package by name and catches a failure to import it at all. |
 | `start_page.py` | The desktop new-tab page and local home search. Loaded as HTML, never fetched, and given no bridge, because the page window later holds websites. |
 | `windows_vpn.py` | Reads Windows VPN profiles and opens Windows-managed VPN controls; never stores VPN passwords. |
+| `vpn_directory.py` | Explicitly requested public VPN Gate and community mirror directory preview; does not connect or execute profiles. |
 | `__main__.py` | The entry point of `python -m phormi_desktop`: resolve the webview, decide whether the process may start, create windows, run, then forget a private directory. |
 
 Everything that decides anything is importable without a display, which is why the suite runs on a
@@ -310,6 +311,14 @@ OpenVPN engine and its own server/profile experience; the Windows interface curr
 profiles instead and does not provide equivalent Android OpenVPN functionality. Shared profiles are listed where
 Windows permits access; ambiguous names are managed via Settings. Automated tests do not establish
 compatibility with every provider or prove a live VPN connection.
+
+The Windows VPN panel also has an **opt-in directory preview** for VPN Gate and a community
+GitHub mirror. Fetching contacts both services and exposes your IP address to them, even in Ghost.
+Entries are unverified, volunteer-operated and may be stale; the operator may observe traffic.
+Country, performance and logging claims are supplied by the directory, not verified by Phormi.
+Results are held in memory, capped and searchable; profiles are discarded and cannot be connected
+to in this preview. A working Windows OpenVPN engine, driver, secure connection lifecycle and
+end-to-end tunnel tests are still needed before Android VPN functionality is equivalent.
 
 **Home search.** The local new-tab page has an address/search field. It uses an
 unprivileged JavaScript port of the same navigation heuristic and provider table as the toolbar;

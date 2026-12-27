@@ -282,6 +282,8 @@ var outlineLoading = false;
 var vpnView = false;
 var vpnResult = null;
 var vpnBusy = false;
+var vpnDirectory = null;
+var vpnDirectoryBusy = false;
 
 function resizePanel(opened) {
   if (!api()) { return; }
@@ -878,6 +880,52 @@ function vpnAction(profile, connect) {
     vpnBusy = false; say(result.message, result.ok); loadVpn();
   }).catch(function () { vpnBusy = false; say('Windows VPN request failed.', false); renderPanel(); });
 }
+function loadVpnDirectory() {
+  if (!api() || vpnDirectoryBusy) { return; }
+  if (!confirm('Fetch public VPN server lists from VPN Gate and a community GitHub mirror? Both services may see your IP address. These servers are volunteer-operated and unverified. This does not connect you to a VPN.')) { return; }
+  vpnDirectoryBusy = true; renderPanel();
+  api().vpn_directory().then(function (result) {
+    vpnDirectory = result; vpnDirectoryBusy = false; if (panelOpen && vpnView) { renderPanel(); }
+  }).catch(function () {
+    vpnDirectory = {ok:false, message:'Could not fetch the public directories.', servers:[], sources:[]};
+    vpnDirectoryBusy = false; if (panelOpen && vpnView) { renderPanel(); }
+  });
+}
+function renderVpnDirectory(panel) {
+  panel.appendChild(text('h3', 'Public server directory · preview'));
+  panel.appendChild(text('p', 'Browse volunteer-operated VPN Gate servers. Windows OpenVPN connection is not implemented yet; directory results cannot connect or protect traffic.', 'lede'));
+  var fetchButton = button(vpnDirectoryBusy ? 'Fetching directory…' : 'Fetch public servers', loadVpnDirectory);
+  fetchButton.disabled = vpnDirectoryBusy; panel.appendChild(fetchButton);
+  if (!vpnDirectory) { return; }
+  panel.appendChild(text('p', vpnDirectory.message, 'facts'));
+  var sourceSummary = (vpnDirectory.sources || []).map(function (source) {
+    return source.source + ': ' + (source.ok ? source.count + ' results' : 'unavailable');
+  }).join(' · ');
+  panel.appendChild(text('p', sourceSummary, 'facts'));
+  var servers = vpnDirectory.servers || [];
+  if (!servers.length) { return; }
+  panel.appendChild(text('p', 'Server identity, location, ping, speed and logging policy are self-reported and not verified. Public VPN operators may observe your traffic. No kill switch is provided.', 'facts'));
+  var search = document.createElement('input'); search.type = 'search'; search.placeholder = 'Filter by country, address or operator';
+  search.setAttribute('aria-label', 'Filter public VPN servers'); panel.appendChild(search);
+  var count = text('p', '', 'facts'); panel.appendChild(count);
+  var list = document.createElement('div'); panel.appendChild(list);
+  function filter() {
+    var query = search.value.trim().toLowerCase(); list.textContent = '';
+    var matches = servers.filter(function (server) {
+      return [server.country, server.countryCode, server.ip, server.host, server.operator].join(' ').toLowerCase().indexOf(query) !== -1;
+    });
+    count.textContent = matches.length + ' matching servers · showing up to 100';
+    matches.slice(0, 100).forEach(function (server) {
+      var row = document.createElement('div'); row.className = 'row';
+      var info = document.createElement('div'); info.className = 'grow';
+      info.appendChild(text('strong', server.country + ' (' + server.countryCode + ') · ' + server.ip));
+      info.appendChild(text('small', 'Reported ping ' + server.ping + ' ms · speed ' + server.speed + ' bps · sessions ' + server.sessions));
+      info.appendChild(text('small', 'Operator: ' + (server.operator || 'not declared') + ' · Log policy: ' + (server.logPolicy || 'not declared') + ' · ' + server.sources.join(' + ')));
+      row.appendChild(info); list.appendChild(row);
+    });
+  }
+  search.addEventListener('input', filter); filter();
+}
 function renderVpn(panel) {
   panel.appendChild(button('← Browser tools', function () { vpnView = false; renderPanel(); }));
   panel.appendChild(text('h2', 'Windows VPN'));
@@ -905,9 +953,10 @@ function renderVpn(panel) {
     acts.appendChild(control); row.appendChild(acts); panel.appendChild(row);
   });
   panel.appendChild(text('p', 'Opening a dialog is not a connection confirmation. Refresh to check the status reported by Windows. VPN routing and leak protection depend on your Windows configuration and provider.', 'facts'));
+  renderVpnDirectory(panel);
   var explanation = document.createElement('details');
   explanation.appendChild(text('summary', 'Why is this different from Android?'));
-  explanation.appendChild(text('p', 'Android Phormi uses its own embedded OpenVPN engine and offers its own server/profile experience. This Windows version does not contain that engine or import those OpenVPN profiles. It lists compatible profiles that you configure in Windows and uses Windows dialogs to connect. No server or kill switch is supplied by Phormi on Windows.', 'lede'));
+  explanation.appendChild(text('p', 'Android Phormi uses its own embedded OpenVPN engine and offers its own server/profile experience. This Windows version does not contain that engine or import those OpenVPN profiles. It lists compatible profiles that you configure in Windows and uses Windows dialogs to connect. The public directory is only a preview; no OpenVPN connection or kill switch is supplied by Phormi on Windows.', 'lede'));
   panel.appendChild(explanation);
 }
 
