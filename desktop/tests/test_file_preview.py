@@ -30,6 +30,7 @@ class FilePreviewTest(unittest.TestCase):
                 archive.writestr(entry, '<img src=x onerror=alert(1)>')
                 archive.writestr('photo.png', b'not an image')
                 archive.writestr('folder/', b'')
+                archive.writestr('unsafe.svg', '<svg onload=alert(1)>')
             listing = file_preview.preview(str(path))
             self.assertEqual('zip', listing['kind'])
             self.assertEqual(entry, listing['entries'][0]['name'])
@@ -38,7 +39,11 @@ class FilePreviewTest(unittest.TestCase):
             self.assertTrue(result['ok'])
             self.assertEqual('<img src=x onerror=alert(1)>', result['text'])
             self.assertFalse(file_preview.archive_entry(str(path), 0, 'changed.txt')['ok'])
-            self.assertFalse(file_preview.archive_entry(str(path), 1, 'photo.png')['ok'])
+            media = file_preview.archive_entry(str(path), 1, 'photo.png')
+            self.assertEqual('image', media['kind'])
+            self.assertTrue(media['data'].startswith('data:image/png;base64,'))
+            self.assertFalse(file_preview.archive_entry(str(path), 2, 'folder/')['ok'])
+            self.assertFalse(file_preview.archive_entry(str(path), 3, 'unsafe.svg')['ok'])
             self.assertFalse(file_preview.archive_entry(str(path), True, entry)['ok'])
             self.assertFalse(Path(root).parent.joinpath(Path(root).name + '-outside.txt').exists())
 
@@ -48,8 +53,12 @@ class FilePreviewTest(unittest.TestCase):
             with zipfile.ZipFile(path, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
                 archive.writestr('bomb.txt', '0' * 100000)
                 archive.writestr('large.txt', 'a' * (file_preview.MAX_TEXT_BYTES + 1))
+                archive.writestr('bomb.png', b'0' * 100000)
             self.assertFalse(file_preview.archive_entry(str(path), 0, 'bomb.txt')['ok'])
             self.assertFalse(file_preview.archive_entry(str(path), 1, 'large.txt')['ok'])
+            self.assertFalse(file_preview.archive_entry(str(path), 2, 'bomb.png')['ok'])
+            with patch('phormi_desktop.file_preview.MAX_IMAGE_BYTES', 4):
+                self.assertFalse(file_preview.archive_entry(str(path), 2, 'bomb.png')['ok'])
 
     def test_supported_media_has_bounded_safe_data_url_and_svg_is_refused(self):
         with tempfile.TemporaryDirectory() as root:

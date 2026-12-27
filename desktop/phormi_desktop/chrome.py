@@ -731,7 +731,7 @@ function renderDownloadPreview() {
       var detail = document.createElement('div'); detail.className = 'grow';
       detail.appendChild(text('strong', entry.name)); detail.appendChild(text('small', entry.directory ? 'Folder' : sizeLabel(entry.size)));
       row.appendChild(detail);
-      if (entry.text) { row.appendChild(button('Preview text', function () { loadArchiveEntry(entry.index, entry.name); })); }
+      if (entry.previewable) { row.appendChild(button(entry.text ? 'Preview text' : 'Preview media', function () { loadArchiveEntry(entry.index, entry.name); })); }
       target.appendChild(row);
     });
   } else if ((view.kind === 'image' || view.kind === 'video' || view.kind === 'audio') &&

@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import json
 import os
+import struct
 import sys
 import tempfile
 import threading
 import time
 import traceback
 import zipfile
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -96,8 +98,13 @@ def main() -> int:
                 # Inspect a ZIP and a text member without extracting any archive path.
                 archive_path = Path(folder) / 'viewer.zip'
                 archive_entry = '../' + Path(folder).name + '-sample.txt'
+                def png_chunk(kind, data):
+                    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+                png = (b'\x89PNG\r\n\x1a\n' + png_chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 8, 6, 0, 0, 0))
+                       + png_chunk(b'IDAT', zlib.compress(b'\x00\xff\x00\x00\xff')) + png_chunk(b'IEND', b''))
                 with zipfile.ZipFile(archive_path, 'w') as archive:
                     archive.writestr(archive_entry, '<img src=x onerror=alert(1)>')
+                    archive.writestr('../' + Path(folder).name + '-image.png', png)
                 archive_id = app.downloads.begin(str(archive_path), address)
                 app.downloads.update(archive_id, archive_path.stat().st_size, archive_path.stat().st_size, 'completed')
                 toolbar.evaluate_js('refresh(); true')
@@ -116,7 +123,17 @@ def main() -> int:
                 assert toolbar.evaluate_js("document.querySelector('#download-preview .file-text').textContent.includes('<img')"), 'ZIP text preview failed'
                 assert toolbar.evaluate_js("document.querySelector('#download-preview img') === null"), 'ZIP text was interpreted as HTML'
                 assert not Path(folder).parent.joinpath(Path(folder).name + '-sample.txt').exists(), 'archive preview extracted a file'
-                print('::notice::Windows downloaded text and ZIP entry previews passed without extraction or HTML execution', flush=True)
+                toolbar.evaluate_js("Array.from(document.querySelectorAll('#download-preview button')).find(b => b.textContent === 'Back to file').click(); true")
+                end = time.monotonic() + 15
+                while not toolbar.evaluate_js("!!Array.from(document.querySelectorAll('#download-preview button')).find(b => b.textContent === 'Preview media')") and time.monotonic() < end:
+                    time.sleep(0.1)
+                toolbar.evaluate_js("Array.from(document.querySelectorAll('#download-preview button')).find(b => b.textContent === 'Preview media').click(); true")
+                end = time.monotonic() + 15
+                while not toolbar.evaluate_js("!!document.querySelector('#download-preview img.file-media') && document.querySelector('#download-preview img.file-media').naturalWidth === 1") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("!!document.querySelector('#download-preview img.file-media') && document.querySelector('#download-preview img.file-media').naturalWidth === 1"), 'ZIP image did not render'
+                assert not Path(folder).parent.joinpath(Path(folder).name + '-image.png').exists(), 'archive image preview extracted a file'
+                print('::notice::Windows downloaded text and ZIP text/image previews passed without extraction or HTML execution', flush=True)
                 source = json.dumps({'version': 1, 'createdAt': 0, 'activeIndex': 0, 'note': 'Android',
                                      'tabs': [{'url': address.replace('/first', '/second'), 'title': 'Imported'}]})
                 toolbar.evaluate_js('window.__capsuleImport = null; window.pywebview.api.capsule_import(' +

@@ -1,7 +1,7 @@
 """Bounded previews of user-selected downloaded files; never execute or extract them.
 
 Text/code is shown as inert text. ZIP inspection reads metadata and optionally a small
-plain-text member without extracting paths to disk. Images and small media files use data
+text or media member without extracting paths to disk. Images and small media files use data
 URLs inside the trusted UI; unsupported or large media can still be opened externally.
 """
 from __future__ import annotations
@@ -26,7 +26,8 @@ MEDIA = {'.png': ('image', 'image/png'), '.jpg': ('image', 'image/jpeg'),
          '.jpeg': ('image', 'image/jpeg'), '.gif': ('image', 'image/gif'),
          '.webp': ('image', 'image/webp'), '.bmp': ('image', 'image/bmp'),
          '.mp3': ('audio', 'audio/mpeg'), '.wav': ('audio', 'audio/wav'),
-         '.ogg': ('audio', 'audio/ogg'), '.mp4': ('video', 'video/mp4'),
+         '.ogg': ('audio', 'audio/ogg'), '.m4a': ('audio', 'audio/mp4'),
+         '.flac': ('audio', 'audio/flac'), '.mp4': ('video', 'video/mp4'),
          '.webm': ('video', 'video/webm')}
 
 
@@ -78,7 +79,9 @@ def preview(path: str) -> dict:
             try:
                 entries = [{'index': i, 'name': _display_name(info.filename),
                             'size': info.file_size, 'directory': info.is_dir(),
-                            'text': Path(info.filename).suffix.lower() in TEXT_EXTENSIONS and not info.is_dir()}
+                            'text': Path(info.filename).suffix.lower() in TEXT_EXTENSIONS and not info.is_dir(),
+                            'previewable': (Path(info.filename).suffix.lower() in TEXT_EXTENSIONS or
+                                            Path(info.filename).suffix.lower() in MEDIA) and not info.is_dir()}
                            for i, info in enumerate(items[:DISPLAY_ZIP_ENTRIES])]
                 return {'ok': True, 'kind': 'zip', 'name': _display_name(file.name), 'entries': entries,
                         'message': f'Showing {len(entries)} of {len(items)} archive entries. Nothing was extracted.'}
@@ -118,18 +121,28 @@ def archive_entry(path: str, index: int, name: str) -> dict:
             info = items[index]
             if _display_name(info.filename) != name:
                 raise PreviewError('The archive changed. Refresh its preview.')
-            if info.is_dir() or Path(info.filename).suffix.lower() not in TEXT_EXTENSIONS:
-                raise PreviewError('Only text and code entries can be previewed inside ZIP files.')
+            ext = Path(info.filename).suffix.lower()
+            if info.is_dir() or (ext not in TEXT_EXTENSIONS and ext not in MEDIA):
+                raise PreviewError('This archive entry type is not supported for preview.')
             if info.flag_bits & 1:
                 raise PreviewError('Encrypted ZIP entries cannot be previewed.')
-            if info.file_size > MAX_TEXT_BYTES or info.file_size > max(info.compress_size, 1) * MAX_RATIO:
+            is_text = ext in TEXT_EXTENSIONS
+            kind, mime = ('text', '') if is_text else MEDIA[ext]
+            limit = MAX_TEXT_BYTES if is_text else (MAX_IMAGE_BYTES if kind == 'image' else MAX_MEDIA_BYTES)
+            if info.file_size > limit or info.file_size > max(info.compress_size, 1) * MAX_RATIO:
                 raise PreviewError('This archive entry is too large or highly compressed to preview safely.')
             with archive.open(info, 'r') as stream:
-                data = stream.read(MAX_TEXT_BYTES + 1)
-            if len(data) > MAX_TEXT_BYTES:
+                data = stream.read(limit + 1)
+            if len(data) > limit:
                 raise PreviewError('This archive entry is too large to preview safely.')
-            return {'ok': True, 'kind': 'text', 'name': _display_name(info.filename),
-                    'text': _decode(data), 'truncated': False, 'message': 'Preview only; no files were extracted.'}
+            result = {'ok': True, 'kind': kind, 'name': _display_name(info.filename),
+                      'message': 'Preview only; no files were extracted.'}
+            if is_text:
+                result.update(text=_decode(data), truncated=False)
+            else:
+                result['data'] = 'data:' + mime + ';base64,' + base64.b64encode(data).decode('ascii')
+                result['message'] += ' Media playback depends on WebView2 codecs.'
+            return result
         finally:
             archive.close()
     except PreviewError as error:

@@ -208,8 +208,8 @@ progress, pause/resume, cancellation, opening, folder access and removal from th
 Private download records stay in memory, but files the user downloads remain on disk.
 Completed downloads can be previewed in the tools panel: UTF-8 text/code (first 256 KB),
 common images (up to 4 MB), and small audio/video files (up to 8 MB, codec support depends on
-WebView2). ZIP files up to 50 MB can be listed, and small text members read without extracting
-files; entry count and compression limits apply. Unsupported formats, including PDF, can be opened
+WebView2). ZIP files up to 50 MB can be listed, and supported small text, image, audio and video members previewed without extracting
+files; entry count, size and compression limits apply. Unsupported formats, including PDF, can be opened
 in another application. Text and archive names are displayed as text, not run as markup.
 Collections and saved page positions are per environment; Ghost keeps its own memory-only library.
 The page outline extracts headings locally. Capsule export creates an Android-compatible version-1
