@@ -275,6 +275,8 @@ var downloadPreview = null;
 var downloadPreviewId = null;
 var previewBusy = false;
 var reminderForm = {text: '', due: ''};
+var siteDataBusy = false;
+var siteDataResult = null;
 var outlineResult = null;
 var outlineLoading = false;
 var vpnView = false;
@@ -903,6 +905,10 @@ function renderVpn(panel) {
     acts.appendChild(control); row.appendChild(acts); panel.appendChild(row);
   });
   panel.appendChild(text('p', 'Opening a dialog is not a connection confirmation. Refresh to check the status reported by Windows. VPN routing and leak protection depend on your Windows configuration and provider.', 'facts'));
+  var explanation = document.createElement('details');
+  explanation.appendChild(text('summary', 'Why is this different from Android?'));
+  explanation.appendChild(text('p', 'Android Phormi uses its own embedded OpenVPN engine and offers its own server/profile experience. This Windows version does not contain that engine or import those OpenVPN profiles. It lists compatible profiles that you configure in Windows and uses Windows dialogs to connect. No server or kill switch is supplied by Phormi on Windows.', 'lede'));
+  panel.appendChild(explanation);
 }
 
 function loadOutline() {
@@ -1220,6 +1226,24 @@ function renderPanel() {
     });
     scripts.disabled = !!state.scriptPolicyError;
     panel.appendChild(scripts);
+    panel.appendChild(text('h2', 'Clear website data'));
+    panel.appendChild(text('p', 'Clear cookies, website storage and service workers for every site in this environment. This may sign you out; open pages can recreate data. Phormi history, downloads, saved passwords and the network disk cache are not cleared.', 'lede'));
+    var clearSites = button(siteDataBusy ? 'Clearing website data…' : 'Clear website data…', function () {
+      if (siteDataBusy || !api()) { return; }
+      if (!window.confirm('Clear cookies and website storage for all sites in this environment? You may be signed out. Open pages may recreate data. This cannot be undone.')) { return; }
+      siteDataBusy = true; siteDataResult = null; renderPanel();
+      api().clear_site_data(true).then(function (result) {
+        siteDataBusy = false; siteDataResult = result;
+        say(result && result.message || 'Could not confirm site-data clearing.', !!(result && result.ok));
+        if (panelOpen && !vpnView) { renderPanel(); }
+      }).catch(function () {
+        siteDataBusy = false; siteDataResult = {ok:false, message:'Could not confirm site-data clearing.'};
+        say(siteDataResult.message, false); if (panelOpen && !vpnView) { renderPanel(); }
+      });
+    });
+    clearSites.disabled = siteDataBusy;
+    panel.appendChild(clearSites);
+    if (siteDataResult) { panel.appendChild(text('p', siteDataResult.message, 'notice')); }
   }
   panel = section('settings');
   panel.appendChild(text('h2', 'Appearance'));

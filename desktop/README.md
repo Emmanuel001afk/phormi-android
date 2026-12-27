@@ -275,6 +275,12 @@ remains available. Phormi's own page tools may still inject scripts, and this co
 cookies, clear site data, or lock the browser. Ghost changes are memory-only. This is one Security
 Center control, not a full port of Android's Security Center.
 
+**Clear website data.** The Security panel can request WebView2 to clear all site data for the
+current environment, including cookies, website storage and service workers. Phormi waits for the
+WebView2 completion result, but open sites may immediately recreate data. Other environments are
+not cleared. This action does not clear Phormi browsing history, downloaded files, saved passwords,
+or the network disk cache. It can sign you out of websites and cannot be undone.
+
 **Reminders.** Tools → Reminders saves local review-only reminders per browsing environment;
 Ghost reminders are memory-only. A badge appears when a reminder is due while Phormi is open, and
 an overdue reminder appears when the environment is reopened. Phormi does not run instructions
@@ -299,7 +305,9 @@ through Windows' own RAS dialog, plus a shortcut to Windows VPN settings for add
 profiles. Profile credentials and routing remain under Windows' control. Windows must have a
 compatible VPN profile configured; this does not import Android/OpenVPN profiles, provide a VPN
 server, implement a kill switch, or guarantee leak protection. Refresh shows Windows-reported
-status; opening a dialog alone does not confirm a connection. Shared profiles are listed where
+status; opening a dialog alone does not confirm a connection. Android Phormi uses an embedded
+OpenVPN engine and its own server/profile experience; the Windows interface currently uses Windows
+profiles instead and does not provide equivalent Android OpenVPN functionality. Shared profiles are listed where
 Windows permits access; ambiguous names are managed via Settings. Automated tests do not establish
 compatibility with every provider or prove a live VPN connection.
 

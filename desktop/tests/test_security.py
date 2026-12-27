@@ -95,3 +95,24 @@ class LazyWindowsBackendTest(unittest.TestCase):
             self.assertTrue(backend.set_website_script_enabled(False))
             self.assertFalse(backend._website_script_enabled)
             self.assertIsNone(backend._shell.form)
+
+
+class ClearSiteDataTest(unittest.TestCase):
+    def test_confirmation_active_profile_and_failures(self):
+        backend, app, _ = make()
+        app.start()
+        bridge = backend.chrome_window().js_api
+        for value in (False, None, 'true', 1):
+            self.assertFalse(bridge.clear_site_data(value)['ok'])
+        self.assertEqual([], backend.cleared_site_data)
+        active = app.active_tab().handle
+        self.assertTrue(bridge.clear_site_data(True)['ok'])
+        self.assertEqual([active], backend.cleared_site_data)
+        self.assertTrue(all(page.js_api is None for page in backend.page_windows()))
+        backend.clear_site_data = lambda handle: {'ok': False, 'message': 'Clear not confirmed.'}
+        self.assertFalse(bridge.clear_site_data(True)['ok'])
+        app.shutdown()
+
+    def test_refuses_without_open_page(self):
+        _, app, _ = make()
+        self.assertFalse(app.clear_site_data(True)['ok'])

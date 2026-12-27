@@ -224,6 +224,21 @@ def main() -> int:
                     time.sleep(0.1)
                 assert test_page.window.evaluate_js("window.__siteScriptRan === true") is True, 'page scripts did not run after re-enabling'
                 print('::notice::Windows website script setting, new navigation and bridge isolation passed', flush=True)
+                # Verify WebView2 itself clears real cookies and local storage in this profile.
+                assert test_page.window.evaluate_js("document.cookie='phormi_clear_test=before; path=/'; localStorage.setItem('phormi_clear_test','before'); document.cookie.includes('phormi_clear_test=before') && localStorage.getItem('phormi_clear_test') === 'before'") is True
+                assert first.window.evaluate_js("document.cookie.includes('phormi_clear_test=before') && localStorage.getItem('phormi_clear_test') === 'before'") is True, 'test tabs did not share profile data'
+                toolbar.evaluate_js("window.confirm = function(){return true;}; document.querySelector('[data-section=security]').click(); Array.from(document.querySelectorAll('#section-security button')).find(b => b.textContent === 'Clear website data…').click(); true")
+                end = time.monotonic() + 35
+                while toolbar.evaluate_js("siteDataResult === null") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert toolbar.evaluate_js("siteDataResult && siteDataResult.ok"), 'WebView2 did not confirm clearing site data'
+                assert 'undefined' == test_page.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.clear_site_data)"), 'website received site-data bridge'
+                test_page.window.load_url(address + '?after-site-clear')
+                end = time.monotonic() + 15
+                while test_page.window.evaluate_js("location.search !== '?after-site-clear'") and time.monotonic() < end:
+                    time.sleep(0.1)
+                assert test_page.window.evaluate_js("!document.cookie.includes('phormi_clear_test=') && localStorage.getItem('phormi_clear_test') === null") is True, 'cookie or local storage survived clearing'
+                print('::notice::Windows WebView2 site-data clearing removed test cookie and local storage', flush=True)
             except BaseException:
                 error = traceback.format_exc()
                 failures.append(error)

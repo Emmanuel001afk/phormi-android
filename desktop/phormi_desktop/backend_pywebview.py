@@ -104,6 +104,7 @@ class PyWebViewBackend:
         self._download_operations: dict[str, tuple] = {}
         self._download_picker = None  # integration injection; production always uses native Save As
         self._website_script_enabled = True
+        self._clear_site_data_lock = threading.Lock()
 
     # --- import ---------------------------------------------------------------------
     @property
@@ -161,6 +162,54 @@ class PyWebViewBackend:
             return True
         except Exception:
             return False
+
+    def clear_site_data(self, handle: Any) -> dict:
+        """Clear this WebView2 profile's site data and wait for the native completion."""
+        managed = self._managed_for(handle)
+        if not self._shell or not managed or managed is self._control:
+            return {'ok': False, 'message': 'Site-data clearing requires an open Windows WebView2 page.'}
+        if not self._clear_site_data_lock.acquire(blocking=False):
+            return {'ok': False, 'message': 'A site-data clearing request is still in progress.'}
+        done = threading.Event()
+        gate = threading.Lock()
+        result: list[bool] = []
+        def finish(ok: bool) -> None:
+            with gate:
+                if result:
+                    return
+                result.append(ok)
+                self._clear_site_data_lock.release()
+                done.set()
+        def begin() -> None:
+            try:
+                from System import Action  # type: ignore
+                from Microsoft.Web.WebView2.Core import CoreWebView2BrowsingDataKinds  # type: ignore
+                native = managed.window.native
+                if native is None or native.IsDisposed or native.webview.CoreWebView2 is None:
+                    finish(False)
+                    return
+                profile = native.webview.CoreWebView2.Profile
+                task = profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.AllSite)
+                def completed() -> None:
+                    try:
+                        task.GetAwaiter().GetResult()
+                        finish(True)
+                    except Exception:
+                        finish(False)
+                task.GetAwaiter().OnCompleted(Action(completed))
+            except Exception:
+                finish(False)
+        try:
+            self._shell._invoke(begin)
+        except TimeoutError:
+            # The GUI delegate may still execute. Keep the lock until its completion callback.
+            return {'ok': False, 'message': 'Could not confirm whether clearing started. It may still complete; do not retry yet.'}
+        except Exception:
+            finish(False)
+        if not done.wait(30):
+            return {'ok': False, 'message': 'Clearing is still in progress or could not be confirmed. Do not retry yet.'}
+        return {'ok': result[0], 'message': ('WebView2 site data was cleared for this environment. Open pages may recreate it.'
+                if result[0] else 'WebView2 did not confirm site-data clearing. No complete removal is claimed.')}
 
     def set_site_mode_resolver(self, resolver: Callable[[str], str]) -> None:
         self._site_mode_resolver = resolver

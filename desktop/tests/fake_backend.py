@@ -60,8 +60,13 @@ class FakeBackend:
         self.scripts_available = True
         self.scripts_enabled = True
         self.script_apply_success = True
+        self.cleared_site_data = []
 
     # --- backend protocol -------------------------------------------------------------
+    def clear_site_data(self, handle: Any) -> dict:
+        self.cleared_site_data.append(handle)
+        return {'ok': True, 'message': 'Site data cleared.'}
+
     def script_control_available(self) -> bool:
         return self.scripts_available
 
