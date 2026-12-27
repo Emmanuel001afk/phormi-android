@@ -64,13 +64,14 @@ class FilePreviewTest(unittest.TestCase):
     def test_zip_media_is_bounded_preserved_and_never_extracted(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root, 'archive.zip')
+            sound_entry = '../' + Path(root).name + '-sound.m4a'
             with zipfile.ZipFile(path, 'w') as archive:
-                archive.writestr('../sound.m4a', b'fake audio bytes')
+                archive.writestr(sound_entry, b'fake audio bytes')
                 archive.writestr('movie.webm', b'fake video bytes')
                 archive.writestr('script.svg', '<svg onload="alert(1)"/>')
             listing = file_preview.preview(str(path))
             self.assertEqual([True, True, False], [entry['previewable'] for entry in listing['entries']])
-            audio = file_preview.archive_entry(str(path), 0, '../sound.m4a')
+            audio = file_preview.archive_entry(str(path), 0, sound_entry)
             self.assertEqual('audio', audio['kind'])
             prefix, data = audio['data'].split(',', 1)
             self.assertEqual('data:audio/mp4;base64', prefix)
@@ -79,10 +80,11 @@ class FilePreviewTest(unittest.TestCase):
             self.assertEqual('video', video['kind'])
             self.assertEqual(b'fake video bytes', base64.b64decode(video['data'].split(',', 1)[1]))
             with patch('phormi_desktop.file_preview.MAX_MEDIA_BYTES', 2):
-                self.assertFalse(file_preview.archive_entry(str(path), 0, '../sound.m4a')['ok'])
+                self.assertFalse(file_preview.archive_entry(str(path), 0, sound_entry)['ok'])
             self.assertFalse(file_preview.archive_entry(str(path), 2, 'script.svg')['ok'])
-            self.assertFalse(Path(root).parent.joinpath('sound.m4a').exists())
+            self.assertFalse(Path(root).parent.joinpath(Path(root).name + '-sound.m4a').exists())
 
+    def test_supported_media_has_bounded_safe_data_url_and_svg_is_refused(self):
         with tempfile.TemporaryDirectory() as root:
             image = Path(root, 'image.png')
             image.write_bytes(b'not-real-image')
