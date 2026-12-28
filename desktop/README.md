@@ -318,8 +318,8 @@ Entries are unverified, volunteer-operated and may be stale; the operator may ob
 Country, performance and logging claims are supplied by the directory, not verified by Phormi.
 Results are held in memory, capped and searchable; profiles are discarded and cannot be connected
 to in this preview. A narrow profile-format preflight rejects file paths, scripts, unsupported
-directives, mismatched or private endpoints and malformed inline credentials before reporting a
-pass. This preflight does not validate server identity or mean it is safe to run the profile;
+directives, mismatched or private endpoints and malformed inline PEM encoding before reporting a
+pass. It does not verify certificates or private keys. This preflight does not validate server identity or mean it is safe to run the profile;
 engine-side protections and a full connection lifecycle are still required. A working Windows OpenVPN engine, driver, secure connection lifecycle and
 end-to-end tunnel tests are still needed before Android VPN functionality is equivalent.
 
