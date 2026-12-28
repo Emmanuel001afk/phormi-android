@@ -921,6 +921,7 @@ function renderVpnDirectory(panel) {
       info.appendChild(text('strong', server.country + ' (' + server.countryCode + ') · ' + server.ip));
       info.appendChild(text('small', 'Reported ping ' + server.ping + ' ms · speed ' + server.speed + ' bps · sessions ' + server.sessions));
       info.appendChild(text('small', 'Operator: ' + (server.operator || 'not declared') + ' · Log policy: ' + (server.logPolicy || 'not declared') + ' · ' + server.sources.join(' + ')));
+      info.appendChild(text('small', 'Profile format preflight: ' + (server.profilePreflight ? 'passed' : 'unsupported') + ' · not a security or connection guarantee'));
       row.appendChild(info); list.appendChild(row);
     });
   }

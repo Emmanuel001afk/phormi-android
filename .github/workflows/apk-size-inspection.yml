@@ -32,6 +32,7 @@ jobs:
           for p in sorted(Path('.').glob('old/**/*.apk')) + sorted(Path('.').glob('current/**/*.apk')):
               h = hashlib.sha256(p.read_bytes()).hexdigest()
               print(f'{p}: {p.stat().st_size} bytes ({p.stat().st_size / 1048576:.2f} MiB), sha256 {h}')
+              print(f'::notice title=APK size::{p}: {p.stat().st_size} bytes ({p.stat().st_size / 1048576:.2f} MiB); sha256 {h}')
               with zipfile.ZipFile(p) as apk:
                   groups = collections.defaultdict(int)
                   for entry in apk.infolist():

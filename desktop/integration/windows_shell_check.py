@@ -299,7 +299,7 @@ def main() -> int:
                         {'source': 'test', 'ok': True, 'count': 1}], 'servers': [{
                         'country': 'Testland', 'countryCode': 'TT', 'ip': '198.51.100.2', 'host': 'test',
                         'ping': 12, 'speed': 100, 'sessions': 1, 'operator': '<script>bad</script>',
-                        'logPolicy': 'unknown', 'sources': ['test']}]}
+                        'logPolicy': 'unknown', 'profilePreflight': True, 'sources': ['test']}]}
                     toolbar.evaluate_js("var previousConfirm = window.confirm; window.confirm = function(){return true}; Array.from(document.querySelectorAll('#panel button')).find(b => b.textContent === 'Fetch public servers').click(); window.confirm = previousConfirm; true")
                     end = time.monotonic() + 10
                     while not toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Testland')") and time.monotonic() < end:
@@ -307,6 +307,8 @@ def main() -> int:
                     assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Testland')"), 'Public directory preview not displayed'
                     assert toolbar.evaluate_js("document.querySelector('#panel script') === null"), 'Directory metadata was interpreted as HTML'
                     assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('not implemented')"), 'Missing honest VPN connection warning'
+                    assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Profile format preflight: passed')"), 'Profile preflight missing'
+                    assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('not a security or connection guarantee')"), 'Profile warning missing'
                     toolbar.evaluate_js("var x = document.querySelector('#panel input[type=search]'); x.value='nomatch'; x.dispatchEvent(new Event('input')); true")
                     assert toolbar.evaluate_js("!document.getElementById('panel').textContent.includes('Testland')"), 'Public directory filter did not work'
                     assert 'undefined' == first.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.vpn_directory)")

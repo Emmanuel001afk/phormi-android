@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from .openvpn_profile import ProfileError, prepare_profile
+
 MAX_BYTES = 5_000_000
 MAX_ROWS = 400
 MAX_PROFILE_BYTES = 100_000
@@ -61,23 +63,25 @@ def _number(value: str, default: int = 0) -> int:
         return default
 
 
-def _looks_like_profile(encoded: str) -> bool:
-    """Reject malformed cells; this is NOT a security validation or permission to execute."""
+def _decode_profile(encoded: str) -> str | None:
+    """Reject malformed cells; this is NOT permission to execute the returned data."""
     compact = ''.join(encoded.split())
     if not compact or len(compact) > (MAX_PROFILE_BYTES * 4 // 3 + 8):
-        return False
+        return None
     try:
         raw = base64.b64decode(compact, altchars=b'-_', validate=True)
         if len(raw) > MAX_PROFILE_BYTES:
-            return False
+            return None
         config = raw.decode('utf-8-sig')
     except (ValueError, UnicodeError, binascii.Error):
-        return False
+        return None
     lines = [line.strip() for line in config.splitlines() if line.strip()
              and not line.lstrip().startswith(('#', ';'))]
     names = [line.split(None, 1)[0].lower() for line in lines]
-    return (any(line.lower().startswith('remote ') and len(line.split()) > 1 for line in lines)
-            and ('<ca>' in names or 'ca' in names) and ('proto' in names or 'dev' in names))
+    if (any(line.lower().startswith('remote ') and len(line.split()) > 1 for line in lines)
+            and ('<ca>' in names or 'ca' in names) and ('proto' in names or 'dev' in names)):
+        return config
+    return None
 
 
 def parse_csv(payload: str, source_label: str) -> list[dict]:
@@ -113,9 +117,18 @@ def parse_csv(payload: str, source_label: str) -> list[dict]:
                 address = str(ipaddress.ip_address(address))
             except ValueError:
                 continue
-            if not _looks_like_profile(field('OpenVPN_ConfigData_Base64')):
+            config = _decode_profile(field('OpenVPN_ConfigData_Base64'))
+            if config is None:
                 continue
+            try:
+                prepare_profile(config, address)
+                profile_preflight = True
+            except ProfileError:
+                profile_preflight = False
+            # Never send the profile or its embedded keys to the toolbar.
+            del config
             entries.append({
+                'profilePreflight': profile_preflight,
                 'ip': address,
                 'host': _label(field('HostName')),
                 'country': _label(field('CountryLong')) or 'Unknown',

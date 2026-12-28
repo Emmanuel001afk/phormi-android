@@ -34,8 +34,20 @@ class DirectoryTests(unittest.TestCase):
         self.assertEqual(servers[0]['operator'], 'Operator <script>')
         self.assertEqual(servers[0]['ip'], '198.51.100.2')
         self.assertEqual(servers[0]['sources'], ['Mirror'])
-        self.assertNotIn('profile', str(servers[0]).lower())
+        self.assertFalse(servers[0]['profilePreflight'])
+        self.assertNotIn('config', servers[0])
         self.assertNotIn(profile(), repr(servers))
+
+    def test_format_check_runs_without_exposing_profile(self):
+        from tests.test_openvpn_profile import IP, PROFILE
+        result = directory.parse_csv(feed(row(ip=IP, config=profile(PROFILE))), 'test')
+        self.assertTrue(result[0]['profilePreflight'])
+        self.assertNotIn(PROFILE, repr(result))
+        self.assertNotIn('PRIVATE KEY', repr(result))
+        bad = PROFILE + 'up evil.bat\n'
+        result = directory.parse_csv(feed(row(ip=IP, config=profile(bad))), 'test')
+        self.assertFalse(result[0]['profilePreflight'])
+        self.assertNotIn('evil.bat', repr(result))
 
     def test_reordered_header_and_csv_quoted_values(self):
         values = dict(zip(directory.COLUMNS, row(operator='A, B')))
