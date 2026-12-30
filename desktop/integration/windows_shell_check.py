@@ -302,7 +302,9 @@ def main() -> int:
                         time.sleep(0.1)
                     assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('<Office>')"), 'VPN list not displayed'
                     assert toolbar.evaluate_js("document.querySelector('#panel office') === null"), 'VPN profile was interpreted as HTML'
-                    toolbar.evaluate_js("Array.from(document.querySelectorAll('#panel button')).find(b => b.textContent === 'Connect').click(); true")
+                    assert toolbar.evaluate_js("!!document.querySelector('#public-vpn-servers') && !!document.querySelector('#windows-vpn-profiles') && !!(document.querySelector('#public-vpn-servers').compareDocumentPosition(document.querySelector('#windows-vpn-profiles')) & Node.DOCUMENT_POSITION_FOLLOWING)"), 'Public OpenVPN directory must precede Windows profiles'
+                    assert toolbar.evaluate_js("!!Array.from(document.querySelectorAll('#windows-vpn-profiles button')).find(b => b.textContent === 'Connect' && !b.disabled)"), 'Windows profile connect control was not available'
+                    toolbar.evaluate_js("Array.from(document.querySelectorAll('#windows-vpn-profiles button')).find(b => b.textContent === 'Connect').click(); true")
                     end = time.monotonic() + 10
                     while not toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Connected')") and time.monotonic() < end:
                         time.sleep(0.1)
@@ -321,6 +323,8 @@ def main() -> int:
                     assert toolbar.evaluate_js("document.querySelector('#panel script') === null"), 'Directory metadata was interpreted as HTML'
                     assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('not implemented')"), 'Missing honest VPN connection warning'
                     assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('Profile format preflight: passed')"), 'Profile preflight missing'
+                    assert toolbar.evaluate_js("!!Array.from(document.querySelectorAll('#public-vpn-servers button')).find(b => b.textContent === 'Connect unavailable' && b.disabled)"), 'Unavailable public connection must be visible but disabled'
+                    assert toolbar.evaluate_js("!!Array.from(document.querySelectorAll('#windows-vpn-profiles button')).find(b => b.textContent === 'Disconnect' && !b.disabled)"), 'Windows profile disconnect control missing'
                     assert toolbar.evaluate_js("document.getElementById('panel').textContent.includes('not a security or connection guarantee')"), 'Profile warning missing'
                     toolbar.evaluate_js("var x = document.querySelector('#panel input[type=search]'); x.value='nomatch'; x.dispatchEvent(new Event('input')); true")
                     assert toolbar.evaluate_js("!document.getElementById('panel').textContent.includes('Testland')"), 'Public directory filter did not work'

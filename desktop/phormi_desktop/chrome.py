@@ -892,7 +892,8 @@ function loadVpnDirectory() {
   });
 }
 function renderVpnDirectory(panel) {
-  panel.appendChild(text('h3', 'Public server directory · preview'));
+  panel.id = 'public-vpn-servers';
+  panel.appendChild(text('h3', 'Public OpenVPN servers · preview'));
   panel.appendChild(text('p', 'Browse volunteer-operated VPN Gate servers. Windows OpenVPN connection is not implemented yet; directory results cannot connect or protect traffic.', 'lede'));
   var fetchButton = button(vpnDirectoryBusy ? 'Fetching directory…' : 'Fetch public servers', loadVpnDirectory);
   fetchButton.disabled = vpnDirectoryBusy; panel.appendChild(fetchButton);
@@ -922,23 +923,33 @@ function renderVpnDirectory(panel) {
       info.appendChild(text('small', 'Reported ping ' + server.ping + ' ms · speed ' + server.speed + ' bps · sessions ' + server.sessions));
       info.appendChild(text('small', 'Operator: ' + (server.operator || 'not declared') + ' · Log policy: ' + (server.logPolicy || 'not declared') + ' · ' + server.sources.join(' + ')));
       info.appendChild(text('small', 'Profile format preflight: ' + (server.profilePreflight ? 'passed' : 'unsupported') + ' · not a security or connection guarantee'));
-      row.appendChild(info); list.appendChild(row);
+      row.appendChild(info);
+      var unavailable = button('Connect unavailable', function () {});
+      unavailable.disabled = true;
+      unavailable.title = 'Phormi cannot connect to public OpenVPN servers on Windows yet';
+      unavailable.setAttribute('aria-label', 'Connect unavailable: Windows OpenVPN is not implemented');
+      row.appendChild(unavailable); list.appendChild(row);
     });
   }
   search.addEventListener('input', filter); filter();
 }
 function renderVpn(panel) {
   panel.appendChild(button('← Browser tools', function () { vpnView = false; renderPanel(); }));
-  panel.appendChild(text('h2', 'Windows VPN'));
-  panel.appendChild(text('p', 'Windows manages VPN profiles, sign-in and network routing. Configure a compatible VPN in Windows settings; Android OpenVPN profiles are not imported.', 'lede'));
+  panel.appendChild(text('h2', 'VPN'));
+  var directory = document.createElement('section');
+  renderVpnDirectory(directory); panel.appendChild(directory);
+  var windows = document.createElement('section'); windows.id = 'windows-vpn-profiles';
+  panel.appendChild(windows);
+  windows.appendChild(text('h3', 'Windows VPN profiles'));
+  windows.appendChild(text('p', 'Windows manages these profiles, sign-in and network routing. Configure a compatible VPN in Windows settings; Android OpenVPN profiles are not imported.', 'lede'));
   var tools = document.createElement('div'); tools.className = 'acts';
   tools.appendChild(button('Windows VPN settings', function () {
     api().vpn_settings().then(function (result) { say(result.message, result.ok); })
       .catch(function () { say('Could not open Windows VPN settings.', false); });
   }));
   tools.appendChild(button(vpnBusy ? 'Checking…' : 'Refresh status', loadVpn));
-  panel.appendChild(tools);
-  panel.appendChild(text('p', vpnBusy ? 'Checking Windows VPN profiles…' :
+  windows.appendChild(tools);
+  windows.appendChild(text('p', vpnBusy ? 'Checking Windows VPN profiles…' :
     (vpnResult ? vpnResult.message : 'Select Refresh status to check Windows profiles.'), 'lede'));
   ((vpnResult && vpnResult.profiles) || []).forEach(function (profile) {
     var row = document.createElement('div'); row.className = 'row';
@@ -951,10 +962,9 @@ function renderVpn(panel) {
     var connected = profile.status.toLowerCase() === 'connected';
     var control = button(connected ? 'Disconnect' : 'Connect', function () { vpnAction(profile, !connected); });
     control.disabled = vpnBusy || (!connected && profile.status.toLowerCase() !== 'disconnected');
-    acts.appendChild(control); row.appendChild(acts); panel.appendChild(row);
+    acts.appendChild(control); row.appendChild(acts); windows.appendChild(row);
   });
-  panel.appendChild(text('p', 'Opening a dialog is not a connection confirmation. Refresh to check the status reported by Windows. VPN routing and leak protection depend on your Windows configuration and provider.', 'facts'));
-  renderVpnDirectory(panel);
+  windows.appendChild(text('p', 'Opening a dialog is not a connection confirmation. Refresh to check the status reported by Windows. VPN routing and leak protection depend on your Windows configuration and provider.', 'facts'));
   var explanation = document.createElement('details');
   explanation.appendChild(text('summary', 'Why is this different from Android?'));
   explanation.appendChild(text('p', 'Android Phormi uses its own embedded OpenVPN engine and offers its own server/profile experience. This Windows version does not contain that engine or import those OpenVPN profiles. It lists compatible profiles that you configure in Windows and uses Windows dialogs to connect. The public directory is only a preview; no OpenVPN connection or kill switch is supplied by Phormi on Windows.', 'lede'));

@@ -301,9 +301,11 @@ memory, not saved. Closing Phormi forgets access but does not guarantee remote d
 servers and durable mailbox recovery are not implemented. Automated checks use a simulated provider,
 not a live mailbox.
 
-**Windows VPN.** The VPN button lists profiles reported by Windows and offers connect/disconnect
-through Windows' own RAS dialog, plus a shortcut to Windows VPN settings for adding and editing
-profiles. Profile credentials and routing remain under Windows' control. Windows must have a
+**Windows VPN.** The VPN panel shows the public OpenVPN server preview first and Windows
+profiles below it. Public servers have a disabled “Connect unavailable” control because Phormi
+cannot yet connect to them. The Windows section lists profiles reported by Windows and offers
+connect/disconnect through Windows' own RAS dialog, plus a shortcut to Windows VPN settings for
+adding and editing profiles. It does not discover or control arbitrary VPN apps. Profile credentials and routing remain under Windows' control. Windows must have a
 compatible VPN profile configured; this does not import Android/OpenVPN profiles, provide a VPN
 server, implement a kill switch, or guarantee leak protection. Refresh shows Windows-reported
 status; opening a dialog alone does not confirm a connection. Android Phormi uses an embedded
@@ -330,6 +332,7 @@ I002 installer and checks the SHA-256 published in the versioned
 [winget manifest](https://github.com/microsoft/winget-pkgs/tree/master/manifests/o/OpenVPNTechnologies/OpenVPN/2.7.902)
 as well as its Authenticode signature. OpenVPN Community is GPLv2; distribution must comply with
 its licensing and source-availability requirements.
+There is no automatic fallback between Windows profiles and the public OpenVPN directory.
 
 **Windows default browser.** Install using `PhormiDesktop-Setup.exe`, then choose Phormi in
 Windows **Settings → Apps → Default apps**. The browser's Settings panel has a shortcut to that
