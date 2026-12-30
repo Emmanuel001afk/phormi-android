@@ -381,14 +381,15 @@ class PyWebViewBackend:
             window = Window(uid="child_" + uuid4().hex[:8], title=title, url=url,
                             html=html, js_api=js_api, x=rect.x, y=rect.y,
                             width=rect.width, height=rect.height, resizable=resizable,
-                            frameless=frameless, on_top=on_top, background_color="#FFFDF7")
+                            frameless=frameless, on_top=on_top, easy_drag=not bool(self._shell),
+                            background_color="#FFFDF7")
             self.webview.windows.append(window)
         else:
             window = self.webview.create_window(
                 title=title, url=url, html=html, js_api=js_api,
                 x=rect.x, y=rect.y, width=rect.width, height=rect.height,
                 resizable=resizable, frameless=frameless, on_top=on_top,
-                background_color="#FFFDF7",
+                easy_drag=not bool(self._shell), background_color="#FFFDF7",
             )
         managed = _Managed(window)
         # This private attribute is not exposed through the page's js_api.

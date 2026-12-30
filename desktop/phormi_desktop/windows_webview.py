@@ -9,6 +9,16 @@ its form; recreating the HWND during initialization can prevent subsequent tabs 
 from __future__ import annotations
 
 import os
+import json
+
+
+def is_window_move_message(value: str) -> bool:
+    """The native WinForms frame owns geometry, never web content or the HTML toolbar."""
+    try:
+        message = json.loads(value)
+        return isinstance(message, list) and bool(message) and message[0] == 'pywebviewMoveWindow'
+    except (TypeError, ValueError):
+        return False
 
 
 def install_deferred_initialization() -> None:
@@ -65,6 +75,7 @@ def install_deferred_initialization() -> None:
         # The shell calls EnsureCoreWebView2Async in before_show after fixing the parent.
 
     original_download_starting = cls.on_download_starting
+    original_script_notify = cls.on_script_notify
     original_navigation_start = cls.on_navigation_start
     original_web_resource_request = cls.on_web_resource_request
     private_cookies_cleared = False
@@ -133,6 +144,17 @@ def install_deferred_initialization() -> None:
         if callback is not None:
             callback(self, args)
 
+    def on_script_notify(self, sender, args):
+        # pywebview also exposes a drag-region move message to any webpage. Disable it for
+        # this native-frame shell even when a website uses a matching CSS class or sends it
+        # directly. Windows title-bar dragging remains native and is unaffected.
+        try:
+            if is_window_move_message(args.get_WebMessageAsJson()):
+                return
+        except Exception:
+            pass
+        original_script_notify(self, sender, args)
+
     def on_download_starting(self, sender, args):
         callback = getattr(self.pywebview_window, '_phormi_download_starting', None)
         if callback is None:
@@ -153,6 +175,7 @@ def install_deferred_initialization() -> None:
     cls.on_webview_ready = on_webview_ready
     cls.on_new_window_request = on_new_window_request
     cls.on_download_starting = on_download_starting
+    cls.on_script_notify = on_script_notify
     cls.on_navigation_start = on_navigation_start
     cls.on_web_resource_request = on_web_resource_request
     cls._phormi_deferred_init = True

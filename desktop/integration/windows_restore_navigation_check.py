@@ -89,6 +89,14 @@ def main():
                     bounds.append((int(f.Left), int(f.Top), int(f.Width), int(f.Height), str(f.WindowState)))
                 shell._invoke(snapshot)
                 tab = app.active_tab()
+                for webview in (toolbar, tab.handle.window):
+                    assert not webview.easy_drag, 'easy drag is enabled in the native shell'
+                    webview.evaluate_js("window.dispatchEvent(new MouseEvent('mousedown', {clientX:10, clientY:10, bubbles:true})); window.dispatchEvent(new MouseEvent('mousemove', {screenX:150, screenY:180, bubbles:true})); window.dispatchEvent(new MouseEvent('mouseup', {bubbles:true})); true")
+                    webview.evaluate_js("window.pywebview._jsApiCallback('pywebviewMoveWindow', [10, 180], 'move'); true")
+                time.sleep(.5)
+                shell._invoke(snapshot)
+                assert bounds[-1] == bounds[0], 'a page or toolbar click moved/restored the native window'
+                print('DIAGNOSTIC window-drag injection blocked for chrome and pages', flush=True)
                 toolbar.evaluate_js("document.getElementById('address').value = " + json.dumps(url + '/one') + "; document.getElementById('go').click(); true")
                 wait_for(lambda: tab.handle.window.evaluate_js("location.pathname === '/one'"), 'Go button did not navigate')
                 shell._invoke(snapshot)
