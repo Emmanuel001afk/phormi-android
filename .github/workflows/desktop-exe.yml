@@ -92,6 +92,12 @@ jobs:
           PHORMI_NO_DIALOG: '1'
           PYTHONIOENCODING: utf-8
         run: python desktop/integration/bounded_check.py
+      - name: Exercise restored tabs, navigation and window geometry
+        timeout-minutes: 3
+        env:
+          PHORMI_NO_DIALOG: '1'
+          PYTHONIOENCODING: utf-8
+        run: python desktop/integration/bounded_check.py windows_restore_navigation_check.py
       - name: Exercise Capsule export and import on WebView2
         timeout-minutes: 3
         env:
