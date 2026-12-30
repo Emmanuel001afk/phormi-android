@@ -56,6 +56,42 @@ def make(renderer: str = "edgechromium", ghost: bool = False, urls=(), base: str
     return backend, browser.Browser(backend, session), base_dir
 
 
+class ShortcutsAndClosingTest(unittest.TestCase):
+    def test_shortcuts_target_active_tab_and_keep_unrelated_keys_out(self):
+        backend, app, _ = make()
+        self.assertTrue(app.start().ok)
+        original = app.tabs[0]
+        app.keyboard_shortcut('address')
+        self.assertEqual(backend.focused_chrome, 'address')
+        app.keyboard_shortcut('find')
+        self.assertEqual(backend.focused_chrome, 'find')
+        app.keyboard_shortcut('new')
+        self.assertEqual(len(app.tabs), 2)
+        newest = app.active_tab()
+        app.keyboard_shortcut('reload')
+        self.assertIn('reload', newest.handle.states)
+        app.keyboard_shortcut('previous')
+        self.assertIs(app.active_tab(), original)
+        app.keyboard_shortcut('back')
+        self.assertIn('back', original.handle.states)
+        app.keyboard_shortcut('next')
+        self.assertIs(app.active_tab(), newest)
+        app.keyboard_shortcut('close')
+        self.assertEqual(len(app.tabs), 1)
+        app.shutdown()
+
+    def test_closing_saves_a_page_navigated_by_website_before_next_poll(self):
+        backend, app, _ = make(urls=('https://example.com/old',))
+        app.start()
+        app.tabs[0].handle.url = 'https://example.com/new'
+        app.tabs[0].handle.title = 'New page'
+        app.on_window_closing()
+        record = persistence.read(app.profile_folder)
+        self.assertEqual(record.tabs[0].url, 'https://example.com/new')
+        self.assertEqual(record.tabs[0].title, 'New page')
+        app.shutdown()
+
+
 class AddressTest(unittest.TestCase):
     def test_a_bare_host_gets_the_scheme_it_was_missing(self) -> None:
         self.assertEqual(("https://example.com", None), browser.normalize_address("example.com"))

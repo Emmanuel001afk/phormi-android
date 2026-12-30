@@ -70,14 +70,21 @@ class _Managed:
             operation()
 
     def flush(self) -> None:
-        with self._pending_lock:
-            self.ready.set()
-            queued, self.pending = self.pending, []
-        for operation in queued:
-            try:
-                operation()
-            except Exception:  # noqa: BLE001 - a failed geometry call must not kill the browser
-                continue
+        # Do not publish ready until every pre-show command has run. Otherwise a tab switch or
+        # navigation racing startup can execute immediately, only for an older queued hide/show
+        # to run afterward and leave the selected page invisible. Commands added while flushing
+        # stay in FIFO order. Never hold the lock while calling WinForms.
+        while True:
+            with self._pending_lock:
+                if not self.pending:
+                    self.ready.set()
+                    return
+                queued, self.pending = self.pending, []
+            for operation in queued:
+                try:
+                    operation()
+                except Exception:  # noqa: BLE001 - one failed action must not strand the queue
+                    continue
 
 
 class PyWebViewBackend:
@@ -99,6 +106,7 @@ class PyWebViewBackend:
             self._shell = WindowsShell()
         self._control: Optional[_Managed] = None
         self._open_request_handler: Optional[Callable[[Any, str], None]] = None
+        self._shortcut_handler: Optional[Callable[[str], None]] = None
         self._downloads = None
         self._site_mode_resolver: Optional[Callable[[str], str]] = None
         self._download_operations: dict[str, tuple] = {}
@@ -315,6 +323,22 @@ class PyWebViewBackend:
         except OSError:
             return False
 
+    def set_shortcut_handler(self, handler: Callable[[str], None]) -> None:
+        self._shortcut_handler = handler
+        if self._shell:
+            self._shell.shortcut_handler = handler
+
+    def focus_chrome(self, target: str) -> None:
+        if not self._shell or not self._control or target not in ('address', 'find'):
+            return
+        try:
+            self._shell._invoke(lambda: self._shell.chrome.Focus())
+            script = ("document.getElementById('address').focus(); document.getElementById('address').select(); true"
+                      if target == 'address' else "document.getElementById('find').click(); true")
+            self._control.window.evaluate_js(script)
+        except Exception:  # noqa: BLE001 - view can close while shortcut is being delivered
+            return
+
     def set_open_request_handler(self, handler: Callable[[Any, str], None]) -> None:
         self._open_request_handler = handler
 
@@ -465,13 +489,41 @@ class PyWebViewBackend:
             else:
                 managed.act(managed.window.restore)
 
-    def navigation(self, handle: Any, action: str) -> None:
-        """Ask the actual page to use its webview history, never the privileged chrome view."""
-        scripts = {"back": "history.back(); null", "forward": "history.forward(); null",
-                   "reload": "location.reload(); null"}
+    def navigation(self, handle: Any, action: str) -> bool:
+        """Use the page's native navigation controller, never the privileged toolbar."""
         managed = self._managed_for(handle)
-        if managed and action in scripts:
-            managed.act(lambda: managed.window.evaluate_js(scripts[action]))
+        if not managed or managed.closed or not managed.ready.is_set() or action not in ('back', 'forward', 'reload'):
+            return False
+        if self._shell:
+            succeeded = []
+            def navigate() -> None:
+                view = managed.window.native.webview
+                core = view.CoreWebView2
+                if core is None:
+                    return
+                if action == 'back':
+                    if not core.CanGoBack:
+                        return
+                    core.GoBack()
+                elif action == 'forward':
+                    if not core.CanGoForward:
+                        return
+                    core.GoForward()
+                else:
+                    core.Reload()
+                succeeded.append(True)
+            try:
+                self._shell._invoke(navigate)
+                return bool(succeeded)
+            except Exception:  # noqa: BLE001 - navigating or closing a page can fail
+                return False
+        scripts = {'back': 'history.back(); null', 'forward': 'history.forward(); null',
+                   'reload': 'location.reload(); null'}
+        try:
+            managed.window.evaluate_js(scripts[action])
+            return True
+        except Exception:  # noqa: BLE001 - page may be closing or not scriptable
+            return False
 
     def find_text(self, handle: Any, text: str) -> Optional[bool]:
         managed = self._managed_for(handle)

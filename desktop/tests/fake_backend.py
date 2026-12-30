@@ -91,6 +91,12 @@ class FakeBackend:
         self.opened_downloads.append((path, show_folder))
         return True
 
+    def set_shortcut_handler(self, handler) -> None:
+        self.shortcut_handler = handler
+
+    def focus_chrome(self, target) -> None:
+        self.focused_chrome = target
+
     def set_open_request_handler(self, handler) -> None:
         self.open_request_handler = handler
 
@@ -145,8 +151,9 @@ class FakeBackend:
         handle.states.append("reader")
         return "opened"
 
-    def navigation(self, handle: Any, action: str) -> None:
+    def navigation(self, handle: Any, action: str) -> bool:
         handle.states.append(action)
+        return True
 
     def page_tool(self, handle, operation, url='', x=0, y=0):
         self.page_tools.append((handle, operation, url, x, y))

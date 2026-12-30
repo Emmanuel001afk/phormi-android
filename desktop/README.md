@@ -323,6 +323,12 @@ pass. It does not verify certificates or private keys. This preflight does not v
 engine-side protections and a full connection lifecycle are still required. A working Windows OpenVPN engine, driver, secure connection lifecycle and
 end-to-end tunnel tests are still needed before Android VPN functionality is equivalent.
 
+**Windows keyboard shortcuts.** Ctrl+L or Alt+D focuses the address bar; Ctrl+T opens a
+new tab; Ctrl+W closes the current tab; Ctrl+Tab and Ctrl+Shift+Tab switch tabs; F5 or Ctrl+R
+reloads; Alt+Left/Right navigates back/forward; Ctrl+F opens Find; Ctrl+Shift+N requests a Ghost
+window. These shortcuts are handled by Phormi while its WebView has focus; normal editing keys
+like Ctrl+C and Ctrl+V stay with the page. Some website or system shortcuts may differ.
+
 **Home search.** The local new-tab page has an address/search field. It uses an
 unprivileged JavaScript port of the same navigation heuristic and provider table as the toolbar;
 its decisions are checked against the Python policy and Android-derived vectors. The home page

@@ -71,6 +71,8 @@ class Backend(Protocol):
     def set_open_request_handler(self, handler: Callable[[Any, str], None]) -> None: ...
     def set_download_manager(self, manager: Any) -> None: ...
     def set_site_mode_resolver(self, resolver: Callable[[str], str]) -> None: ...
+    def set_shortcut_handler(self, handler: Callable[[str], None]) -> None: ...
+    def focus_chrome(self, target: str) -> None: ...
     def script_control_available(self) -> bool: ...
     def clear_site_data(self, handle: Any) -> dict: ...
     def set_website_script_enabled(self, enabled: bool) -> bool: ...
@@ -87,7 +89,7 @@ class Backend(Protocol):
     def minimize(self, handle: Any) -> None: ...
     def maximize(self, handle: Any) -> None: ...
     def restore(self, handle: Any) -> None: ...
-    def navigation(self, handle: Any, action: str) -> None: ...
+    def navigation(self, handle: Any, action: str) -> bool: ...
     def find_text(self, handle: Any, text: str) -> Optional[bool]: ...
     def toggle_reader(self, handle: Any) -> Optional[str]: ...
     def page_text(self, handle: Any) -> Optional[str]: ...
@@ -229,6 +231,7 @@ class Browser:
             if reason:
                 self.notices.append(reason)
         self.backend.set_open_request_handler(self.open_page_link)
+        self.backend.set_shortcut_handler(self.keyboard_shortcut)
         self.backend.set_download_manager(self.downloads)
         self.backend.set_site_mode_resolver(self.site_mode_for_url)
         self._create_control_window()
@@ -657,6 +660,7 @@ class Browser:
         process still holds those files while the window exists, so the erase runs after the GUI
         loop has returned, in :meth:`shutdown`.
         """
+        self.sync_from_backend()
         self.persist()
 
     def shutdown(self, destroy_windows: bool = True) -> Outcome:
@@ -1472,12 +1476,33 @@ class Browser:
         ok = self.backend.copy_text(tab.url)
         return {"ok": ok, "message": "Page address copied to the Windows clipboard." if ok else "The clipboard is unavailable."}
 
+    def keyboard_shortcut(self, action: str) -> None:
+        """Dispatch fixed native keyboard actions; websites never receive this privileged API."""
+        if action == 'address':
+            self.backend.focus_chrome('address')
+        elif action == 'find':
+            self.backend.focus_chrome('find')
+        elif action == 'new':
+            self.new_tab()
+        elif action == 'ghost':
+            self.ghost_window()
+        elif action == 'close':
+            tab = self.active_tab()
+            if tab:
+                self.close_tab(tab.tab_id)
+        elif action in ('reload', 'back', 'forward'):
+            self.page_navigation(action)
+        elif action in ('next', 'previous') and self.tabs:
+            delta = 1 if action == 'next' else -1
+            self.activate(self.tabs[(self.active + delta) % len(self.tabs)].tab_id)
+
     def page_navigation(self, action: str) -> dict:
         """Navigate the active page's own history, not the privileged toolbar."""
         tab = self.active_tab()
         if not tab or tab.handle is None or action not in ("back", "forward", "reload"):
             return self._as_dict(Outcome(False, "There is no page to navigate."))
-        self.backend.navigation(tab.handle, action)
+        if not self.backend.navigation(tab.handle, action):
+            return self._as_dict(Outcome(False, "That navigation is unavailable or the page is still loading."))
         return self._as_dict(Outcome(True, ""))
 
     def home_page(self) -> dict:

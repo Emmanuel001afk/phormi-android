@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 from typing import Any, Callable
 
-from . import layout
+from . import layout, shortcuts
 
 
 class WindowsShell:
@@ -26,6 +26,8 @@ class WindowsShell:
         self._initialize_handlers: dict[int, Any] = {}
         self._split: tuple[Any, Any] = (None, None)
         self._resize_handler: Any = None
+        self.shortcut_handler: Callable[[str], None] | None = None
+        self._key_handlers: dict[int, Any] = {}
 
     def _invoke(self, fn: Callable[[], None]) -> None:
         from System import Action  # type: ignore  # imported only on Windows
@@ -82,6 +84,7 @@ class WindowsShell:
                     self._layout_pages()
                 self._resize_handler = resize_pages
                 form.ClientSizeChanged += resize_pages
+                self._install_shortcuts(window, self.chrome)
                 self._initialize_when_shown(window, form, self.chrome)
 
             self._invoke(apply)
@@ -112,6 +115,7 @@ class WindowsShell:
                            max(1, self.form.ClientSize.Height - self.bar_height))
             page.Anchor = AnchorStyles.Top | AnchorStyles.Left
             self._layout_pages()
+            self._install_shortcuts(window, page.webview)
             self._initialize_when_shown(window, page, page.webview)
             self.chrome.BringToFront()
         self._invoke(apply)
@@ -145,6 +149,19 @@ class WindowsShell:
             else:
                 page.SetBounds(0, self.bar_height, width, height)
 
+    def _install_shortcuts(self, window: Any, control: Any) -> None:
+        # WebView2 forwards accelerator keys to KeyDown. Never call back into the WebView2
+        # synchronously here: its browser process is blocked until this handler returns.
+        def key_down(sender: Any, event: Any) -> None:
+            action = shortcuts.action(int(event.KeyCode), bool(event.Control), bool(event.Shift), bool(event.Alt))
+            callback = self.shortcut_handler
+            if action and callback:
+                event.Handled = True
+                event.SuppressKeyPress = True
+                threading.Thread(target=callback, args=(action,), daemon=True).start()
+        self._key_handlers[id(window)] = key_down
+        control.KeyDown += key_down
+
     def _initialize_when_shown(self, window: Any, form: Any, control: Any) -> None:
         # A WebView2 controller needs a visible, final HWND. Start it on the native Shown
         # event after the child is parented, rather than while the temporary Form is hidden.
@@ -172,13 +189,15 @@ class WindowsShell:
             if page.IsDisposed:
                 return
             if visible:
-                page.Show()
+                if not page.Visible:
+                    page.Show()
                 page.BringToFront()
                 self.chrome.BringToFront()
                 if focus:
                     page.webview.Focus()
             else:
-                page.Hide()
+                if page.Visible:
+                    page.Hide()
         self._invoke(apply)
 
     def forget(self, window: Any) -> None:
@@ -188,4 +207,5 @@ class WindowsShell:
                 self.pages.remove(page)
             self._layout_pages()
             self._initialize_handlers.pop(id(window), None)
+            self._key_handlers.pop(id(window), None)
         self._invoke(apply)

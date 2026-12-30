@@ -103,6 +103,17 @@ def main():
                 shell._invoke(snapshot)
                 assert all(item == bounds[0] for item in bounds), f'window changed during navigation: {bounds}'
                 print('DIAGNOSTIC Go/back/forward/reload and maximized geometry checked', flush=True)
+                # Exercise the native WebView2 KeyDown handler with fixed key event args;
+                # this checks routing, not physical keyboard delivery by a desktop session.
+                from System.Windows.Forms import Keys, KeyEventArgs
+                event = KeyEventArgs(Keys.Control | Keys.R)
+                count = Page.requests['/one']
+                shell._invoke(lambda: shell._key_handlers[id(tab.handle.window)](None, event))
+                assert event.Handled, 'Ctrl+R was not handled as a browser shortcut'
+                wait_for(lambda: Page.requests['/one'] > count, 'Ctrl+R did not reload the active tab')
+                shell._invoke(snapshot)
+                assert bounds[-1] == bounds[0], 'keyboard reload changed window geometry'
+                print('DIAGNOSTIC native shortcut routing checked', flush=True)
                 tab.handle.window.evaluate_js("document.getElementById('link').click(); true")
                 wait_for(lambda: tab.handle.window.evaluate_js("location.pathname === '/three'"), 'page link failed')
                 app.on_window_closing()
