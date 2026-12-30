@@ -445,35 +445,61 @@ object PhormiVpnSourcePolicy {
         }
     }
 
-    /** Read back what [encodeCache] wrote. Anything unrecognisable is an empty list. */
-    fun decodeCache(text: String?): List<Server> {
-        val lines = text.orEmpty().lineSequence().filter { it.isNotBlank() }.toList()
-        if (lines.isEmpty() || lines.first() != CACHE_HEADER) return emptyList()
-        val servers = mutableListOf<Server>()
-        for (line in lines.drop(1)) {
-            val cells = line.split(FIELD_SEPARATOR)
-            if (cells.size < 13) continue
-            val config = cells[11]
-            if (config.isBlank() || (cells[3].isBlank() && cells[2].isBlank())) continue
-            servers.add(
-                Server(
-                    country = cells[0],
-                    countryCode = cells[1],
-                    host = cells[2],
-                    ip = cells[3],
-                    score = cells[4].toLongOrNull() ?: 0L,
-                    ping = cells[5].toIntOrNull() ?: 0,
-                    speed = cells[6].toLongOrNull() ?: 0L,
-                    sessions = cells[7].toIntOrNull() ?: 0,
-                    logType = cells[8],
-                    operator = cells[9],
-                    message = cells[10],
-                    ovpnBase64 = config,
-                    sources = cells[12].split("|").filter { it.isNotBlank() }
-                )
-            )
+    /** Bounds apply even to a truncated or damaged cache, not just our own writer. */
+    const val MAX_CACHE_CHARS = 8 * 1024 * 1024
+    private const val MAX_CACHE_LINE_CHARS = 256 * 1024
+
+    fun decodeCache(text: String?): List<Server> =
+        if (text == null) emptyList() else readCache(text.reader())
+
+    /**
+     * Decode one row at a time rather than loading and duplicating the entire cache. Profiles
+     * must remain available for connection, but the input text and a second list of its lines
+     * do not. A damaged cache exceeding either bound is rejected, not partially trusted.
+     * The caller owns and closes [input].
+     */
+    fun readCache(input: java.io.Reader): List<Server> {
+        val reader = if (input is java.io.BufferedReader) input else input.buffered()
+        var total = 0
+        fun nextLine(): String? {
+            val line = StringBuilder()
+            while (true) {
+                val c = reader.read()
+                if (c < 0) return if (line.isEmpty()) null else line.toString().trimEnd('\r')
+                if (++total > MAX_CACHE_CHARS) throw IllegalArgumentException("cache is too large")
+                if (c == '\n'.code) return line.toString().trimEnd('\r')
+                if (line.length >= MAX_CACHE_LINE_CHARS) throw IllegalArgumentException("cache row is too large")
+                line.append(c.toChar())
+            }
         }
-        return servers
+        return try {
+            var line: String?
+            do { line = nextLine() } while (line != null && line.isBlank())
+            if (line != CACHE_HEADER) return emptyList()
+            val servers = mutableListOf<Server>()
+            while (servers.size < MAX_ROWS) {
+                line = nextLine() ?: break
+                if (line.isBlank()) continue
+                val cells = line.split(FIELD_SEPARATOR)
+                if (cells.size < 13) continue
+                val config = cells[11]
+                if (config.isBlank() || (cells[3].isBlank() && cells[2].isBlank())) continue
+                servers.add(
+                    Server(
+                        country = cells[0], countryCode = cells[1], host = cells[2], ip = cells[3],
+                        score = cells[4].toLongOrNull() ?: 0L, ping = cells[5].toIntOrNull() ?: 0,
+                        speed = cells[6].toLongOrNull() ?: 0L, sessions = cells[7].toIntOrNull() ?: 0,
+                        logType = cells[8], operator = cells[9], message = cells[10],
+                        ovpnBase64 = config, sources = cells[12].split("|").filter { it.isNotBlank() }
+                    )
+                )
+            }
+            servers
+        } catch (_: java.io.IOException) {
+            emptyList()
+        } catch (_: IllegalArgumentException) {
+            emptyList()
+        }
     }
 
     /**
