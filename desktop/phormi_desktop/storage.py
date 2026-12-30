@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Sequence
@@ -134,6 +135,20 @@ def forget(folder: Optional[str]) -> Erase:
             ),
         )
     return Erase(folder=str(path), ok=True, reason=None, removed=True)
+
+
+def forget_after_close(folder: Optional[str], timeout: float = 8.0) -> Erase:
+    """Allow a just-closed webview time to release its files while holding the lease.
+
+    The caller must retain the private session lock throughout this bounded wait. A real
+    refusal is still returned rather than promising that a directory was forgotten.
+    """
+    deadline = time.monotonic() + timeout
+    result = forget(folder)
+    while not result.ok and time.monotonic() < deadline:
+        time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
+        result = forget(folder)
+    return result
 
 
 def prepare_private(folder: Optional[str], fresh_session: bool) -> Erase:

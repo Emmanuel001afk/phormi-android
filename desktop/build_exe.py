@@ -338,8 +338,8 @@ def smoke(binary: Path) -> tuple[int, int, int]:
         if not rendered.is_file():
             raise AssertionError("the binary exited 0 but wrote no start page")
         markup = rendered.read_text(encoding="utf-8")
-        if "A little more room to explore." not in markup:
-            raise AssertionError("the start page it wrote is not the phone's start page")
+        if "Your desktop browser" not in markup:
+            raise AssertionError("the start page it wrote is not the desktop start page")
         if "Quick access" not in markup:
             raise AssertionError("the start page it wrote has no Quick Access grid")
 

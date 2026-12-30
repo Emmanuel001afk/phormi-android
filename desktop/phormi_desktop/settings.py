@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -44,6 +44,11 @@ class Settings:
     #: The start page's Quick Access tiles. The user's own pages, not a list shipped with the app:
     #: a start page that opens with somebody else's favourites is a start page about them.
     quick_access: tuple[str, ...] = ()
+    #: Off until the user explicitly permits sending typed queries to their search provider.
+    online_suggestions: bool = False
+    news_preferences: dict[str, int] = field(default_factory=dict)
+    site_modes: dict[str, str] = field(default_factory=dict)
+    theme: str = 'system' 
 
     def engine(self) -> str:
         """The engine a typed query goes to, defaulting the way the phone defaults."""
@@ -91,8 +96,16 @@ def read(base_dir: Optional[str]) -> Settings:
     return Settings(
         new_tabs=new_tabs if isinstance(new_tabs, str) else None,
         search_engine=engine if isinstance(engine, str) else None,
-        quick_access=(tuple(item for item in kept if isinstance(item, str))
+        quick_access=(tuple(item for item in kept if isinstance(item, str) and policy.incoming_url(item))
                       if isinstance(kept, list) else ()),
+        online_suggestions=raw.get("online_suggestions") is True,
+        news_preferences={key: min(value, 10000) for key, value in raw.get("news_preferences", {}).items()
+                          if isinstance(key, str) and type(value) is int and value >= 0}
+                         if isinstance(raw.get("news_preferences"), dict) else {},
+        theme=raw.get("theme") if raw.get("theme") in ('system', 'light', 'dark') else 'system',
+        site_modes={key: value for key, value in raw.get("site_modes", {}).items()
+                    if isinstance(key, str) and value in ("desktop", "mobile")}
+                   if isinstance(raw.get("site_modes"), dict) else {},
     )
 
 
@@ -113,6 +126,10 @@ def write(base_dir: Optional[str], settings: Settings, private: bool = False) ->
                     "new_tabs": settings.new_tabs,
                     "search_engine": settings.search_engine,
                     "quick_access": list(settings.quick_access),
+                    "online_suggestions": settings.online_suggestions,
+                    "news_preferences": settings.news_preferences,
+                    "site_modes": settings.site_modes,
+                    "theme": settings.theme,
                 },
                 ensure_ascii=False,
                 indent=2,

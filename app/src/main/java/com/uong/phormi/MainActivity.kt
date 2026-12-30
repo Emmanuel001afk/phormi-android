@@ -122,6 +122,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var urlBar: EditText
     private lateinit var startPageContainer: View
     private lateinit var startPageSearch: EditText
+    private val searchSuggestions = mutableListOf<PhormiSearchSuggestions>()
     private lateinit var tabCountView: TextView
     private lateinit var splitContainer: FrameLayout
     private lateinit var splitTopHost: FrameLayout
@@ -134,6 +135,9 @@ class MainActivity : AppCompatActivity() {
 
     private val tabs = mutableListOf<Tab>()
     private var activeTabId: Int = -1
+    // The next tab is selected in the overview's snapshot, but not opened behind it. This
+    // also keeps a site-lock prompt from being shown by a stopped Activity.
+    private var pendingOverviewTabId: Int? = null
     private var nextTabId = 1
     private var splitMode = false
     private var splitTopTabId = -1
@@ -322,10 +326,29 @@ class MainActivity : AppCompatActivity() {
     private var lastHttpErrorAt: Long = 0L
     private val rendererCrashTimes = mutableMapOf<Int, Long>()
 
+    private val keyboardPagePointer = PhormiBrowserPointer {
+        if (!browserAiForeground || !::startPageContainer.isInitialized ||
+            startPageContainer.visibility == View.VISIBLE || splitMode || customView != null ||
+            isInPictureInPictureMode || browserLockOverlay != null) null else activeWebView()
+    }
+    internal fun showKeyboardPagePointer() = keyboardPagePointer.show()
+    internal fun hideKeyboardPagePointer() = keyboardPagePointer.hide()
+    internal fun moveKeyboardPagePointer(dx: Float, dy: Float) = keyboardPagePointer.move(dx, dy)
+    internal fun clickKeyboardPagePointer() = keyboardPagePointer.click()
+    internal fun dragKeyboardPagePointer(start: Boolean) = if (start) keyboardPagePointer.beginDrag() else keyboardPagePointer.endDrag()
+    internal fun longClickKeyboardPagePointer() = keyboardPagePointer.longClick()
+    internal fun scrollKeyboardPagePointer(dy: Float) = keyboardPagePointer.scroll(dy)
+
     override fun onResume() {
         super.onResume()
         browserAiForeground = true
+        PhormiBrowserPointerBridge.attach(this)
+        PhormiTabOverviewClose.attach(this)
         if (::prefs.isInitialized) {
+            pendingOverviewTabId?.let { id ->
+                pendingOverviewTabId = null
+                if (tabs.any { it.id == id }) switchToTab(id)
+            }
             applyStartPageAppearance()
             applyBrowserChromeAppearance()
             scheduleTabBudget()
@@ -793,7 +816,7 @@ class MainActivity : AppCompatActivity() {
         webViewContainer = findViewById(R.id.webview_container)
         tabStripContainer = findViewById<View>(R.id.tab_strip).findViewById(R.id.tab_strip_container)
         urlBar = findViewById(R.id.url_bar)
-        configureOmnibox()
+        urlBar.setSelectAllOnFocus(true)
         findViewById<View>(R.id.btn_site_info).setOnClickListener { showSiteInfo() }
         // The identity row says who the open page is: the environment it browses as and
         // the group it belongs to. Tapping either acts on this tab, because that is what
@@ -803,6 +826,7 @@ class MainActivity : AppCompatActivity() {
         refreshGroupLabels()
         startPageContainer = findViewById(R.id.start_page_container)
         startPageSearch = findViewById(R.id.start_page_search)
+        configureSearchSuggestions()
         tabCountView = findViewById(R.id.tab_count)
         splitContainer = findViewById(R.id.split_container)
         splitTopHost = findViewById(R.id.split_top_host)
@@ -865,8 +889,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<TextView>(R.id.start_page_action_tabs).setOnClickListener {
-            saveTabsImmediate(true)
-            startActivityForResult(Intent(this, TabsOverviewActivity::class.java), REQ_TABS_OVERVIEW)
+            openTabOverview()
         }
         findViewById<TextView>(R.id.start_page_action_bookmarks).setOnClickListener {
             startActivityForResult(Intent(this, BookmarksActivity::class.java), REQ_MENU)
@@ -896,8 +919,7 @@ class MainActivity : AppCompatActivity() {
         }
         // The circular count is the single combined Tab Overview + Counter control.
         findViewById<TextView>(R.id.tab_count).setOnClickListener {
-            saveTabsImmediate(true)
-            startActivityForResult(Intent(this, TabsOverviewActivity::class.java), REQ_TABS_OVERVIEW)
+            openTabOverview()
         }
 
         findViewById<TextView>(R.id.btn_refresh).setOnClickListener {
@@ -934,6 +956,7 @@ class MainActivity : AppCompatActivity() {
             ?: intent?.dataString?.trim()
         val incomingProfile = intent?.getStringExtra("open_profile")?.trim().takeIf { !it.isNullOrBlank() }
         restoreTabs()
+        PhormiTabOverviewClose.attach(this)
 
         // Handle browser-routing intents here as well as in onNewIntent(). This matters
         // when MainActivity has been recreated rather than receiving an existing-instance intent.
@@ -2130,31 +2153,20 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    private data class AddressSuggestion(val title: String, val url: String) {
-        override fun toString() = "$title\n$url"
-    }
-    private fun configureOmnibox() {
-        val input = urlBar as? android.widget.AutoCompleteTextView ?: return
-        input.threshold = 1
-        input.setSelectAllOnFocus(true)
-        input.setOnFocusChangeListener { _, focused ->
-            if (focused) {
-                val saved = PhormiFavorites.getAll(this).map { AddressSuggestion(it.title, it.url) }
-                val recent = runCatching {
-                    val array = JSONArray(getSharedPreferences("phormi_history", MODE_PRIVATE).getString("items", "[]"))
-                    (array.length() - 1 downTo maxOf(0, array.length() - 100)).mapNotNull { index ->
-                        array.optJSONObject(index)?.let { AddressSuggestion(it.optString("title"), it.optString("url")) }
-                    }
-                }.getOrDefault(emptyList())
-                input.setAdapter(android.widget.ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, (saved + recent).distinctBy { it.url }))
+    private fun configureSearchSuggestions() {
+        fun attach(input: EditText, anchor: View) {
+            searchSuggestions += PhormiSearchSuggestions(this, input, anchor) { choice ->
+                searchSuggestions.forEach { it.dismissAndCancel() }
+                input.clearFocus()
+                urlBar.setText(choice.value)
+                navigateFromUrlBar(forceSearch = choice.kind == PhormiSuggestionPolicy.Kind.ONLINE ||
+                    choice.kind == PhormiSuggestionPolicy.Kind.SEARCH_HISTORY)
             }
         }
-        input.setOnItemClickListener { parent, _, position, _ ->
-            val suggestion = parent.getItemAtPosition(position) as? AddressSuggestion ?: return@setOnItemClickListener
-            input.setText(suggestion.url, false)
-            navigateFromUrlBar()
-        }
+        attach(urlBar, findViewById(R.id.url_bar))
+        attach(startPageSearch, findViewById(R.id.start_page_search_box))
     }
+
     private fun updatePageProgress(view: WebView?, progress: Int) {
         if (view !== activeWebView()) return
         findViewById<android.widget.ProgressBar>(R.id.page_progress)?.apply {
@@ -2317,10 +2329,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun navigateFromUrlBar() {
+    private fun navigateFromUrlBar(forceSearch: Boolean = false) {
+        searchSuggestions.forEach { it.dismissAndCancel() }
+        if (::startPageSearch.isInitialized) startPageSearch.clearFocus()
         val raw = urlBar.text?.toString()?.trim().orEmpty()
         if (raw.isEmpty()) return
-        val direct = PhormiNavigationInput.webUrl(raw)
+        val direct = if (forceSearch) null else PhormiNavigationInput.webUrl(raw)
         if (direct == null && (prefs.getString(KEY_SEARCH_PROVIDER, "Google") == PHORMI_SEARCH)) {
             runUnifiedSearch(raw)
             return
@@ -2461,6 +2475,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setSplitMode(enabled: Boolean) {
+        hideKeyboardPagePointer()
         if (enabled == splitMode) return
         if (enabled && tabs.size < 2) createNewTab(NEW_TAB_URL)
         if (enabled) {
@@ -2821,6 +2836,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun switchToTab(id: Int) {
+        hideKeyboardPagePointer()
         val candidate = tabs.find { it.id == id }
         if (candidate != null && candidate.id != activeTabId && isSiteLocked(candidate.currentUrl, candidate.id)) {
             requestSiteUnlock((candidate.currentUrl).orEmpty()) { switchToTabUnlocked(id) }
@@ -2910,7 +2926,9 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun closeTab(id: Int) {
+    private fun closeTab(id: Int, deferOverviewActivation: Boolean = false) {
+        val selectedId = pendingOverviewTabId ?: activeTabId
+        hideKeyboardPagePointer()
         tabs.firstOrNull { it.id == id }?.webView?.let { sitePermissions.cancel(it) }
         if (splitMode && (id == splitTopTabId || id == splitBottomTabId)) setSplitMode(false)
         val index = tabs.indexOfFirst { it.id == id }
@@ -2930,12 +2948,24 @@ class MainActivity : AppCompatActivity() {
         tabs.removeAt(index)
 
         if (tabs.isEmpty()) {
-            createNewTab(NEW_TAB_URL)
-            // Every URL cleared: the address and the refresh state reset with it.
-            urlBar.setText("")
-            updateRefreshButton()
-        } else if (activeTabId == id) {
-            switchToTab((tabs.getOrNull(index - 1) ?: tabs.first()).id)
+            if (deferOverviewActivation) {
+                // Keep the replacement unloaded until the browser is visible again.
+                createNewTab(NEW_TAB_URL, activate = false, deferLoad = true)
+                pendingOverviewTabId = tabs.lastOrNull()?.id
+                activeTabId = -1
+            } else {
+                createNewTab(NEW_TAB_URL)
+                // Every URL cleared: the address and the refresh state reset with it.
+                urlBar.setText("")
+                updateRefreshButton()
+            }
+        } else if (selectedId == id) {
+            // Prefer the tab to the right, falling back to the previous tab at the end.
+            val nextId = (tabs.getOrNull(index) ?: tabs.last()).id
+            if (deferOverviewActivation) {
+                activeTabId = -1
+                pendingOverviewTabId = nextId
+            } else switchToTab(nextId)
         }
         updateTabCount()
         saveTabs()
@@ -2943,6 +2973,16 @@ class MainActivity : AppCompatActivity() {
         // tabs left is a filter that matches nothing and a badge that cannot be reached.
         TabGroupManager(this).prune(tabs.map { it.id })
         refreshGroupLabels()
+    }
+
+    /** Invoked by the overview while this Activity remains behind it. */
+    internal fun closeTabsFromOverview(ids: Collection<Int>): Boolean {
+        val targets = ids.distinct()
+        if (targets.any { id -> tabs.none { it.id == id } }) return false
+        targets.forEach { closeTab(it, deferOverviewActivation = true) }
+        // The overview reloads immediately and a stopped Activity can be killed at any time.
+        saveTabsImmediate(false)
+        return true
     }
 
     private fun saveTabs() {
@@ -2986,7 +3026,8 @@ class MainActivity : AppCompatActivity() {
         if (urls.length() == 0) {
             urls.put(NEW_TAB_URL); titles.put(getString(R.string.new_tab)); lastUsed.put(System.currentTimeMillis()); createdAt.put(System.currentTimeMillis()); profiles.put(DEFAULT_PROFILE_NAME); ids.put(nextTabId++); webViewStates.put(""); searchQueries.put("")
         }
-        val activeIndex = persistTabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
+        val selectedId = pendingOverviewTabId ?: activeTabId
+        val activeIndex = persistTabs.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
         prefs.edit()
             .putString(KEY_TAB_URLS, urls.toString())
             .putString(KEY_TAB_TITLES, titles.toString())
@@ -3823,6 +3864,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showBrowserLockOverlay() {
+        hideKeyboardPagePointer()
         if (browserLockOverlay != null || isFinishing) return
         val root = findViewById<FrameLayout>(R.id.browser_lock_overlay_host) ?: return
         root.visibility = View.VISIBLE
@@ -3930,6 +3972,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        PhormiBrowserPointerBridge.detach(this)
+        searchSuggestions.forEach { it.dismissAndCancel() }
         // A sheet left open behind another window would leak it on return.
         menuPopup?.dismiss()
         menuPopup = null
@@ -3974,6 +4018,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        PhormiTabOverviewClose.detach(this)
+        searchSuggestions.forEach { it.dismissAndCancel() }
         blobDownloads.toList().forEach { it.abort("Download interrupted") }
         blobDownloads.clear()
         budgetWork?.let(memoryHandler::removeCallbacks)
@@ -4331,6 +4377,8 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                // Never carry a held pointer gesture across a navigation in the same WebView.
+                if (view === activeWebView()) hideKeyboardPagePointer()
                 val owner = tabs.firstOrNull { it.webView === view }
                 if (owner?.deferredUrl != null) return
                 val errorDocument = PhormiTabErrorPolicy.isErrorCallback(owner?.networkErrorUrl, url)
@@ -4967,11 +5015,17 @@ class MainActivity : AppCompatActivity() {
         ).show()
     }
 
+    private fun openTabOverview() {
+        // Capture the current list before the overview reads it, including from the quick menu.
+        saveTabsImmediate(true)
+        PhormiTabOverviewClose.attach(this)
+        startActivityForResult(Intent(this, TabsOverviewActivity::class.java), REQ_TABS_OVERVIEW)
+    }
+
     /** Route one quick-sheet row: three open a screen of their own, the rest run the dispatcher. */
     private fun runMenuAction(action: String) {
         when (action) {
-            PhormiBrowserMenu.OPEN_TAB_OVERVIEW ->
-                startActivityForResult(Intent(this, TabsOverviewActivity::class.java), REQ_TABS_OVERVIEW)
+            PhormiBrowserMenu.OPEN_TAB_OVERVIEW -> openTabOverview()
             // Same request code the catalogue used, so a tapped history row still opens in a tab.
             PhormiBrowserMenu.OPEN_HISTORY ->
                 startActivityForResult(Intent(this, HistoryActivity::class.java), REQ_MENU)
@@ -5014,12 +5068,16 @@ class MainActivity : AppCompatActivity() {
     private fun handleTabsOverviewResult(data: Intent) {
             when (data.getStringExtra("action")) {
                 "new_tab" -> {
+                    pendingOverviewTabId = null
                     createNewTab(NEW_TAB_URL)
                     focusNewTabSearch()
                 }
                 "select" -> {
                     val tabId = data.getIntExtra("tab_id", -1)
-                    tabs.firstOrNull { it.id == tabId }?.let { switchToTab(it.id) }
+                    tabs.firstOrNull { it.id == tabId }?.let {
+                        if (pendingOverviewTabId != null) pendingOverviewTabId = it.id
+                        else switchToTab(it.id)
+                    }
                 }
                 "close" -> {
                     val tabId = data.getIntExtra("tab_id", -1)

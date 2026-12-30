@@ -38,9 +38,18 @@ if main.count("saveTabsImmediate(true)") < 2 or "recordTabNavigation(tab, url)" 
 for token in ("Current tab", "Other tabs", "New tabs", "Ghost tabs"):
     if token not in helper:
         errors.append(f"missing overview section: {token}")
-for token in ("PhormiTabOverview.sections", "PhormiTabOverview.filter", "item_overview_tab", "item_overview_tab_list", "item_overview_tab_grid", "item_overview_section", "PhormiTabOverview.layoutTag", "assign_group_many", "open_group", "close_group"):
+for token in ("PhormiTabOverview.sections", "PhormiTabOverview.filter", "item_overview_tab", "item_overview_tab_list", "item_overview_tab_grid", "item_overview_section", "PhormiTabOverview.layoutTag", "assign_group_many", "open_group", "closeInOverview(groupTabs)"):
     if token not in overview:
         errors.append(f"overview must use {token}")
+# Closing from the overview must operate in place, with a live browser or a durable snapshot.
+if "PhormiTabOverviewClose.close(this, ids)" not in overview:
+    errors.append("overview must close tabs without finishing the activity")
+close_bridge = read(SRC / "PhormiTabOverviewClose.kt")
+for token in ("WeakReference<MainActivity>", "closeTabsFromOverview", "closeFromSnapshot", "edit.commit()"):
+    if token not in close_bridge:
+        errors.append(f"overview close bridge must support {token}")
+if 'Item("close_tab", "×  Close current tab", "close_tab")' not in read(SRC / "PhormiBrowserMenu.kt"):
+    errors.append("the browser quick menu must offer a close-current-tab action")
 manager = read(SRC / "TabGroupManager.kt")
 for token in ("assignTabs", "replaceMembers", "unassignTabs", "prune", "setCollapsed", "setColor", "fun move("):
     if token not in manager:

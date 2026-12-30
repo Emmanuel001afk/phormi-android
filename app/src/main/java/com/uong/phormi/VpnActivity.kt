@@ -439,7 +439,9 @@ class VpnActivity : AppCompatActivity(), PhormiVpnMonitor.Listener {
     }
 
     private fun readCache(file: File): List<PhormiVpnSourcePolicy.Server> = try {
-        if (file.isFile) PhormiVpnSourcePolicy.decodeCache(file.readText()) else emptyList()
+        if (file.isFile && file.length() <= PhormiVpnSourcePolicy.MAX_CACHE_CHARS) {
+            file.bufferedReader().use { PhormiVpnSourcePolicy.readCache(it) }
+        } else emptyList()
     } catch (_: Exception) {
         emptyList()
     }

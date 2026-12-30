@@ -157,7 +157,7 @@ class BrowserKeyboardSmokeTest {
             """[{"text":"Keep me","pinned":true,"createdAt":$old},{"text":"Expire me","pinned":false,"createdAt":$old}]""").commit()
         assertEquals(listOf("Keep me"), PhormiKeyboardClipboardStore.list(context).map { it.text })
     }
-    @Test fun bulkTabSelectionReturnsOnlyTheSelectedIds() {
+    @Test fun bulkTabSelectionClosesInPlace() {
         context.getSharedPreferences("phormi_tabs", Context.MODE_PRIVATE).edit().clear()
             .putString("tab_urls", "[\"about:blank\",\"about:blank\"]")
             .putString("tab_titles", "[\"First\",\"Second\"]")
@@ -171,10 +171,11 @@ class BrowserKeyboardSmokeTest {
             assertTrue(device.wait(Until.hasObject(By.text("Close (2)")), 3000))
             clickResource("btn_close_selected")
             clickResource("button1", "android")
-            val result = scenario.result
-            assertEquals(android.app.Activity.RESULT_OK, result.resultCode)
-            assertEquals("close_many", result.resultData?.getStringExtra("action"))
-            assertArrayEquals(intArrayOf(11, 12), result.resultData?.getIntArrayExtra("tab_ids")?.sortedArray())
+            scenario.onActivity { assertFalse("Bulk close must stay in the overview", it.isFinishing) }
+            val ids = org.json.JSONArray(context.getSharedPreferences("phormi_tabs", Context.MODE_PRIVATE)
+                .getString("tab_ids", "[]"))
+            assertEquals(1, ids.length())
+            assertFalse(ids.getInt(0) in listOf(11, 12))
         }
     }
     @Test fun tabGroupingControlIsActuallyAttached() {

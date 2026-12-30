@@ -86,6 +86,10 @@ class PhormiBrowserSettingsActivity : AppCompatActivity() {
         description(content, "Top bar: ${PhormiBrowserChrome.topSummary()}. Refresh is always visible: it shows × while a page loads (tap to stop) and ↻ when the page is idle. On a blank tab it is empty, exactly like Chrome. In the menu: ${PhormiBrowserChrome.menuHomeSummary()}.")
         description(content, "Menu: tapping \u22ee opens a sheet anchored to the button, so the page stays visible behind it and a tap outside — or Back — closes it. Page actions across the top: ${PhormiBrowserMenu.pageActionSummary()}. Below them: ${PhormiBrowserMenu.quickSummary()}. The full catalogue of browser tools stays one tap further in, under All browser tools.")
 
+        section(content, "Search suggestions")
+        option(content, "Online search suggestions", "On by default. As you type search words, Phormi sends them to your selected supported provider (Google, Bing, DuckDuckGo or YouTube) to request suggestions. Address-like text is not sent. Turn this off for local history and favorites only. Ghost browsing does not use these suggestions.",
+            PhormiBrowserPreferences.ONLINE_SEARCH_SUGGESTIONS, true)
+
         section(content, "Networks and data")
         option(content, "Flag local-network HTTP pages", "LAN addresses such as a transfer server, router or NAS at 192.168.1.20:8080 plus .local names always open. This controls whether they are labelled 'local network' in site information. Public sites always keep the 'continue over HTTP' warning.",
             PhormiNetworkPolicy.KEY_ALLOW_LAN_HTTP, true)

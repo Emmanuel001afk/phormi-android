@@ -38,7 +38,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 HERE = os.path.abspath(SPECPATH)
 ICON = os.path.join(HERE, "assets", "phormi.ico")
 
-datas = collect_data_files("webview")
+datas = collect_data_files("webview") + [(os.path.join(HERE, "third_party", "pywebview-LICENSE.txt"), "licenses")]
 hiddenimports = collect_submodules("webview") + collect_submodules("phormi_desktop") + [
     "clr",
     "pythonnet",

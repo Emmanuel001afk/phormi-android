@@ -258,6 +258,7 @@ def install_smoke(setup: Path, environ: Optional[dict] = None) -> tuple[int, int
     data = data_folder(env)
     entry: dict[str, str] = {}
     sentinel: Optional[Path] = None
+    previous_choices: dict[str, tuple | None] = {}
 
     def case(name: str, body: Callable[[], None]) -> None:
         planned_cases.append((name, body))
@@ -269,6 +270,15 @@ def install_smoke(setup: Path, environ: Optional[dict] = None) -> tuple[int, int
         # The user's own data is written down before anything is installed, so the last check can
         # prove that neither the installer nor the uninstaller went near it.
         nonlocal sentinel
+        if os.name == 'nt':
+            import winreg
+            for scheme in ('http', 'https'):
+                try:
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            rf'Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{scheme}\UserChoice') as key:
+                        previous_choices[scheme] = (winreg.QueryValueEx(key, 'ProgId'), winreg.QueryValueEx(key, 'Hash'))
+                except FileNotFoundError:
+                    previous_choices[scheme] = None
         if data is not None:
             data.mkdir(parents=True, exist_ok=True)
             sentinel = data / "installer-smoke-sentinel.txt"
@@ -317,6 +327,47 @@ def install_smoke(setup: Path, environ: Optional[dict] = None) -> tuple[int, int
             raise AssertionError(f"the installed entry points its uninstall at {uninstaller!r}, "
                                  "which is not a program on this machine")
 
+    def browser_registration() -> None:
+        if os.name != 'nt':
+            raise OSError('Windows registry is unavailable')
+        import winreg
+        assert root is not None
+        def value(path: str, name: str = '') -> str:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+                return str(winreg.QueryValueEx(key, name)[0])
+        caps = r'Software\Clients\StartMenuInternet\Phormi\Capabilities'
+        assert value(r'Software\RegisteredApplications', 'Phormi') == caps
+        assert value(caps, 'ApplicationName') == 'Phormi'
+        assert value(caps, 'ApplicationDescription')
+        for scheme in ('http', 'https'):
+            assert value(caps + r'\URLAssociations', scheme) == 'Phormi.Url'
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                        rf'Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{scheme}\UserChoice') as key:
+                    now = (winreg.QueryValueEx(key, 'ProgId'), winreg.QueryValueEx(key, 'Hash'))
+            except FileNotFoundError:
+                now = None
+            assert now == previous_choices[scheme], 'installer changed a user-selected browser'
+        command = value(r'Software\Classes\Phormi.Url\shell\open\command')
+        assert command == f'"{root / (EXECUTABLE_NAME + ".exe")}" --open-web-link "%1"', command
+
+    def browser_registration_removed() -> None:
+        if os.name != 'nt':
+            return
+        import winreg
+        for path in (r'Software\Clients\StartMenuInternet\Phormi', r'Software\Classes\Phormi.Url'):
+            try:
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path):
+                    raise AssertionError('Phormi browser registration survived uninstall: ' + path)
+            except FileNotFoundError:
+                pass
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\RegisteredApplications') as key:
+                winreg.QueryValueEx(key, 'Phormi')
+        except FileNotFoundError:
+            return
+        raise AssertionError('Phormi RegisteredApplications entry survived uninstall')
+
     def installed_program_answers() -> None:
         assert root is not None
         program = root / f"{EXECUTABLE_NAME}.exe"
@@ -329,6 +380,54 @@ def install_smoke(setup: Path, environ: Optional[dict] = None) -> tuple[int, int
         if code != 0:
             raise AssertionError(f"the installed program answered --version with exit {code}: "
                                  f"{(err or out).strip()[-400:]}")
+
+    def installed_browser_opens_web_links() -> None:
+        if os.name != 'nt':
+            raise OSError('Windows browser launch check is unavailable')
+        import subprocess
+        import tempfile
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        assert root is not None
+        received = {'/first': threading.Event(), '/second': threading.Event()}
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path in received:
+                    received[self.path].set()
+                data = b'<html><body>Phormi protocol launch test</body></html>'
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html')
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            def log_message(self, *_):
+                pass
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        processes = []
+        tmp = tempfile.TemporaryDirectory(prefix='phormi-link-check-', ignore_cleanup_errors=True)
+        try:
+            launch_env = dict(env, APPDATA=tmp.name, PHORMI_NO_DIALOG='1')
+            executable = str(root / (EXECUTABLE_NAME + '.exe'))
+            for path in ('/first', '/second'):
+                url = f'http://127.0.0.1:{server.server_port}{path}'
+                process = subprocess.Popen([executable, '--open-web-link', url], cwd=HERE,
+                    env=launch_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                processes.append(process)
+                if not received[path].wait(45):
+                    raise AssertionError(f'installed browser did not open {path}; exit={process.poll()}')
+            # The second link is opened while the first browser process is still running.
+            if processes[0].poll() is not None:
+                raise AssertionError('first browser window exited before second link was opened')
+        finally:
+            for process in reversed(processes):
+                subprocess.run(['taskkill', '/F', '/T', '/PID', str(process.pid)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=15, check=False)
+            server.shutdown()
+            server.server_close()
+            tmp.cleanup()
 
     def no_engine_bundled() -> None:
         size = setup.stat().st_size
@@ -383,9 +482,12 @@ def install_smoke(setup: Path, environ: Optional[dict] = None) -> tuple[int, int
     case("the program is installed per-user, where no administrator was needed", installed_program)
     case("the Start Menu has an entry a person can click", start_menu_entry)
     case("Windows lists it as an installed application, at the right version", listed_by_windows)
+    case("Windows knows Phormi as an HTTP(S) browser without changing defaults", browser_registration)
     case("the installed program answers for itself", installed_program_answers)
+    case("the installed browser opens links while another window is running", installed_browser_opens_web_links)
     case("the installer carries no browser engine of its own", no_engine_bundled)
     case("the uninstaller removes the program", uninstall)
+    case("the browser registration is removed afterwards", browser_registration_removed)
     case("the program is gone afterwards", program_is_gone)
     case("the Start Menu entry is gone afterwards", start_menu_entry_is_gone)
     case("Windows stops listing it as an installed application", windows_forgets_it)

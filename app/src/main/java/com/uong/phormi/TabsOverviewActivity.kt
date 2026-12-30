@@ -181,8 +181,21 @@ class TabsOverviewActivity : AppCompatActivity() {
             .setMessage("The selected tabs will be removed from this browser session.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Close $count") { _, _ ->
-                returnAction(Intent().putExtra("action", "close_many").putExtra("tab_ids", selectedIds.toIntArray()))
+                closeInOverview(selectedIds.toList())
             }.show()
+    }
+
+    private fun closeInOverview(ids: Collection<Int>) {
+        if (!PhormiTabOverviewClose.close(this, ids)) {
+            android.widget.Toast.makeText(this, "Couldn't close tabs. Return to the browser and try again.", android.widget.Toast.LENGTH_LONG).show()
+            loadTabs(); applyFilter()
+            return
+        }
+        selectedIds.removeAll(ids.toSet())
+        loadTabs()
+        selectedIds.retainAll(allTabs.map { it.id }.toSet())
+        updateSelectionUi()
+        applyFilter()
     }
 
     private fun renderGroupFilters() {
@@ -346,11 +359,12 @@ class TabsOverviewActivity : AppCompatActivity() {
         }
         action("Open group") { returnAction(Intent().putExtra("action", "open_group").putExtra("group_id", groupId)) }
         action("Close group tabs") {
+            val groupTabs = allTabs.filter { it.groupId == groupId }.map { it.id }
             AlertDialog.Builder(this)
-                .setTitle("Close ${section.tabs.size} ${if (section.tabs.size == 1) "tab" else "tabs"} in ${section.title}?")
+                .setTitle("Close ${groupTabs.size} ${if (groupTabs.size == 1) "tab" else "tabs"} in ${section.title}?")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Close group") { _, _ ->
-                    returnAction(Intent().putExtra("action", "close_group").putExtra("group_id", groupId))
+                    closeInOverview(groupTabs)
                 }.show()
         }
         action("Add / remove tabs") {
@@ -415,7 +429,7 @@ class TabsOverviewActivity : AppCompatActivity() {
         }
         card.findViewById<TextView>(R.id.btn_close_tab_card).apply {
             contentDescription = "Close $title"
-            setOnClickListener { returnAction(Intent().putExtra("action", "close").putExtra("tab_id", item.id)) }
+            setOnClickListener { closeInOverview(listOf(item.id)) }
         }
         card.findViewById<TextView>(R.id.btn_more_tab_card).apply {
             contentDescription = "More actions for $title"
@@ -439,7 +453,7 @@ class TabsOverviewActivity : AppCompatActivity() {
         action("Select multiple tabs") {
             selectionMode = true; selectedIds.add(item.id); updateSelectionUi(); applyFilter()
         }
-        action("Close tab") { returnAction(Intent().putExtra("action", "close").putExtra("tab_id", item.id)) }
+        action("Close tab") { closeInOverview(listOf(item.id)) }
         dialog.show()
     }
 

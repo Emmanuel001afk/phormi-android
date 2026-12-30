@@ -427,6 +427,20 @@ class PhormiVpnSourcePolicyTest {
         )
     }
 
+    @Test fun `cache is read incrementally and is bounded`() {
+        val rows = List(policy.MAX_ROWS) { server(ip = "1.1.1.${it % 255}") }
+        val encoded = policy.encodeCache(rows)
+        assertEquals(rows, policy.readCache(encoded.reader()))
+        assertEquals(policy.MAX_ROWS, policy.decodeCache(encoded + encoded.substringAfter('\n')).size)
+        val longRow = "phormi-vpn-cache-v1\n" + "x".repeat(256 * 1024 + 1)
+        assertTrue(policy.readCache(longRow.reader()).isEmpty())
+        val broken = object : java.io.Reader() {
+            override fun read(chars: CharArray, offset: Int, length: Int): Int = throw java.io.IOException("failed")
+            override fun close() = Unit
+        }
+        assertTrue(policy.readCache(broken).isEmpty())
+    }
+
     @Test fun `a cache that is not ours is ignored`() {
         assertEquals(emptyList<PhormiVpnSourcePolicy.Server>(), policy.decodeCache(null))
         assertEquals(emptyList<PhormiVpnSourcePolicy.Server>(), policy.decodeCache(""))

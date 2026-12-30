@@ -83,6 +83,7 @@ VersionInfoDescription={#MyAppName} installer
 VersionInfoProductName={#MyAppName}
 VersionInfoCompany={#MyAppPublisher}
 ShowLanguageDialog=no
+ChangesAssociations=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -96,6 +97,25 @@ Source: "..\dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 ; why the installing machine needs network access -- carrying the 150 MB standalone runtime inside
 ; this installer would make every download of a 13 MB browser a 160 MB one.
 Source: "WebView2\MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
+
+[Registry]
+; Register only HTTP(S), which the browser can actually open. Never change UserChoice: Windows
+; asks the user to choose their default. HKA selects HKCU for a per-user install and HKLM for
+; an all-users install. Only Phormi-owned values and keys are removed by the uninstaller.
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Phormi"; ValueData: "Software\Clients\StartMenuInternet\Phormi\Capabilities"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Phormi"; ValueType: string; ValueData: "Phormi"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Phormi\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Phormi\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"""
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Phormi\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Phormi"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Phormi\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Phormi web browser"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Phormi\Capabilities"; ValueType: string; ValueName: "ApplicationIcon"; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Phormi\Capabilities\Startmenu"; ValueType: string; ValueName: "StartMenuInternet"; ValueData: "Phormi"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Phormi\Capabilities\URLAssociations"; ValueType: string; ValueName: "http"; ValueData: "Phormi.Url"
+Root: HKA; Subkey: "Software\Clients\StartMenuInternet\Phormi\Capabilities\URLAssociations"; ValueType: string; ValueName: "https"; ValueData: "Phormi.Url"
+Root: HKA; Subkey: "Software\Classes\Phormi.Url"; ValueType: string; ValueData: "Phormi web link"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Phormi.Url"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Phormi.Url\DefaultIcon"; ValueType: string; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKA; Subkey: "Software\Classes\Phormi.Url\shell\open\command"; ValueType: string; ValueData: """{app}\{#MyAppExeName}"" --open-web-link ""%1"""
 
 [Icons]
 ; The Start Menu entry is the thing that makes this an installed application: it is where a person

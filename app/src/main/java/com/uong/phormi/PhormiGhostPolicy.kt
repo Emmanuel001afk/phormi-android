@@ -19,14 +19,11 @@ import java.util.Locale
  *   grants — logging the user out of everything in their normal browser and then browsing in
  *   a window labelled Ghost that was not private at all. [canRun] refuses instead, with the
  *   reason.
- * - **Two ways to be private, and the second one is not a downgrade in what it erases.**
- *   Where WebView supports multi-profile, a session gets a named profile inside that data
- *   directory and the profile is deleted on exit. Where it does not — the feature check is
- *   about the WebView provider's version, not about the device's — the session uses the data
- *   directory's own default profile, which is already separate from normal browsing, and the
- *   whole directory is erased instead: at the start of a fresh session, so it cannot inherit
- *   the last one, and again on exit. Requiring multi-profile as well turned a private window
- *   off on devices that could have had one.
+ * - **A session needs a named profile.** The separate data directory protects normal
+ *   browsing, but the previous directory-only cleanup used the wrong Chromium path. Until
+ *   cleanup can be coordinated before provider initialization and across process restarts,
+ *   Ghost refuses to open when multi-profile is unavailable. It never deletes a live
+ *   Chromium data directory. Named profiles are deleted on exit and stale ones on startup.
  * - **The offer and the run are two different questions.** Whether the data directory suffix
  *   was actually set can only be answered inside the `:ghost` process, where it is set; in
  *   every other process that flag is false before Ghost has ever been opened. Asking it from
@@ -97,9 +94,8 @@ object PhormiGhostPolicy {
      * and a private window in that position either reads and writes the user's normal
      * browsing data or erases it.
      *
-     * WebView multi-profile is *not* part of this question. It decides how the session is
-     * forgotten ([isolation]), not whether it can be private: the data directory is already
-     * separate from normal browsing without it.
+     * This process-level question does not initialize WebView. GhostActivity separately
+     * requires multi-profile before opening any tabs.
      */
     fun canRun(sdkInt: Int, storageReady: Boolean): Boolean = canOffer(sdkInt) && storageReady
 
@@ -131,12 +127,9 @@ object PhormiGhostPolicy {
     }
 
     /**
-     * The private data directory a Ghost session may erase, or null when it may not.
-     *
-     * This path is deleted wholesale, so it is only ever returned for the suffix this app
-     * sets itself: an empty suffix means the shared default directory, and any other name
-     * belongs to a process that is not Ghost. Returning null is the safe answer, and the
-     * caller leaves the disk alone when it gets one.
+     * Legacy application-managed directory shape shared with desktop policy. This is NOT
+     * Chromium's Android suffix directory (which is app_webview_ghost); Android Ghost must
+     * not use this value to erase WebView data. It is retained for desktop policy parity.
      */
     fun privateDataDirectory(dataDir: String?, suffix: String?): String? {
         val root = dataDir?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return null

@@ -94,6 +94,22 @@ object PhormiKeyboardGeometry {
         if (availableW <= 0) min else (panelW.toFloat() / availableW).coerceIn(min, max)
 
     /**
+     * The screen-space intersection of a window and the bottom system-navigation zone.
+     * System resources describe a whole display's bar, not an inset that every window
+     * necessarily overlaps. Counting the whole bar again when Android already placed the
+     * IME above it creates a second blank band below the keys.
+     */
+    fun bottomZoneOverlapPx(windowBottom: Int, screenBottom: Int, zoneHeight: Int): Int {
+        if (screenBottom <= 0 || windowBottom <= 0 || zoneHeight <= 0) return 0
+        val zone = zoneHeight.coerceAtMost(screenBottom)
+        return (windowBottom.coerceAtMost(screenBottom) - (screenBottom - zone)).coerceIn(0, zone)
+    }
+
+    /** Visible display frames are in screen coordinates, not window-local coordinates. */
+    fun visibleFrameOverlapPx(windowBottom: Int, visibleBottom: Int): Int =
+        if (windowBottom <= 0 || visibleBottom <= 0) 0 else (windowBottom - visibleBottom).coerceAtLeast(0)
+
+    /**
      * How far the docked window reaches behind the bottom system zone, from four independent
      * probes, strongest first:
      * - [fromInsets]: what the OS dispatched to the IME window (0 when it dispatches nothing);

@@ -14,6 +14,8 @@ object PhormiBrowserPreferences {
     /** The engine the omnibox and a Ghost window both search with: one key, one choice. */
     const val SEARCH_PROVIDER = "search_provider"
     const val DEFAULT_SEARCH_PROVIDER = "Google"
+    /** Online completions send partial search text to the selected provider. */
+    const val ONLINE_SEARCH_SUGGESTIONS = "online_search_suggestions"
     /** Turning JavaScript off is a security choice that follows the user into a private window. */
     const val JAVASCRIPT = "security_javascript"
 

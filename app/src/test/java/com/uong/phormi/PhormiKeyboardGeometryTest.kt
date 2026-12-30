@@ -23,6 +23,22 @@ class PhormiKeyboardGeometryTest {
         assertEquals(48, PhormiKeyboardGeometry.dockedInsetPx(0, 0, 0, 0, 48, 48))
     }
 
+    @Test fun navigationAreaIsOnlyReservedWhereTheWindowActuallyOverlaps() {
+        assertEquals(0, PhormiKeyboardGeometry.bottomZoneOverlapPx(950, 1000, 50))
+        assertEquals(25, PhormiKeyboardGeometry.bottomZoneOverlapPx(975, 1000, 50))
+        assertEquals(50, PhormiKeyboardGeometry.bottomZoneOverlapPx(1000, 1000, 50))
+        assertEquals(50, PhormiKeyboardGeometry.bottomZoneOverlapPx(1100, 1000, 50))
+        assertEquals(0, PhormiKeyboardGeometry.bottomZoneOverlapPx(0, 1000, 50))
+        assertEquals(0, PhormiKeyboardGeometry.bottomZoneOverlapPx(1000, 0, 50))
+    }
+
+    @Test fun visibleFrameOverlapUsesScreenCoordinates() {
+        assertEquals(40, PhormiKeyboardGeometry.visibleFrameOverlapPx(1000, 960))
+        assertEquals(0, PhormiKeyboardGeometry.visibleFrameOverlapPx(960, 960))
+        assertEquals(0, PhormiKeyboardGeometry.visibleFrameOverlapPx(800, 960))
+        assertEquals(0, PhormiKeyboardGeometry.visibleFrameOverlapPx(1000, 0))
+    }
+
     @Test fun floatingOffsetsStayInsideTheTrack() {
         assertEquals(-0.9f, PhormiKeyboardGeometry.clampOffsetX(-3f), 0f)
         assertEquals(0.9f, PhormiKeyboardGeometry.clampOffsetX(3f), 0f)

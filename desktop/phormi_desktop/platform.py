@@ -154,6 +154,15 @@ def current_renderer(probe: bool = True) -> Optional[str]:
         except Exception:
             return None
         name = getattr(webview, "renderer", None)
+        if name is None:
+            # Some proxy_tools versions expose screens through a module proxy whose renderer
+            # attribute remains stale even though initialize() resolved the GUI. Ask pywebview's
+            # own idempotent resolver, rather than guessing from the OS or an override.
+            try:
+                from webview.guilib import initialize
+                name = getattr(initialize(), "renderer", None)
+            except Exception:
+                return None
     return name
 
 
