@@ -1,0 +1,51 @@
+name: Windows OpenVPN engine lab
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/windows-openvpn-lab.yml'
+      - 'desktop/phormi_desktop/openvpn_*.py'
+      - 'desktop/tests/test_openvpn_*.py'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download pinned official OpenVPN MSI and verify its origin
+        shell: pwsh
+        run: |
+          $ProgressPreference = 'SilentlyContinue'
+          $url = 'https://swupdate.openvpn.org/community/releases/OpenVPN-2.7.9-I002-amd64.msi'
+          $file = Join-Path $env:RUNNER_TEMP 'openvpn-community.msi'
+          Invoke-WebRequest -Uri $url -OutFile $file
+          $expected = 'D050EFADC6CABC4E304EB810DD7FEDFC54B859D34730AB9CDCB22D61EB86AB7A'
+          $hash = (Get-FileHash -Algorithm SHA256 $file).Hash
+          if ($hash -ne $expected) { throw "OpenVPN MSI did not match pinned SHA-256" }
+          $signature = Get-AuthenticodeSignature $file
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'OpenVPN') {
+            throw "OpenVPN MSI signature was not valid and issued to OpenVPN: $($signature.Status)"
+          }
+          Write-Output "Verified official OpenVPN MSI: $hash"
+      - name: Install OpenVPN and inspect the Windows service
+        shell: pwsh
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'openvpn-community.msi'
+          $log = Join-Path $env:RUNNER_TEMP 'openvpn-msi.log'
+          $p = Start-Process -FilePath msiexec.exe -ArgumentList @('/i', "`"$file`"", '/qn', '/norestart', '/l*v', "`"$log`"") -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Get-Content $log -Tail 100; throw "OpenVPN MSI failed: $($p.ExitCode)" }
+          $binary = Join-Path $env:ProgramFiles 'OpenVPN\bin\openvpn.exe'
+          if (-not (Test-Path $binary)) { throw 'OpenVPN executable was not installed' }
+          $signature = Get-AuthenticodeSignature $binary
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'OpenVPN') {
+            throw 'Installed OpenVPN executable has an invalid or unexpected signature'
+          }
+          & $binary --version
+          if ($LASTEXITCODE -ne 0) { throw 'OpenVPN failed to answer --version' }
+          $service = Get-Service -Name OpenVPNServiceInteractive -ErrorAction Stop
+          Write-Output "Interactive service: $($service.Status), start type $($service.StartType)"
+          if ($service.Status -ne 'Running') { Start-Service $service.Name -ErrorAction Stop }
+          (Get-Service -Name OpenVPNServiceInteractive).WaitForStatus('Running', [TimeSpan]::FromSeconds(20))
+          Write-Output 'Verified: installed OpenVPN and started its interactive service. No VPN tunnel is tested here.'

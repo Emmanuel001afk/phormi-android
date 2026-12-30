@@ -321,7 +321,15 @@ to in this preview. A narrow profile-format preflight rejects file paths, script
 directives, mismatched or private endpoints and malformed inline PEM encoding before reporting a
 pass. It does not verify certificates or private keys. This preflight does not validate server identity or mean it is safe to run the profile;
 engine-side protections and a full connection lifecycle are still required. A working Windows OpenVPN engine, driver, secure connection lifecycle and
-end-to-end tunnel tests are still needed before Android VPN functionality is equivalent.
+end-to-end tunnel tests are still needed before Android VPN functionality is equivalent. A separate
+[Windows engine lab](../.github/workflows/windows-openvpn-lab.yml) verifies a pinned, signed
+OpenVPN Community MSI on an ephemeral runner; it is a compatibility investigation, not yet an
+app-bundled engine or proof of a VPN connection. Installing a VPN driver and service on a user's
+Windows machine requires their administrator approval. The lab pins the amd64 OpenVPN 2.7.9
+I002 installer and checks the SHA-256 published in the versioned
+[winget manifest](https://github.com/microsoft/winget-pkgs/tree/master/manifests/o/OpenVPNTechnologies/OpenVPN/2.7.902)
+as well as its Authenticode signature. OpenVPN Community is GPLv2; distribution must comply with
+its licensing and source-availability requirements.
 
 **Windows default browser.** Install using `PhormiDesktop-Setup.exe`, then choose Phormi in
 Windows **Settings → Apps → Default apps**. The browser's Settings panel has a shortcut to that
