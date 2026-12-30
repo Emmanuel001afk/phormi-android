@@ -370,6 +370,7 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         super.onConfigurationChanged(newConfig)
         physicalScreenHeightPxCache = 0
         navigationBarResourcePx = null
+        appliedDockedInsetPx = 0 // Insets from the old orientation must not reserve a stale bar.
         applyKeyboardWindowSize()
         if (isInputViewShown) setInputView(render())
     }
@@ -450,45 +451,41 @@ class PhormiKeyboardServiceV2 : InputMethodService() {
         return (physical - resources.displayMetrics.heightPixels).coerceAtLeast(0)
     }
 
-    /** True when our window's bottom edge sits at the physical bottom, so a bar may overlap it. */
-    private fun windowReachesPhysicalBottom(): Boolean {
-        val decor = getWindow()?.window?.decorView ?: return false
-        if (decor.height <= 0) return false
-        val physical = physicalScreenHeightPx()
-        if (physical <= 0) return false
-        val loc = IntArray(2)
-        decor.getLocationOnScreen(loc)
-        return kotlin.math.abs(physical - (loc[1] + decor.height)) <= 2
+    /** Screen-coordinate bottom edge, or null until WindowManager has laid the window out. */
+    private fun windowBottomOnScreenPx(): Int? {
+        val decor = getWindow()?.window?.decorView ?: return null
+        if (!decor.isAttachedToWindow || decor.height <= 0) return null
+        val location = IntArray(2)
+        decor.getLocationOnScreen(location)
+        return (location[1] + decor.height).takeIf { it > 0 }
     }
 
-    /**
-     * The slice of our own window the system hides below the visible display frame: the true
-     * navigation-zone overlap, measured instead of guessed. Some OEM IME containers dispatch
-     * bottom insets of 0 and ship a `navigation_bar_height` of 0 while still drawing an opaque
-     * bar over the window's lowest row; the visible frame still knows where it stops.
-     */
-    private fun navigationBarProbePx(): Int {
-        if (PhormiKeyboardPreferences.floating(this)) return 0
+    /** The hidden portion of the window, comparing two screen-space coordinates. */
+    private fun navigationBarProbePx(windowBottom: Int?): Int {
+        if (windowBottom == null) return 0
         val decor = getWindow()?.window?.decorView ?: return 0
-        if (decor.height <= 0) return 0
         val visible = android.graphics.Rect()
         runCatching { decor.getWindowVisibleDisplayFrame(visible) }
-        return (decor.height - visible.bottom).coerceAtLeast(0)
+        return PhormiKeyboardGeometry.visibleFrameOverlapPx(windowBottom, visible.bottom)
     }
 
     private fun dockedInsetForWindowPx(): Int {
         if (PhormiKeyboardPreferences.floating(this)) return 0
-        val probe = navigationBarProbePx()
-        val metrics = navigationBarMetricsDiffPx()
-        val resource = systemNavigationBarEstimatePx()
-        val answered = maxOf(appliedDockedInsetPx, probe, metrics, resource)
-        // The window always covers the system navigation zone so no gap can appear; the inset is
-        // the strongest of what the OS dispatched, what hides our window's bottom, what app
-        // configs shrink by and what the navigation_bar_height resource reports. When no channel
-        // can name the bar yet the window provably reaches the physical edge, assume a standard
-        // 48dp bar: a themed chin is cosmetic, a bar over the space row is not.
-        val floor = if (answered > 0 || !windowReachesPhysicalBottom()) dp(16) else dp(48)
-        return PhormiKeyboardGeometry.dockedInsetPx(appliedDockedInsetPx, probe, metrics, resource, floor, dp(120))
+        val bottom = windowBottomOnScreenPx()
+        val physical = physicalScreenHeightPx()
+        val systemZone = maxOf(navigationBarMetricsDiffPx(), systemNavigationBarEstimatePx())
+        // Before layout use the old conservative estimate. Afterwards, only reserve the part
+        // of the navigation zone actually covered by the IME window; a window already above
+        // the bar must not get another blank bar-sized strip of its own.
+        val overlap = if (bottom != null && physical > 0) {
+            PhormiKeyboardGeometry.bottomZoneOverlapPx(bottom, physical, systemZone)
+        } else systemZone
+        val probe = navigationBarProbePx(bottom)
+        val reachesBottom = bottom != null && physical > 0 && kotlin.math.abs(physical - bottom) <= 2
+        val floor = if (bottom == null || physical <= 0) dp(16)
+                    else if (reachesBottom && maxOf(appliedDockedInsetPx, probe, overlap) == 0) dp(48)
+                    else 0
+        return PhormiKeyboardGeometry.dockedInsetPx(appliedDockedInsetPx, probe, overlap, 0, floor, dp(120))
     }
 
     /**

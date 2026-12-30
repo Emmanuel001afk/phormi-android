@@ -72,6 +72,41 @@ class PhormiCursorWorkspaceTest {
         }
     }
 
+    @Test fun dockedKeyboardKeepsTheSpaceKeyVisibleWithoutAnExtraCursorRow() {
+        ActivityScenario.launch(KeyboardTestActivity::class.java).use {
+            val space = device.wait(Until.findObject(By.desc("Space")), 8000)
+            assertNotNull("Space key must be visible", space)
+            device.waitForIdle()
+            var bottom = 0
+            var visibleBottom = 0
+            var stripHeight = -1
+            var density = 1f
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                val service = PhormiKeyboardServiceV2.activeInstance()!!
+                val decor = service.window.window!!.decorView
+                val location = IntArray(2)
+                decor.getLocationOnScreen(location)
+                bottom = location[1] + decor.height
+                val frame = android.graphics.Rect()
+                decor.getWindowVisibleDisplayFrame(frame)
+                visibleBottom = frame.bottom
+                density = service.resources.displayMetrics.density
+                val field = PhormiKeyboardServiceV2::class.java.getDeclaredField("dockedStripView")
+                field.isAccessible = true
+                stripHeight = (field.get(service) as android.view.View).height
+            }
+            val bounds = space!!.visibleBounds
+            assertTrue("Space key must have a usable size: $bounds", bounds.width() > 0 && bounds.height() > 0)
+            assertTrue("The bottom row must fit in the keyboard window", bounds.bottom <= bottom)
+            if (visibleBottom > 0) {
+                assertTrue("The bottom row must not be hidden by the system navigation area",
+                    bounds.bottom <= visibleBottom + (2 * density).toInt())
+            }
+            assertTrue("Bottom inset must not be a cursor control row: $stripHeight",
+                stripHeight >= 0 && stripHeight <= (120 * density + 1).toInt())
+        }
+    }
+
     @Test fun pointerIsConfinedToActiveViewAndCancelsAnInterruptedDrag() {
         class RecordingView(context: Context) : WebView(context) {
             val events = mutableListOf<Int>()
