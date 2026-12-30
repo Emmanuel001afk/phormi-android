@@ -19,6 +19,21 @@ class Core:
 
 
 class NavigationTest(unittest.TestCase):
+    def test_current_url_does_not_wait_for_unloaded_page(self):
+        import threading
+        backend = PyWebViewBackend(Session('Default', False))
+        loaded = threading.Event()
+        calls = []
+        window = SimpleNamespace(events=SimpleNamespace(loaded=loaded),
+                                 get_current_url=lambda: calls.append(True) or 'https://example.com')
+        handle = _Managed(window)
+        handle.ready.set()
+        self.assertIsNone(backend.current_url(handle))
+        self.assertEqual(calls, [])
+        loaded.set()
+        self.assertEqual(backend.current_url(handle), 'https://example.com')
+        self.assertEqual(calls, [True])
+
     def test_uses_webview_controller_and_reports_unavailable(self):
         backend = PyWebViewBackend(Session('Default', False))
         backend._shell = Shell()

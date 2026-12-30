@@ -641,7 +641,11 @@ class PyWebViewBackend:
 
     def current_url(self, handle: Any) -> Optional[str]:
         managed = self._managed_for(handle)
-        if not managed or not managed.ready.is_set() or managed.html_loading:
+        if (not managed or not managed.ready.is_set() or managed.html_loading
+                or not managed.window.events.loaded.is_set()):
+            # pywebview.get_current_url waits up to 20 seconds for a loaded event. In
+            # particular the native closing callback runs on the UI thread, which must not
+            # wait for a WebView navigation that itself needs that same thread to complete.
             return None
         try:
             return managed.window.get_current_url()
