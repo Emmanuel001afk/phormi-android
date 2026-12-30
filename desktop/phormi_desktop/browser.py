@@ -851,7 +851,9 @@ class Browser:
             if title:
                 tab.title = title
             url = self.backend.current_url(tab.handle)
-            if url:
+            # about:blank and WebView2 internal/error URLs are not restorable websites. A
+            # transient renderer state must not replace the last address the user can reopen.
+            if policy.incoming_url(url):
                 tab.url = url
 
     def mailbox_create(self, provider_id: str) -> dict:

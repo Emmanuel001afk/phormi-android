@@ -80,6 +80,15 @@ class ShortcutsAndClosingTest(unittest.TestCase):
         self.assertEqual(len(app.tabs), 1)
         app.shutdown()
 
+    def test_close_does_not_replace_saved_web_address_with_renderer_placeholder(self):
+        backend, app, _ = make(urls=('https://example.com/important',))
+        app.start()
+        app.tabs[0].handle.url = 'about:blank'
+        app.on_window_closing()
+        record = persistence.read(app.profile_folder)
+        self.assertEqual(record.tabs[0].url, 'https://example.com/important')
+        app.shutdown()
+
     def test_closing_saves_a_page_navigated_by_website_before_next_poll(self):
         backend, app, _ = make(urls=('https://example.com/old',))
         app.start()
