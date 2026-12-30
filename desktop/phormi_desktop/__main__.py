@@ -23,7 +23,7 @@ import sys
 from pathlib import Path as FilePath
 from typing import Optional, Sequence
 
-from . import browser, notify, policy, session as session_module
+from . import browser, default_browser, notify, policy, session as session_module
 from .backend_pywebview import PyWebViewBackend
 from .version import APP_NAME, DESCRIPTION, EXECUTABLE_NAME, VERSION
 
@@ -130,6 +130,15 @@ def _render_start_page(arguments: list[str]) -> int:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
+    # The Windows association is deliberately a separate, exact command-line form. A link
+    # must never become --ghost, --close-and-delete or another privileged application option.
+    external_link = default_browser.LINK_FLAG in arguments
+    if external_link:
+        target = default_browser.link_target(arguments)
+        if target is None:
+            _say('Phormi could not open that web link.', False)
+            return 1
+        arguments = [session_module.URL_FLAG, target]
     override = take_renderer(arguments)
     if "--help" in arguments or "-h" in arguments:
         notify.report(USAGE, True)
@@ -146,7 +155,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # Resolve the webview before anything is promised: without an override this is the call that
     # reads the screen geometry and, in doing so, publishes which platform module pywebview chose.
     renderer = override or backend.renderer()
-    session = dataclasses.replace(backend.session, renderer=renderer)
+    session = dataclasses.replace(backend.session, renderer=renderer, external_link=external_link)
     backend.session = session
 
     # An override is useful for capability reports and refusal smoke checks, but it must never

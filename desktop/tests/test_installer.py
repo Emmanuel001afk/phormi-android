@@ -174,6 +174,20 @@ class ScriptAgreementTest(unittest.TestCase):
                 self.assertIn("MicrosoftEdgeWebview2Setup.exe", line,
                               "something other than the bootstrapper is marked for deletion")
 
+    def test_browser_registration_claims_only_http_and_https_without_changing_defaults(self) -> None:
+        text = self.text
+        self.assertIn('ChangesAssociations=yes', text)
+        self.assertIn('Software\\RegisteredApplications', text)
+        self.assertIn('Software\\Clients\\StartMenuInternet\\Phormi\\Capabilities', text)
+        self.assertIn('ValueName: "http"; ValueData: "Phormi.Url"', text)
+        self.assertIn('ValueName: "https"; ValueData: "Phormi.Url"', text)
+        self.assertIn('--open-web-link ""%1""', text)
+        code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(';'))
+        self.assertNotIn('UserChoice', code)
+        self.assertNotIn('FileAssociations', code)
+        self.assertIn('Flags: uninsdeletevalue', code)
+        self.assertIn('Flags: uninsdeletekey', code)
+
     def test_it_refuses_a_windows_with_no_renderer_to_install_onto(self) -> None:
         self.assertIn("MinVersion=10.0", self.text)
 
@@ -207,18 +221,20 @@ class VerdictTest(unittest.TestCase):
             lambda: build_installer.install_smoke(missing, environ=environ))
         self.assertEqual(asked, planned, "a stage that quietly asks fewer questions than it planned "
                                          "is not reporting a result")
-        self.assertEqual(planned, 11)
+        self.assertEqual(planned, 14)
         # Everything that has to find something fails, because there is nothing. The four that only
         # have to find an absence -- the program gone, the Start Menu entry gone, Windows forgetting
         # it, the user's data untouched -- pass vacuously here, and that is not a hole in the stage:
         # it still exits 1, and on Windows the install runs first so those four are answered about a
         # program that was really there and then really removed.
-        self.assertEqual(failures, 7)
+        self.assertEqual(failures, 9)
         for name in ("the installer runs silently",
                      "the program is installed per-user",
                      "the Start Menu has an entry a person can click",
                      "Windows lists it as an installed application",
+                     "Windows knows Phormi as an HTTP(S) browser",
                      "the installed program answers for itself",
+                     "the installed browser opens links",
                      "the installer carries no browser engine of its own",
                      "the uninstaller removes the program"):
             self.assertIn(name, said, f"{name} was not reported as a failure")

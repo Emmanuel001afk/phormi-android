@@ -53,6 +53,8 @@ class Session:
     #: This process exists only to close its tabs and delete its own profile directory.
     close_and_delete: bool = False
     renderer: Optional[str] = None
+    #: An OS link opens in a separate window and must not overwrite the saved tab session.
+    external_link: bool = False
 
     @property
     def capabilities(self) -> platform_policy.Capabilities:

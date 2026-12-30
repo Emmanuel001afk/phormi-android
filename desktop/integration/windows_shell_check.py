@@ -148,6 +148,19 @@ def main() -> int:
                 assert toolbar.evaluate_js("!document.getElementById('section-tabs').hidden && document.getElementById('section-settings').hidden"), 'initial tools section incorrect'
                 toolbar.evaluate_js("document.querySelector('[data-section=settings]').click(); true")
                 assert toolbar.evaluate_js("!document.getElementById('section-settings').hidden && document.getElementById('section-tabs').hidden"), 'desktop section navigation did not work'
+                from phormi_desktop import default_browser
+                original_default_settings = default_browser.open_settings
+                try:
+                    default_browser.open_settings = lambda: {'ok': True, 'message': 'Test Default apps shortcut'}
+                    toolbar.evaluate_js("Array.from(document.querySelectorAll('#section-settings button')).find(b => b.textContent === 'Open Windows Default apps').click(); true")
+                    end = time.monotonic() + 10
+                    while not toolbar.evaluate_js("document.getElementById('message').textContent.includes('Test Default apps shortcut')") and time.monotonic() < end:
+                        time.sleep(0.1)
+                    assert toolbar.evaluate_js("document.getElementById('message').textContent.includes('Test Default apps shortcut')"), 'Default apps button did not invoke its bridge'
+                    assert 'undefined' == first.window.evaluate_js("typeof (window.pywebview && window.pywebview.api && window.pywebview.api.default_browser_settings)")
+                finally:
+                    default_browser.open_settings = original_default_settings
+                print('DIAGNOSTIC Default apps shortcut and bridge isolation checked', flush=True)
                 toolbar.evaluate_js("document.querySelector('[data-section=tabs]').click(); true")
                 end = time.monotonic() + 10
                 while not toolbar.evaluate_js("!!document.querySelector('#tab-overview img')") and time.monotonic() < end:

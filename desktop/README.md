@@ -323,6 +323,16 @@ pass. It does not verify certificates or private keys. This preflight does not v
 engine-side protections and a full connection lifecycle are still required. A working Windows OpenVPN engine, driver, secure connection lifecycle and
 end-to-end tunnel tests are still needed before Android VPN functionality is equivalent.
 
+**Windows default browser.** Install using `PhormiDesktop-Setup.exe`, then choose Phormi in
+Windows **Settings → Apps → Default apps**. The browser's Settings panel has a shortcut to that
+page. The installer registers HTTP and HTTPS as capabilities; it never changes your existing
+default without your choice, and uninstall removes only Phormi's registration. Standalone EXE
+copies are not registered. Windows manages the actual selection, and some versions may require
+choosing HTTP and HTTPS individually. Local `.htm`/`.html` files are not registered as supported.
+An external web link opens in a separate normal-profile window; that window does not overwrite the
+saved tab session of an existing window. It is not a Ghost window. Simultaneous link launches and
+Windows Default apps integration require a successful Windows installer test before release.
+
 **Windows keyboard shortcuts.** Ctrl+L or Alt+D focuses the address bar; Ctrl+T opens a
 new tab; Ctrl+W closes the current tab; Ctrl+Tab and Ctrl+Shift+Tab switch tabs; F5 or Ctrl+R
 reloads; Alt+Left/Right navigates back/forward; Ctrl+F opens Find; Ctrl+Shift+N requests a Ghost

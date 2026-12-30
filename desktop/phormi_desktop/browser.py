@@ -645,6 +645,8 @@ class Browser:
         """
         if self.session.ghost:
             return
+        if self.session.external_link:
+            return
         self.record.tabs = [
             persistence.StoredTab(url=tab.url, title=tab.title, group_id=tab.group_id) for tab in self.tabs
         ]
@@ -1056,6 +1058,10 @@ class Browser:
     def vpn_directory(self) -> dict:
         from .vpn_directory import fetch_directory
         return fetch_directory()
+
+    def default_browser_settings(self) -> dict:
+        from .default_browser import open_settings
+        return open_settings()
 
     def vpn_settings(self) -> dict:
         from .windows_vpn import WindowsVpn

@@ -1296,6 +1296,9 @@ function renderPanel() {
     if (siteDataResult) { panel.appendChild(text('p', siteDataResult.message, 'notice')); }
   }
   panel = section('settings');
+  panel.appendChild(text('h2', 'Default browser'));
+  panel.appendChild(text('p', 'Install Phormi using its Windows installer, then choose it in Windows Default apps for HTTP and HTTPS. Windows controls this choice.', 'lede'));
+  panel.appendChild(button('Open Windows Default apps', function () { call('default_browser_settings'); }));
   panel.appendChild(text('h2', 'Appearance'));
   var theme = document.createElement('select'); theme.className = 'ctl';
   theme.setAttribute('aria-label', 'Application theme');
